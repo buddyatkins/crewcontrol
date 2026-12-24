@@ -11,6 +11,7 @@ name, git's name and email), for anybody's keys, email addresses, home folders a
 and for the words in .local/private-words.txt, one on each line. Those are found inside
 longer words too, and however they are joined: "my app" also finds My-App and myapp2.
 Finding one stops it, and so does a file that isn't plain text, because it can't be searched.
+Only the copyright line in LICENSE may carry a name: that one is there to be read.
 """
 
 import argparse
@@ -118,6 +119,8 @@ def findings(files, words):
             text = "\0"
         if "\0" in text:
             found.append(f"{name}: not plain text, so it can't be searched")
+        if name == "LICENSE":
+            text = re.sub(r"(?m)^Copyright \(c\) .*$", "", text, count=1)
         text = unquote(html.unescape(f"{name}\n{text}"))      # %2F is a slash, &nbsp; a space
         for pattern, called in patterns:
             lines = dict.fromkeys(text.count("\n", 0, match.start()) for match in pattern.finditer(text))

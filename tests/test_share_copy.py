@@ -119,6 +119,14 @@ class ShareCopyTest(unittest.TestCase):
         self.commit()
         self.assertIn("clean copy", self.share())
 
+    def test_only_the_copyright_line_may_carry_a_name(self):
+        def found(name, text):
+            return share_copy.findings([(name, text.encode(), False)], {"Robin": "a name"})
+        line = "MIT License\n\nCopyright (c) 2026 Robin Doe\n"
+        self.assertEqual(found("LICENSE", line), [])
+        self.assertEqual(found("LICENSE", line + "Ask Robin\n"), ["LICENSE:4: a name"])
+        self.assertEqual(found("README.md", line), ["README.md:3: a name"])
+
     def test_it_stops_without_a_list_unless_told_to_go_on(self):
         self.words.unlink()
         self.refused("no list of private words.*--no-list")

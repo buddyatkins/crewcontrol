@@ -885,7 +885,7 @@ The plugin will also add a plain status bar item, for example "Dark mode · 3 of
 - `rollback` (always yes)
 - `models`
 
-They read the project profile and a snapshot of readings, which `scripts/snapshot.py` takes in a few seconds. See [snapshot.md](snapshot.md) and [policy.md](policy.md).
+They read the project profile and a snapshot of readings, which `scripts/snapshot.py` takes in a few seconds. See [snapshot.md](snapshot.md) and the README.
 
 **Block list.** Bots have full access, so `bots/shared/blocked-actions.json` refuses the actions that are hard to undo: deleting a GitHub project or changing who can see it, overwriting or deleting shared work, pushing straight to `main` or `develop`, merging (except the Project Manager and Release bots), and changing GitHub secrets or another bot's settings. `./setup --yes` installs it (D-032). A computer can add rules of its own in `.local/blocked-actions.json`, for example to protect another project's files (D-056). One exception: `new_project.py publish` may push the first version of a new project, to a private GitHub project that is still empty (D-050).
 
@@ -970,7 +970,7 @@ crewcontrol/
   scripts/new_project.py sets up the local side of a new project, and publishes it to GitHub
   crewcontrol.py         policy decision function
   examples/              profile and snapshot
-  docs/                  design.md, design.html, crew.md, decisions.md, ideas.md, runbook.md, snapshot.md, policy.md
+  docs/                  design.md, design.html, crew.md, decisions.md, ideas.md, runbook.md, snapshot.md
   tests/
 ```
 
