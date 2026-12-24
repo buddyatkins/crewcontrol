@@ -6,8 +6,7 @@
 
 - **Done:** <what the owner can now see or do, not piece names>
 - **Next:** <what's being worked on, in owner terms>
-- **Waiting on you:** <the card and when it's needed, or "Nothing.">
-- **Spend:** <x>% of plan so far <, on track | ahead of estimate: why>
+- **Waiting on you:** <the card and what waits for it, or "Nothing.">
 
 <Optional: one line only if something changed or isn't moving: a delay, a deferral, a stall.>
 
@@ -29,4 +28,3 @@
 - **Done:** the dark colors for the main pages and the switch in Settings.
 - **Next:** remembering your choice after you close the app, and matching your computer's setting.
 - **Waiting on you:** Nothing.
-- **Spend:** 6% of plan so far, on track with the 10% estimate.

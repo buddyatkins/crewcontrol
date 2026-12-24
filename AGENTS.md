@@ -33,7 +33,7 @@ Also for "install this", "get this running" or "is it ready?".
 - If it says this is a temporary copy, work in the main folder it names. The bots need a folder that stays.
 
 **"Update the crew":** `git pull`, then `./setup --yes`. If there are local changes in the way, stop and ask. It needs a folder that was cloned from a GitHub address. If this one wasn't, say so, and ask for the address.
-**"Share the crew":** `python3 scripts/share_copy.py <new folder>` makes a clean copy without the private files and the history. Ask before you put it online, and give the other person its GitHub address, never the folder. If it stops on a private detail, show the person what it found. If it has no list of private words, ask them for the names that must stay private, and write the list. Details are in [the runbook](docs/runbook.md#giving-the-crew-to-someone-else).
+**"Share the crew":** if this is an unchanged copy of the crew's public GitHub page, the other person just needs that address. Otherwise `python3 scripts/share_copy.py <new folder>` makes a clean copy without the private files and the history. Ask before you put it online, and give the other person its GitHub address, never the folder. If it stops on a private detail, show the person what it found. If it has no list of private words, ask them for the names that must stay private, and write the list. Details are in [the runbook](docs/runbook.md#giving-the-crew-to-someone-else).
 **"Move the crew":** follow [Moving](docs/runbook.md#moving) in the runbook.
 
 ## Ask first
@@ -61,7 +61,8 @@ Also for "install this", "get this running" or "is it ready?".
 |---|---|
 | The person's guide | [SETUP.md](SETUP.md) |
 | The bots, and who messages whom | [crew.toml](crew.toml). In words: [docs/crew.md](docs/crew.md) |
-| Each bot's instructions | `bots/<bot>/SOUL.md` |
+| Each bot's instructions | `bots/<bot>/SOUL.md`, with its rarer procedures in files beside it |
+| The coding workers' rules | `bots/shared/worker.md` |
 | What bots may never do | `bots/shared/blocked-actions.json`, and this computer's own additions in `.local/blocked-actions.json` |
 | How the flow works. Source of truth. | [docs/design.md](docs/design.md) |
 | Why it works that way | [docs/decisions.md](docs/decisions.md) |
@@ -72,6 +73,7 @@ Also for "install this", "get this running" or "is it ready?".
 
 - A change to the flow starts as an idea and becomes a decision. The steps are at the top of [docs/decisions.md](docs/decisions.md).
 - `docs/design.md` and `docs/design.html` change together. So do `crew.toml`, `docs/crew.md` and the souls.
+- The bots read their procedure files straight from this folder. A change to one, `git pull` included, reaches the live crew at once.
 - Python 3.11 or newer, standard library only. `setup` must run in the Mac's own bash, 3.2.
 - Run the tests before you say it's done. They need no network and no Orca:
 
@@ -79,4 +81,4 @@ Also for "install this", "get this running" or "is it ready?".
 python3 -m unittest discover -s tests
 ```
 
-- `./setup --yes` changes the live crew at once. After changing a soul, ask before you run it.
+- `./setup --yes` changes the live crew's souls at once. After changing a soul, ask before you run it.

@@ -112,10 +112,11 @@
   /* pipeline rows */
   .rowlabel { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground, #737373); margin: 10px 0 4px; }
   .pipe.ship { grid-template-columns: 1fr auto 1fr 1fr; }
-  @media (max-width: 760px) { .pipe.ship { grid-template-columns: 1fr; } }
+  .pipe.make { grid-template-columns: 1fr auto 1fr auto 1fr 1fr; }
+  @media (max-width: 760px) { .pipe.ship, .pipe.make { grid-template-columns: 1fr; } }
   /* environments */
   .envs { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 8px; align-items: stretch; }
-  @media (max-width: 760px) { .envs { grid-template-columns: 1fr; } .envs .arrow { transform: rotate(90deg); } }
+  @media (max-width: 760px) { .envs { grid-template-columns: 1fr; } .envs .arrow span { transform: rotate(90deg); } }
   .env { border: 1px solid var(--border, #e5e5e5); border-radius: var(--radius, 8px); padding: 10px 12px; background: var(--card, #fff); color: var(--card-foreground, #171717); font-size: 12.5px; }
   .env .br { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; color: var(--muted-foreground, #737373); }
   .env b { display: block; font-size: 14px; margin: 2px 0 4px; }
@@ -171,11 +172,11 @@
     <div class="tag" style="color:var(--c-plan)">You do</div>
     <ul>
       <li>Chat with the <b>Product Owner</b>, one chat per idea</li>
-      <li>Say <b>"this is what I want"</b> to the design doc</li>
+      <li>Press 👍 <b>Looks right</b> on the design</li>
       <li>Look at a plan only when it changes, grows, costs or asks something</li>
-      <li>Try it on staging, then 👍 <b>"ship it"</b></li>
+      <li>Try it on staging, then press 👍 <b>Ship it</b></li>
       <li>Pick an option on the rare <b>Blocked</b> card</li>
-      <li>Report a bug in your own words, or cancel an idea at any stage</li>
+      <li>Report a bug in your own words, or change your mind or cancel at any stage</li>
       <li>Say <b>"wrap up"</b>, <b>"stop now"</b> or <b>"start up"</b></li>
     </ul>
   </div>
@@ -192,7 +193,7 @@
     </ul>
   </div>
 </div>
-<p class="note muted">Every message to you is in plain language: what you'll see and get, never how it's built. Choices come as two or three options with a recommendation.</p>
+<p class="note muted">Every message to you is in plain language: what you'll see and get, never how it's built. Choices come as two or three options with a recommendation, and say what waits. Silence is never a yes.</p>
 
 <h2>Who chases whom</h2>
 <div class="two">
@@ -217,13 +218,13 @@
 
 <h2>The pipeline</h2>
 <div class="rowlabel">Make it</div>
-<div class="pipe" style="grid-template-columns: 1fr auto 1fr auto 1fr 1fr;">
+<div class="pipe make">
   <div class="stage" style="--stage: var(--c-design)">
     <div class="num">1 · Design</div>
     <h3>Designer + you</h3>
     <div class="who muted">Back and forth in words and mockups → design doc</div>
   </div>
-  <div class="gate"><div class="thumb">✎</div><b>G1</b><span class="muted">"This is what I want"</span></div>
+  <div class="gate"><div class="thumb">✎</div><b>G1</b><span class="muted">👍 Looks right</span></div>
   <div class="stage" style="--stage: var(--c-plan)">
     <div class="num">2 · Plan</div>
     <h3>Architect</h3>
@@ -248,7 +249,7 @@
     <h3>You try it</h3>
     <div class="who muted">Feature goes onto the practice copy; Monitor checks it; you get a link</div>
   </div>
-  <div class="gate"><div class="thumb">👍</div><b>G3</b><span class="muted">"Tried it. Ship it"</span></div>
+  <div class="gate"><div class="thumb">👍</div><b>G3</b><span class="muted">👍 Ship it</span></div>
   <div class="stage" style="--stage: var(--c-release)">
     <div class="num">6 · Release</div>
     <h3>Release bot</h3>
@@ -264,8 +265,7 @@
 
 <h2>The team: eight Orca bots</h2>
 <div class="grid5">
-  <div class="crew new" style="--stage: var(--c-you)">
-    <div class="newtag" style="color:var(--c-you)">New</div>
+  <div class="crew" style="--stage: var(--c-you)">
     <h3>Product Owner</h3><div class="model muted">Opus · high</div>
     <p>Your one contact. Takes your ideas to the team, brings back designs and questions one at a time, approves plans that match, and knows where everything stands.</p>
     <div class="never">Never approves a design, spending or going live for you</div>
@@ -280,8 +280,7 @@
     <p>Designs everything needed, has a second model pick it apart up to 3 times, writes every ticket and keeps them small, and sums it up on one page.</p>
     <div class="never">Never asks you technical questions</div>
   </div>
-  <div class="crew new" style="--stage: var(--c-pm)">
-    <div class="newtag">New</div>
+  <div class="crew" style="--stage: var(--c-pm)">
     <h3>Project Manager</h3><div class="model muted">Sonnet · medium</div>
     <p>Runs the tickets to done. Manages every handoff between Builder and Reviewer, merges, and prepares the cards that need you.</p>
     <div class="never">Never codes or makes technical calls</div>
@@ -293,17 +292,15 @@
   </div>
   <div class="crew" style="--stage: var(--c-review)">
     <h3>Reviewer</h3><div class="model muted">Fable · high · + Codex</div>
-    <p>Checks every pull request, tries to break it, verifies a second opinion. Takes the screenshots for your acceptance pack.</p>
+    <p>Checks every pull request, tries to break it, verifies a second opinion. Adds screenshots to your acceptance pack, and takes them all for an app that isn't online.</p>
     <div class="never">Never edits the code</div>
   </div>
-  <div class="crew new" style="--stage: var(--c-release)">
-    <div class="newtag" style="color:var(--c-release)">New</div>
+  <div class="crew" style="--stage: var(--c-release)">
     <h3>Release</h3><div class="model muted">Opus · high</div>
     <p>Sets up hosting and both copies of the app. Ships after your 👍, backs up first, undoes a bad release at once.</p>
     <div class="never">Never ships without your 👍 or skips staging</div>
   </div>
-  <div class="crew new" style="--stage: var(--c-monitor)">
-    <div class="newtag" style="color:var(--c-monitor)">New</div>
+  <div class="crew" style="--stage: var(--c-monitor)">
     <h3>Monitor</h3><div class="model muted">Sonnet · medium · + watchers</div>
     <p>Tests staging and production like a user, watches errors and uptime, and raises the alarm early.</p>
     <div class="never">Never changes anything. Can only ask for an undo.</div>
@@ -328,11 +325,12 @@
       <li>Starts work in order, within plan and capacity limits</li>
       <li>Tracks progress and notices stalls</li>
       <li>Merges each piece once it passes review</li>
+      <li>Takes a repeating problem to the Architect</li>
       <li>Prepares the cards you see</li>
     </ul>
   </div>
 </div>
-<p class="note muted">Without a Project Manager, that second column falls to you. It replaces the old "Director" role, which was already most of this job.</p>
+<p class="note muted">Without a Project Manager, that second column falls to you.</p>
 
 <h2>Sizes: from a color change to a new product</h2>
 <table>
@@ -341,7 +339,7 @@
     <tr><th>Examples</th><td>Color, wording, spacing</td><td>New screen, setting or flow</td><td>New product, big rebuild</td></tr>
     <tr><th>Design doc</th><td>A few lines and a screenshot</td><td>Full doc with mockups</td><td>Full doc, phased</td></tr>
     <tr><th>Architect</th><td>One pass, 1–2 tickets</td><td>Up to 3 critic loops</td><td>Critic loops, split into milestones, planned one at a time</td></tr>
-    <tr><th>Your 👍s</th><td>Design, then "ship it"</td><td>Design, then "ship it"</td><td>Design once, then "ship it" per milestone</td></tr>
+    <tr><th>Your 👍s</th><td>Design, then Ship it</td><td>Design, then Ship it</td><td>Design once, then Ship it per milestone</td></tr>
     <tr><th>You see</th><td>Before / after screenshot</td><td>Acceptance pack</td><td>Acceptance pack per milestone</td></tr>
   </tbody>
 </table>
@@ -352,7 +350,7 @@
   <div class="sev" style="border-top:4px solid var(--c-design)"><div class="lvl" style="color:var(--c-design)">It would look or act differently</div><b>A design change</b>Fixing it changes what you agreed to see. It goes to the Designer and needs your 👍.</div>
   <div class="sev" style="border-top:4px solid var(--destructive,#dc2626)"><div class="lvl" style="color:var(--destructive,#dc2626)">The live app is down</div><b>An incident</b>The Product Owner passes your words straight to the Monitor. Undo comes first.</div>
 </div>
-<p class="note muted">Once you cancel an idea, nothing of it starts or merges.</p>
+<p class="note muted">Once you cancel an idea, nothing of it starts or merges. <b>Changing your mind</b> after the plan is approved parks the work, building included: the design is updated, you give a new 👍, and a new plan is approved before anything goes on. Tickets that no longer fit are cancelled.</p>
 <table style="margin-top:12px">
   <thead><tr><th>Cancel an idea while it's…</th><th>What the team does</th></tr></thead>
   <tbody>
@@ -368,7 +366,7 @@
   <div class="rung" style="border-top:4px solid var(--c-review)">
     <div class="step" style="color:var(--c-review)">Rounds 1–2</div>
     <b>Builder ⇄ Reviewer</b>
-    Reviewer says what to fix; the same builder fixes it. Every verdict is numbered.
+    Only what can cause harm, or misses a promise, blocks. Reviewer says what goes wrong and for whom; the same builder fixes it. Every verdict is numbered.
     <div class="dots"><i></i><i></i></div>
   </div>
   <div class="arrow">→</div>
@@ -396,7 +394,7 @@
   <div class="env stg">
     <div class="br">develop</div>
     <b>Staging · for you</b>
-    Same hosting as the real app. Fake data, test payments, no real emails. A private link you can try. One new feature at a time.
+    Same hosting as the real app. Fake data, test payments, no real emails. A private link you can try. One new feature at a time, until its release is out.
   </div>
   <div class="arrow"><span>→</span>your 👍</div>
   <div class="env prd">
@@ -406,6 +404,7 @@
   </div>
 </div>
 <div class="hotfix"><b style="color:var(--destructive,#dc2626)">Quick-fix lane</b> · For something urgent in production, undo comes first. If undoing can't fix it, a fix is built straight off production. The Reviewer checks it, you tap once, it goes live, and the fix is copied back into staging. It never waits behind other work.</div>
+<p class="note muted"><b>An app that isn't online yet</b> has no staging link. The Reviewer tries every example on your Mac with made-up data, and you get a card with pictures that says nothing goes live: 👍 Looks right.</p>
 
 <h2>When something breaks</h2>
 <div class="grid3">
@@ -416,7 +415,7 @@
 <div class="layers">
   <div class="layer"><b>Scripted live checks</b>Key journeys tested every 15 minutes and after every deploy. Costs no AI.</div>
   <div class="layer"><b>Alerts</b>Error tracker and uptime service wake the Monitor.</div>
-  <div class="layer"><b>AI walk-throughs</b>After each release and daily, in a real browser, with a test account. The first of each week also brings a report, and a check that staging still matches the live app.</div>
+  <div class="layer"><b>AI walk-throughs</b>After each release and daily, in a real browser, with a test account you sign in to once. The first of each week also brings a report, and a check that staging still matches the live app.</div>
   <div class="layer"><b>30-minute watch</b>After each release: errors, uptime and speed compared with before.</div>
 </div>
 <p class="note muted"><b>After an undo,</b> the Architect gets the fix. You're never offered the broken version again. You can ask for an undo yourself: "undo the last release".</p>
@@ -483,7 +482,7 @@
     <div class="btns"><span class="btn primary">Got it</span></div>
   </div>
 </div>
-<p class="note muted">Also: <b>Quick fix</b> (one tap to ship an urgent fix) and <b>Set-up step</b> (step-by-step when a new project needs your account or card). Shown in Orca's <b>Needs you</b>, and in Slack with buttons if you want. "Not quite…" goes to the Architect if the build missed the design, or to the Designer if you've changed your mind. If you want to drop the idea, it's cancelled.</p>
+<p class="note muted">Also: <b>Quick fix</b> (one tap to ship an urgent fix) and <b>Set-up step</b> (step-by-step when a new project needs your account or card). Shown in Orca's <b>Needs you</b>. No card goes ahead by itself. "Not quite…" goes to the Architect if the build missed the design, or to the Designer if you've changed your mind. If you want to drop the idea, it's cancelled.</p>
 
 <h2><span class="part">Part 2</span>Under the hood: who wakes whom while building</h2>
 <svg class="flow" viewBox="0 0 900 350" role="img" aria-label="Handoffs between you, the Product Owner, the building bots, Linear, workers and GitHub">
@@ -605,7 +604,7 @@
       <li>Too many builders or open pull requests?</li>
       <li>Past the review-round limit without an Architect call?</li>
       <li>Has other work landed since this was tested?</li>
-      <li>Merging something cancelled, or without a pass? Staging already holding a feature for you?</li>
+      <li>Merging something cancelled, being changed, or without a pass? Staging already holding a feature for you?</li>
       <li>Releasing without your 👍, without passing live checks on staging, or during a serious incident?</li>
       <li>Undo is always allowed.</li>
     </ul>
@@ -651,7 +650,7 @@
   <div class="box" style="border-color:var(--primary,#171717)">
     <div class="tag">CrewControl adds</div>
     <ul>
-      <li>Eight souls: job, inputs, outputs, never-do</li>
+      <li>Eight souls: job, inputs, outputs, never-do. Rare procedures in files read when needed.</li>
       <li>Set-up from the repository: <code>./setup</code> shows the one next step</li>
       <li>Templates: project facts, design doc, plan, plan brief, ticket, verdict, Blocked card, acceptance pack</li>
       <li>The plain-language rule and the escalation ladder</li>
@@ -669,7 +668,7 @@
       <li><b>Allow publishing public artifact links: off</b></li>
       <li>Already right on a new Orca: full access, no switching accounts by itself, and running chats resume on restart</li>
       <li>Block list for actions that are hard to undo</li>
-      <li>GitHub: rules on main, develop, feature and hotfix branches</li>
+      <li>GitHub: rules on main, develop and feature branches</li>
       <li>GitHub: separate staging and production secrets</li>
     </ul>
   </div>
@@ -687,6 +686,7 @@
 <p class="note muted">Chats, what the bots remember, and the record of your approvals stay on the computer they were made on. The guide is <code>SETUP.md</code>.</p>
 
 <h2>Rollout</h2>
+<p class="note muted">The order the crew itself is built and proven in. Setting up an app doesn't wait for it.</p>
 <div class="road">
   <div class="phase"><span class="dot">0</span><b>Harden</b><span class="muted">Settings, bots, handoff tests</span></div>
   <div class="phase"><span class="dot">1</span><b>Dashboard</b><span class="muted">Read-only status</span><div class="exit">Exit: matches reality for a week</div></div>
@@ -703,7 +703,7 @@
   <div class="decision"><b>How spending is capped</b>A percentage of your Claude and Codex plans. No monthly dollar limit.</div>
   <div class="decision"><b>Where the team runs</b>Your Mac, kept awake, to start. An always-on server at phase 5.</div>
   <div class="decision"><b>Who presses Merge</b>The crew: Project Manager to staging, Release bot to production after your 👍.</div>
-  <div class="decision"><b>A Release bot</b>A seventh bot owns hosting, shipping and undo.</div>
+  <div class="decision"><b>A Release bot</b>One bot owns hosting, shipping and undo.</div>
   <div class="decision"><b>Quick fixes</b>One tap from you. Undo never needs you.</div>
   <div class="decision"><b>Staging queue</b>One feature on staging at a time, to start.</div>
   <div class="decision"><b>One contact</b>The Product Owner. It chases work until the plan is approved; the Project Manager does after that.</div>

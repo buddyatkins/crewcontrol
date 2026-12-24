@@ -56,11 +56,12 @@
 | <other> | <…> | <…> | <…> |
 
 ## Test account
-<Used by the live checks, the Monitor's walk-throughs and the owner on staging. Exists on both copies; never a real user.>
+<Used by the live checks, the Monitor's walk-throughs and the owner on staging. Exists on both copies; never a real user. The live checks sign in with the secret. The bots never handle the password: the owner signs in once to each copy, as this account, in Orca's browser, from a Set-up step card, and the bots use that session.>
 | | Production | Staging |
 |---|---|---|
 | Username | <e.g. monitor+prod@…> | <e.g. monitor+staging@…> |
 | Password | Environment secret `TEST_ACCOUNT_PASSWORD` in `production` | Environment secret `TEST_ACCOUNT_PASSWORD` in `staging`; owner's copy: <where the owner keeps it, e.g. their password manager> |
+| Signed in for the bots, in Orca's browser | <YYYY-MM-DD, by the owner \| not yet: <card link>> | <YYYY-MM-DD, by the owner \| not yet: <card link>> |
 | Can it pay / send? | Test-mode only: <how enforced, e.g. flagged account, no card on file> | Test mode |
 
 ## Monitoring

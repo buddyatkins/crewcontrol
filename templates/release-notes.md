@@ -1,4 +1,4 @@
-<!-- Two parts. Part 1, the "It's live" card: written by the Project Manager after the Monitor's 30-minute watch window ends with an all clear; brought to the owner by the Product Owner, with no buttons. Plain language. Part 2, the release pull request body: written by the Release bot after the owner's G3 👍, when it opens the pull request from develop into main. Its first section is plain language and is reused word for word in the card; the technical section is for the crew. -->
+<!-- Two parts. Part 1, the "It's live" card: written by the Project Manager after the Monitor's 30-minute watch window ends with an all clear; brought to the owner by the Product Owner, with no buttons. Plain language. Part 2, the release pull request body: written by the Release bot after the owner's 👍 on the final card (G3), when it opens the pull request from develop into main. Its first section is plain language and is reused word for word in the card; the technical section is for the crew. -->
 
 # Part 1 · "It's live" card
 
@@ -10,7 +10,7 @@
 - <…>
 
 **How the first 30 minutes went:** <plain watch result, e.g. "We watched it closely for 30 minutes: no new errors, nothing got slower, and the app stayed up the whole time.">
-<If something small turned up during the watch, say what users might notice and that it's being fixed in the normal way. Never write "all clear" if anything turned up.>
+<If the Monitor's "All clear" lists small things, say what users might notice and that it's being fixed in the normal way. Don't call it a clean watch then. If few people used the app meanwhile, say so.>
 
 **Anything to know**
 <Things the owner might be asked about or should tell people. "Nothing." if none.>

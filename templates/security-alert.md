@@ -4,10 +4,10 @@
 
 - <Who or what could be affected, in plain words>
 - <What the team has already done: paused the piece, blocked the merge, rotated nothing yet…>
-- <What happens next unless you say otherwise>
+- <What the team does next, and what waits for you>
 
 <Never include a password, key, token or any other secret value, even partly. Say where it is, not what it is.>
 
-[Pause everything] · [Got it]
+**[Pause]**  ·  **[Got it]**  <Pause stops the whole crew at once.>
 
 <!-- Saved to .crewcontrol/cards/<slug>/<date>-security-alert.md -->

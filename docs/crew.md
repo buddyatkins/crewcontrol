@@ -23,7 +23,7 @@ The bots find each other by these names, so don't change them.
 |---|---|---|
 | **ProductOwner** | Designer | A new idea, your reactions, carry on, save and stop, cancelled |
 | | Architect | An approved design, a bug, the next milestone, your answers, carry on, save and stop, cancelled |
-| | ProjectManager | An approved plan, your answers and final OK, a limit you want changed, a project, or only its releases, to pause or un-pause, wrap up, stop now, start up, cancel |
+| | ProjectManager | An approved plan, your answers and final OK, a design you've reopened, a limit you want changed, a project, or only its releases, to pause or un-pause, wrap up, stop now, start up, cancel |
 | | Monitor | You say the live app is broken, or you want the last release undone |
 | **Designer** | ProductOwner | A question, options to choose from, a design that's ready |
 | | Architect | How big would this be? |
@@ -35,9 +35,9 @@ The bots find each other by these names, so don't change them.
 | | Release | What would hosting cost? Also its decision on a set-up ticket. |
 | **ProjectManager** | ProductOwner | Cards for you, what your report about the live app turned out to be, and "wrapped up" or "stopped" |
 | | Architect | A whole feature that didn't pass, a decision or fix tickets it still owes, a ticket to replace, carry on, save and stop, cancelled |
-| | Builder | Tickets to start, carry on, wrap up, stop now, cancel, clean up |
+| | Builder | Tickets to start, park, carry on, wrap up, stop now, cancel, clean up |
 | | Reviewer | A test with the latest version, the whole-feature check, screenshots, stop now |
-| | Release | Set-up tickets, your final OK, your answer on a quick fix, a feature to take back out, cancelled, carry on, wrap up, stop now |
+| | Release | Set-up tickets, your final OK, your answer on a quick fix, a feature to take back out, cancelled, park, carry on, wrap up, stop now |
 | | Monitor | Check a feature on the private copy, your "Wait" on a quick fix, the crew is back, carry on, stop now |
 | **Builder** | Reviewer | Please review this, or review it again |
 | | Architect | The checks keep failing, or a ticket isn't clear |
@@ -52,7 +52,7 @@ The bots find each other by these names, so don't change them.
 | | Architect | The hosting advice, or a problem that needs a technical fix |
 | | Reviewer | Please review a set-up ticket, a quick fix or taking a feature out |
 | **Monitor** | Release | Undo it, the weekly check that both copies still match, or something in the hosting needs care |
-| | ProjectManager | The private copy is checked, all clear, or an incident |
+| | ProjectManager | The private copy is checked, all clear, an incident, or the test account is signed out |
 | | Architect | What broke and needs a fix |
 
 Two more, for every bot:
@@ -63,14 +63,16 @@ Two more, for every bot:
 ## The path of an idea
 
 1. You tell the **Product Owner**. It passes your words to the **Designer**.
-2. The Designer's pictures come back to you through the Product Owner, until you say 👍 **"This is what I want"**.
+2. The Designer's pictures come back to you through the Product Owner, until you press 👍 **Looks right**.
 3. The **Architect** writes a plan and tickets. The Product Owner approves the plan if it matches your design. Otherwise it asks you.
 4. The **Project Manager** starts the tickets, in order. The **Builder** has each one coded.
 5. The **Reviewer** checks each change. After two failed tries the Architect decides what to do. If the next try fails too, you get a card.
 6. The finished feature goes onto the private copy. The **Monitor** checks it there, and you try it.
-7. You say 👍 **"Ship it"**. The **Release** bot puts it live, and the Monitor watches closely for 30 minutes.
+7. You press 👍 **Ship it**. The **Release** bot puts it live, and the Monitor watches closely for 30 minutes.
 
-Until an app has hosting, its features stop after step 5. You still get a final card, and it says that nothing goes live.
+**An app that isn't online yet** has no private copy. The Reviewer tries every example on your Mac, with made-up data, and saves screenshots. Your final card says that nothing goes live, and its button is 👍 **Looks right**. That press counts as your final OK.
+
+**If you change your mind** after the plan is approved, the work on that idea is parked. It goes back to the Designer, and building carries on once a new plan is approved.
 
 ## The path of a bug
 
@@ -109,5 +111,7 @@ orca orchestration send --to bot:<Name> --type handoff --subject '<one line>' --
 ## The record behind it
 
 **Record first, then send.** Before a bot passes work on, it writes a line in the app's ledger: `.crewcontrol/ledger.jsonl`, in the app's folder. If the message gets lost, the line still says where each idea and ticket is and who has it. That's how the crew carries on after a power cut.
+
+The Product Owner also saves your own words about each idea or bug, in `.crewcontrol/ideas/`, before it passes them on.
 
 The ledger and GitHub decide. Linear is a copy for you to look at, with one main ticket per idea and its work tickets under it. The ledger is only on this computer.

@@ -1,18 +1,38 @@
-<!-- Two parts. Part 1, the incident report: written by the Monitor as soon as it calls a severity, saved to .crewcontrol/incidents/<YYYY-MM-DD>-<slug>.md and linked (not pasted) in the crew room with @Release / @ProjectManager / @Architect as the severity requires. Technical, updated as things change. Part 2, the Incident card: written by the Project Manager from that report for P0 and P1 only; brought to the owner by the Product Owner. Plain language. -->
+<!-- Written by the Monitor as soon as it calls a P0 or P1 on the live app, and saved to .crewcontrol/incidents/<YYYY-MM-DD>-<short-name>.md. A P2 is a bug ticket, a P3 a line in the daily health report, and a problem on staging is never an incident. The Monitor sends its link to the Project Manager by direct message, and updates it as things change.
+Part 1 is plain language: the Project Manager sends it as the Incident card, and the Product Owner brings it to the owner. Part 2 is technical, for the crew. Fill in Part 1 first; write "We're still checking" rather than wait. -->
 
-# Part 1 · Incident report (Monitor)
+# Part 1 · In plain words (this becomes the Incident card)
 
-## Incident: <short technical title> · <P0 | P1 | P2 | P3> · <open | undone, investigating | fixed | closed>
+# Something broke: <what users saw, in one plain sentence>
 
-<Severity:
-- P0: the app is down, or stored data is at risk. Undo at once; Incident card at once.
-- P1: a main feature is broken for users. Undo, or quick fix if undo can't help; Incident card.
-- P2: something small is wrong for users and there's a workaround. Bug ticket through the Architect; one line in the next status update.
-- P3: no real user impact (cosmetic, log noise, slow trend). Bug ticket at low priority; daily health line.>
+**What your users saw:** <what happened from their side, since when, and roughly how many people. No technical terms.>
+
+**What we've done:** <"We put back the previous version at <time>, and everything is working again." \| what's being done right now>
+
+**Was anyone's information affected?** <"No. Nobody's information was lost or changed." \| "We're still checking." \| what was affected, plainly, and what we're doing about it>
+
+**What's next:** <e.g. "We'll fix the problem and bring <feature> back to staging for you to try again. Nothing else for you to do.">
+
+<Only if a choice is needed, e.g. undo couldn't fix it:>
+**Your options**
+- **A. <option>** (recommended) — <what you'd get> · <cost or delay>
+- **B. <option>** — <what you'd get> · <cost or delay>
+
+**Until you choose:** <what stays broken, and what carries on. We won't do either until you pick.>
+
+**[Got it]**  <or, when a choice is needed:>  **[A (recommended)]**  ·  **[B]**
+
+---
+
+# Part 2 · For the crew (Monitor)
+
+## Incident: <short technical title> · <P0 | P1> · <open | undone, investigating | fixed | closed>
+
+<P0: the app is down, or stored data is at risk. P1: a main feature is broken for users. Both: undo at once if the last release caused it, or a quick fix if undoing can't help.>
 
 | | |
 |---|---|
-| Environment | <production \| staging> |
+| Environment | production |
 | Started | <YYYY-MM-DD HH:MM UTC> <how known: first failing check / first error event> |
 | Detected by | <live checks run <link> \| error tracker alert <link> \| uptime alert \| AI walk-through \| watch window> |
 | What's failing | <the user journey or endpoint, and how: error, wrong result, timeout> |
@@ -29,19 +49,33 @@
 ### Action taken
 | Time (UTC) | Who | Action | Result |
 |---|---|---|---|
-| <HH:MM> | Monitor | Undo requested from @Release (<P0/P1>) | — |
+| <HH:MM> | Monitor | Undo requested from Release (<P0/P1>) | — |
 | <HH:MM> | Release | Rollback workflow, production <run link> | <done: back on `<SHA>` \| failed: why> |
 | <HH:MM> | Monitor | Live checks after undo <run link> | <pass \| fail> |
 
 ### Next
-<Exactly what happens next and who owns it: "@Architect: fix ticket needed, undo didn't help because …" / "Bug ticket <link>, normal flow" / "Watching for 30 more minutes, then close".>
+<What happens next and who has it: "Undone: `<slug>`" sent to the Architect, for fix tickets / "Quick fix needed: `<incident id>`" sent to the Architect, because undoing didn't help / watching for 30 more minutes, then close.>
 
 ### Closed
-<When closed: time, cause in one line, fix link, and whether the owner was told.>
+<When closed: time, cause in one line, fix link, what will stop it happening again, and whether the owner was told.>
 
 ---
 
 ## Example
+
+# Something broke: the Settings page stopped opening for some people
+
+**What your users saw:** For about 7 minutes after dark mode went live this afternoon, many people who opened Settings saw an error page instead.
+
+**What we've done:** We put back the previous version at 2:23 pm, and Settings is working again for everyone. Dark mode is switched off for now.
+
+**Was anyone's information affected?** No. Nobody's information was lost or changed.
+
+**What's next:** We're fixing the problem. When it's ready, dark mode comes back to staging for you to try again before it goes live. Nothing for you to do until then.
+
+**[Got it]**
+
+---
 
 ## Incident: settings page 500 after release · P1 · undone, investigating
 
@@ -63,48 +97,9 @@
 ### Action taken
 | Time (UTC) | Who | Action | Result |
 |---|---|---|---|
-| 14:21 | Monitor | Undo requested from @Release (P1) | — |
+| 14:21 | Monitor | Undo requested from Release (P1) | — |
 | 14:23 | Release | Rollback workflow, production <link> | Done: back on `9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b` |
 | 14:26 | Monitor | Live checks after undo <link> | Pass |
 
 ### Next
-@Architect: fix ticket needed — settings code must treat a missing theme as "light". Dark mode goes back on staging for a fresh 👍 after the fix.
-
----
-
-# Part 2 · Incident card (Project Manager → owner)
-
-# Something broke: <what users saw, in one plain sentence>
-
-**What your users saw:** <what happened from their side, since when, and roughly how many people. No technical terms.>
-
-**What we've done:** <"We put back the previous version at <time>, and everything is working again." \| what's being done right now, and when it should be working>
-
-**Was anyone's information affected?** <"No. Nobody's information was lost or changed." \| what was affected, plainly, and what we're doing about it>
-
-**What's next:** <e.g. "We'll fix the problem and bring <feature> back to staging for you to try again. Nothing else for you to do.">
-
-<Only if a choice is needed, e.g. undo couldn't fix it:>
-**Your options**
-- **A. <option>** (recommended) — <what you'd get> · <cost or delay>
-- **B. <option>** — <what you'd get> · <cost or delay>
-
-**If you do nothing:** <what happens; e.g. "we go with A in 1 hour">
-
-**[Got it]**  <or, when a choice is needed:>  **[A (recommended)]**  ·  **[B]**
-
----
-
-## Example
-
-# Something broke: the Settings page stopped opening for some people
-
-**What your users saw:** For about 7 minutes after dark mode went live this afternoon, many people who opened Settings saw an error page instead.
-
-**What we've done:** We put back the previous version at 2:23 pm, and Settings is working again for everyone. Dark mode is switched off for now.
-
-**Was anyone's information affected?** No. Nobody's information was lost or changed.
-
-**What's next:** We're fixing the problem. When it's ready, dark mode comes back to staging for you to try again before it goes live. Nothing for you to do until then.
-
-**[Got it]**
+"Undone: `dark-mode`" sent to the Architect: settings code must treat a missing theme as "light". Dark mode goes back on staging for a fresh 👍 after the fix.

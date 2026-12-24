@@ -556,6 +556,17 @@ class SetupCrewTest(unittest.TestCase):
         (self.bin / "git").unlink()
         self.assertEqual(self.facts()[1]["git"]["state"], "todo")
 
+    def test_an_app_without_its_linear_workspace_isnt_set_up(self):
+        example = (ROOT / "examples" / "profile.toml").read_text() + '\n[linear]\nteam = "APP"\n'
+        self.local.mkdir(exist_ok=True)
+        self.app_row("Half app", example)
+        self.assertEqual(setup_crew.project_step(self.local).state, "done")     # paused: still being set up
+        self.app_row("Stuck app", example.replace("paused = true", "paused = false", 1))
+        step = setup_crew.project_step(self.local)
+        self.assertEqual((step.state, step.who), ("todo", "agent"))
+        self.assertIn("can't work on Stuck app,", step.title)
+        self.assertIn("no Linear workspace", step.do)
+
     def test_linear(self):
         self.orca["linear"] = answer({"teams": [TEAM, {**TEAM, "id": "u"}], "meta": {"workspaceErrors": []}})
         self.assertEqual(self.facts()[1]["linear"]["title"], "Linear is connected: 1 workspace")

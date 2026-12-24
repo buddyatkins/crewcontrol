@@ -38,9 +38,12 @@ permissions:
   actions: read # to find the last run that passed
 
 # Production deploys and production rollbacks never overlap (rollback.yml uses
-# the same group) and a running deploy is never cancelled.
+# the same group) and a running deploy is never cancelled. queue: max keeps every
+# waiting run. By default GitHub keeps only the newest, so a push could cancel an
+# undo that waits.
 concurrency:
   group: deploy-production
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -63,7 +66,7 @@ jobs:
       # HOST_API_KEY: ${{ secrets.HOST_API_KEY }}
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0 # needed to compare with the last release that passed
 

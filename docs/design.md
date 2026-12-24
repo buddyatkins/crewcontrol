@@ -1,6 +1,6 @@
 # CrewControl on Orca
 
-Draft 7 · 2026-12-24 · Visual companion: [design.html](design.html) · Decisions: [decisions.md](decisions.md) · Runbook: [runbook.md](runbook.md) · Set-up: [SETUP.md](../SETUP.md) · The crew on one page: [crew.md](crew.md)
+Draft 8 · 2026-12-24 · Visual companion: [design.html](design.html) · Decisions: [decisions.md](decisions.md) · Runbook: [runbook.md](runbook.md) · Set-up: [SETUP.md](../SETUP.md) · The crew on one page: [crew.md](crew.md)
 
 ## Summary
 
@@ -37,13 +37,13 @@ You run the business. You decide *what* gets made and whether the result is righ
 | You do | You never have to |
 |---|---|
 | Shape ideas in a chat with the Product Owner, in text and visuals | Read code or review pull requests |
-| Say "this is what I want" to the design doc | Choose between technical designs |
+| Press 👍 **Looks right** on the design | Choose between technical designs |
 | Look at a plan only when it changes what you get, grows, costs money or has a real question | Referee arguments between builders and reviewers |
-| Try the finished thing on staging and say "ship it" | Know what a branch, SHA or test is |
+| Try the finished thing on staging and press 👍 **Ship it** | Know what a branch, SHA or test is |
 | Answer a **Blocked** card when the team truly can't decide | Watch the work happen |
 | Say "wrap up", "stop now" or "start up", or raise a limit | Deploy, undo a bad release or watch error logs |
 | Report a bug in your own words, with no design to approve | Chase a bot that has gone quiet |
-| Cancel an idea at any stage | Work out where things were after a power cut |
+| Cancel an idea, or change your mind about it, at any stage | Work out where things were after a power cut |
 | Create accounts or pay for services when a card asks | |
 
 **Who chases whom.** You never chase anyone. Until the plan is approved, the Product Owner chases the Designer and the Architect. After that, the Project Manager chases everyone: the Builder, the Reviewer, the Release bot, the Monitor, and the Architect when a ticket is with it. The Product Owner can still see everything, but it doesn't micromanage building (D-046).
@@ -52,17 +52,18 @@ You run the business. You decide *what* gets made and whether the result is righ
 
 - It describes what you will see and get, never how it's built.
 - It contains no code, file names or jargon.
-- When a choice is needed, it gives two or three options with a recommendation and says what happens if you do nothing.
+- When a choice is needed, it gives two or three options with a recommendation, and says what waits and what carries on.
+- Silence is never a yes. No card says the crew will go ahead by itself. A question small enough to have a default is settled by the Product Owner, not asked (D-066).
 
 ### The pipeline
 
 | # | Stage | Who | Produces | Your gate |
 |---|---|---|---|---|
-| 1 | Design | Designer, with you through the Product Owner | Design doc with mockups | **G1** "This is what I want" |
+| 1 | Design | Designer, with you through the Product Owner | Design doc with mockups | **G1** 👍 Looks right |
 | 2 | Plan | Architect, with its own critic | Technical plan and tickets, plus a one-page **plan brief** for you | **G2** The Product Owner approves it if it matches your design. Otherwise it asks you. |
 | 3 | Build | Project Manager runs it; Builder codes | One pull request per ticket | Automatic (policy) |
 | 4 | Review | Reviewer ⇄ Builder | A verdict on every pull request; two tries, then the Architect steps in | Only if blocked |
-| 5 | Staging | Project Manager merges the feature into staging; Monitor checks it there | A **staging link** you can click, plus an acceptance pack | **G3** 👍 "Tried it. Ship it" |
+| 5 | Staging | Project Manager merges the feature into staging; Monitor checks it there | A **staging link** you can click, plus an acceptance pack | **G3** 👍 Ship it |
 | 6 | Release | Release bot | The update goes live, with a backup first and plain release notes | Automatic after G3 |
 | 7 | Watch | Monitor | Live checks for 30 minutes after release, then around the clock | Only if something breaks |
 | — | Oversight | You | A plain answer whenever you ask | **G0** Wrap up, stop now, start up, cancel, limits |
@@ -95,6 +96,8 @@ The Designer tags every design doc with a size, which sets how much ceremony the
 
 **Milestones.** You approve a foundation's design once. Tickets are written only for the milestone being planned. When one is live, the Product Owner asks the Architect for the next, until the last (D-052).
 
+**Tickets and branches.** A tweak or bug with one ticket targets `develop`. With two, it gets a `feature/<slug>` branch, like a feature.
+
 A bug isn't one of these sizes, because it has no design doc. See [Bugs and cancelling](#bugs-and-cancelling).
 
 ### Bugs and cancelling
@@ -118,6 +121,17 @@ You still give the final OK (G3) before a bug fix goes live. Small problems that
 | On staging | The Release bot takes it back out. Nothing goes live until it has. |
 | Already live | Removing it is a new idea. |
 
+### Changing your mind
+
+Tell the Product Owner what should be different, at any stage. Before you've said yes to the design, it simply goes back to the Designer. After that yes but before the plan is approved, the Product Owner records `design_reopened`, asks the Architect to save and stop, and sends the design update. After the plan's approval, building included, the old work stops first (D-062):
+
+1. The Product Owner records `design_reopened`, tells the Project Manager "Design reopened: `<slug>`", and sends your words to the Designer as a design update.
+2. The Project Manager posts the Builder "Park: `<slug>`", and the Release bot too if a set-up ticket of the idea is under way. If the Architect still owes a call or fix tickets, it tells it to save and stop. It leaves the idea alone until a new plan is approved (`g2_approved`).
+3. You give the changed design a new 👍. The Architect then goes through every unfinished ticket: it keeps and corrects it, or records `ticket_cancelled` before it sends the plan. Something already merged and no longer wanted gets a ticket that takes it out.
+4. Once the plan is approved, kept tickets that had started go on with "Carry on: `<KEY>`", and new ones start as usual.
+
+Once it's live, a change is a new idea. The Architect goes through the tickets the same way for any plan it revises.
+
 ### Who makes the tickets? Do we need a project manager?
 
 **The Architect writes the tickets. A Project Manager runs them.**
@@ -138,6 +152,8 @@ The Project Manager is a light, cheap bot (Sonnet). It runs everything between B
 
 Builder and Reviewer settle problems themselves. The ladder makes sure you hear about a problem only after the team has really tried.
 
+**What blocks a change** (D-065). A blocker can realistically cause harm: you can't do what the ticket promises, data is lost or shown to the wrong person, or something that worked breaks. An unmet acceptance criterion always blocks. The Reviewer writes what goes wrong, for whom and how to see it; without that it's a note. A gap in a test blocks only if a real bug could get through.
+
 1. **Rounds 1–2: Builder ⇄ Reviewer.** If round 1 isn't a pass, the Reviewer returns `FIX` with concrete fixes. The same builder fixes the same pull request and asks for a re-review. Each verdict is numbered "round *n* of 2".
 2. **After round 2: Architect decides.** If round 2 still isn't a pass, everyone stops patching and the Reviewer brings in the Architect. The Architect looks at the whole approach, not just the open problems, and makes the technical call:
    - change the approach;
@@ -157,6 +173,8 @@ The same ladder applies to failing automated checks (`max_ci_attempts`, default 
 
 The round after the Architect's call is labelled "Round 3 (after Architect call)".
 
+A `FIX` found in a retest, on a version that had already passed, isn't a failed review (D-065). It says "Found in a retest", keeps its round number, and the same worker fixes it.
+
 ### Two copies of your app
 
 Every project runs as two identical copies on the same hosting.
@@ -169,9 +187,11 @@ Every project runs as two identical copies on the same hosting.
 | Payments, emails, texts | Real | Test mode. Nothing is charged or sent to real people. |
 | Visible to the public | Yes | No. Private link, hidden from search engines. |
 
-A new project has neither copy until the Release bot has set up its hosting. Its first ticket is the automatic checks, because nothing can be merged without them. Until the hosting is there, a finished feature is merged into `develop` and stops there. You still get a final OK card, and it says plainly that nothing goes live.
+A new project has neither copy until the Release bot has set up its hosting. Its first ticket is the automatic checks, because nothing can be merged without them. Until the hosting is there, a finished feature is merged into `develop` and stops there. With no copy online, the Reviewer walks every acceptance example on a local copy with invented data during the integration verdict, and saves screenshots in `.crewcontrol/evidence/<slug>/`. There is no Monitor step. The Project Manager builds your final card from those screenshots. It says plainly that nothing goes live, its button is 👍 **Looks right**, and it's recorded as the final OK all the same.
 
-A change travels like this: **built and reviewed in its own workspace → staging, where you try it → production, where users get it.** Only one new feature sits on staging waiting for your 👍 at a time, so what you try is exactly what goes live. Other finished features wait their turn, already built and checked.
+**Test accounts.** A Set-up step card asks you to sign in once to each copy, as its test account, in Orca's browser. The Monitor uses that session, and no bot ever handles the password. If it's signed out, the Monitor tells the Project Manager, who has the card sent again. This hasn't been tried yet.
+
+A change travels like this: **built and reviewed in its own workspace → staging, where you try it → production, where users get it.** Only one new feature sits on staging at a time, so what you try is exactly what goes live. The place is free once the approved release has merged into `main`, not at your 👍 (D-064). Other finished features wait their turn, already built and checked.
 
 ### When something breaks in production
 
@@ -215,17 +235,18 @@ Everything reaches you from the Product Owner, in the idea's own chat, one quest
 | Plan | Only when it needs you | 👍 Looks right · Not quite…, or options |
 | Blocked | Escalation ladder step 3 | Option A (recommended) · B · C |
 | Acceptance pack | The feature is on staging and passed its checks there | 👍 Ship it · Not quite… |
+| Acceptance pack, app not online | The whole feature passed review, with screenshots of every example. Says nothing goes live | 👍 Looks right · Not quite… |
 | It's live | The release passed its 30-minute watch | None |
 | Incident | Something broke in production | Got it · Option A / B when a choice is needed |
 | Quick fix | An urgent fix is ready to go live | 👍 Ship the fix · Wait |
-| Set-up step | A new project needs an account, a payment or a domain from you | Done · Help me |
+| Set-up step | A new project needs an account, a payment, a domain or a test-account sign-in from you | Done · Help me |
 | Status update | When you ask | None |
 | Security alert | A critical finding, at once | Pause · Got it |
 
 **Not quite…** opens a short text box. The Product Owner routes your note as follows:
 
 - if the build missed the design, to the Architect, as fix tickets;
-- if you've changed your mind about what you want, to the Designer, as a design update;
+- if you've changed your mind about what you want, to the Designer, as a design update, after [stopping the old work](#changing-your-mind);
 - if you want to drop it, to the Project Manager, as a [cancelled idea](#bugs-and-cancelling).
 
 ## Part 2 · The crews
@@ -236,10 +257,23 @@ All eight, and their workers, use Linear through the connection in Orca on this 
 
 Their names, jobs and who messages whom are listed once, in [crew.toml](../crew.toml). The scripts read it, and [crew.md](crew.md) explains it.
 
+A soul is loaded in every chat, so a procedure that comes up only now and then has its own file, which the bot reads at that moment (D-067). Everything about stopping, incidents, undoing, releases and approvals stays in the souls.
+
+| File in `bots/` | What it holds |
+|---|---|
+| `product-owner/new-app.md` | Setting up a new app |
+| `architect/tickets.md` | Creating tickets |
+| `project-manager/roll-call.md` | What to do for each stuck step |
+| `release/set-up.md` | Project set-up, and each set-up ticket |
+| `shared/worker.md` | The coding worker's rules, and what its brief contains |
+
+The scripts and these files are read straight from the repository, so a change to one reaches the live crew at once. A soul changes only with `./setup --yes`.
+
 ### Product Owner
 
 - **Job.** Be your one contact, and speak for you to the crew.
 - **Duties.**
+  - Save your exact words, what it learned and your later answers in `.crewcontrol/ideas/<slug>.md`, before the first handoff, for ideas and bugs alike. The handoff links it, and after an interruption it resends from it (D-063).
   - Turn your idea into a clear request, and hand it to the Designer in your own words.
   - Show you the Designer's pictures and options unchanged, and bring your reactions back exactly.
   - Check each design against what you asked for, and each plan against the design.
@@ -250,6 +284,7 @@ Their names, jobs and who messages whom are listed once, in [crew.toml](../crew.
   - Chase the Designer and the Architect until the plan is approved.
   - Pass on "wrap up", "stop now", "start up", "cancel" and "undo the last release", and tell you when it's done.
   - Ask the Architect for the next milestone when one is live.
+  - When you change your mind after a plan's approval, [stop the old work](#changing-your-mind) and have the design updated.
 - **Chats.** One chat per idea. `scripts/idea.py` records which chat an idea belongs to, so the crew's questions come back to the right one. Things that belong to no idea go to its Home Chat.
 - **Never.** Designs, plans, writes tickets or code, merges, or gets between the Builder and the Reviewer. It can look at their work, but once a plan is approved it leaves the chasing to the Project Manager.
 - **Model.** Opus, high effort.
@@ -262,6 +297,7 @@ Their names, jobs and who messages whom are listed once, in [crew.toml](../crew.
   - It asks one question at a time.
   - It shows mockups early and often, side by side.
   - For a new look, it explores widely first. It shows at least four rough directions with the same content and narrows them with you. It then builds one you can click through, does a usefulness pass and a looks pass, and tries it with a realistic amount of content before G1.
+  - Unless the app is new, it looks at the app before it draws, so the pictures match what's there.
   - It writes down what you liked and rejected, in your words, so rejected ideas don't come back.
   - It finishes with a plain-words read-back for G1.
   - It says plainly whether an idea is a tweak, a feature or a foundation, and asks the Architect for a rough size if unsure.
@@ -269,7 +305,7 @@ Their names, jobs and who messages whom are listed once, in [crew.toml](../crew.
 - **Out.** `specs/<slug>.md` from the [design doc template](#design-doc), plus mockups in `specs/<slug>/`: HTML pages, images or Mermaid flows.
 - **Never.** Decides technical approach, writes product code, creates tickets or starts workers.
 - **Orca features.**
-  - Visuals: HTML pages, which the Product Owner shows you as they are. Pencil is available for higher-fidelity mockups.
+  - Visuals: HTML pages, which the Product Owner shows you as they are. Pencil, if it's on this computer, for higher-fidelity mockups.
   - Branching and side questions: `/plan`, `/fork`, `/btw`.
 - **Model.** Opus, high effort.
 - **Permission.** Full access, with the block list (see [Policy](#policy)). Its instructions limit its edits to `specs/` and the `.crewcontrol/` ledger.
@@ -287,6 +323,8 @@ Their names, jobs and who messages whom are listed once, in [crew.toml](../crew.
      - Is any ticket too big, or holding up most of the others?
      - Is every risk contained?
      - Is this the simplest design that works?
+     - Can every data change run with both the old and the new app, and can each piece be undone?
+     - Does the brief hide a real product trade-off?
   4. Revise. Repeat up to 3 times, or stop sooner when the critic has no blockers.
   5. The Architect decides any remaining disagreements and records them in the plan.
 - **In.** An approved design doc (G1) and a [fresh copy](#where-things-are-saved) of the app's code. Or a bug, in your words: that gets a short plan with acceptance examples and one or two tickets, with no brief and no critic.
@@ -294,6 +332,7 @@ Their names, jobs and who messages whom are listed once, in [crew.toml](../crew.
   - `plans/<slug>.md` (technical, for the crew).
   - `plans/<slug>-brief.md` (the plain-language [plan brief](#plan-brief)), sent to the Product Owner.
   - Linear tickets with `blocks` relations, under one [main ticket](#tickets-in-linear) per idea.
+- **Changing course.** When it revises a plan, or a design changed, it goes through every unfinished ticket of the idea before it sends the plan (D-062).
 - **Small tickets.** A ticket should change no more than about 1,000 lines, not counting generated files. Bigger ones are split before work starts, because big changes get stuck in review. This is a rule for the bots, not something the policy enforces.
 - **Release safety in every plan.** Any change to stored data must work with both the old and the new version of the app, so a release can always be undone. The plan says how each piece is checked on staging and how it would be undone.
 - **New projects.** The first milestone of a foundation includes the project set-up tickets for the Release bot, marked as set-up. The first is the automatic checks. The others cover hosting, both copies of the app, the deploy pipeline and monitoring.
@@ -312,7 +351,9 @@ Their names, jobs and who messages whom are listed once, in [crew.toml](../crew.
   - Run the wrap-up, the stop, the start-up and the clean-up of a cancelled idea.
   - Merge a ticket's pull request into the feature branch once it has a `PASS` on its current head, passing checks, and a test run with the latest version of that branch.
   - When the feature is complete, open its pull request into `develop`, and merge it once the Reviewer passes it and the staging slot is free. Staging updates itself.
-  - Assemble the acceptance pack, with the staging link, from the Reviewer's and the Monitor's evidence.
+  - Park an idea whose design was reopened, until its new plan is approved.
+  - Assemble the acceptance pack, with the staging link, from the Reviewer's and the Monitor's evidence. For an app that isn't online, from the Reviewer's screenshots.
+  - See the pattern: a third retest, more fix tickets than planned ones or the same refusal twice goes to the Architect, not another nudge.
   - After your 👍, hand the release to the Release bot.
   - Prepare the cards that need you, and send them to the Product Owner.
 - **In.** G2 approval, bug tickets, the roll call, PASS verdicts, escalations, policy refusals, Monitor and Release reports, and your answers from the Product Owner.
@@ -323,14 +364,14 @@ Their names, jobs and who messages whom are listed once, in [crew.toml](../crew.
 ### Builder
 
 - **Job.** Code ready tickets, with one worker and one worktree per ticket.
+- **Workers.** Each gets a brief written for someone who knows nothing about the app, and reads its rules in `bots/shared/worker.md`.
 - **After a fix.** It asks the Reviewer for a re-review every time. After a second failed review it stops, waits for the Architect's call, and starts a fresh worker.
 - **Saving and restarting.** Workers commit after each working step. The Builder is the only bot that can stop, retry or message its workers, so the Project Manager asks it to. It first tries to continue a stopped worker, and starts a new one only when the old one has surely stopped. The new worker continues from the saved work, or starts the ticket again.
 - **In.** Start requests from the Project Manager, `FIX` verdicts, failing checks, and technical calls from the Architect.
-- **Out.** One pull request per ticket, targeting the feature branch, with passing checks, the ticket key, the full head SHA and check evidence.
+- **Out.** One pull request per ticket, targeting the feature branch (`develop` for a tweak or bug with one ticket, `main` for a quick fix), with passing checks, the ticket key, the full head SHA and check evidence.
 - **Never.** Merges, deploys, edits another ticket's owned files, or changes the plan without the Architect.
 - **Orca features.**
   - `orchestration worker-start --task … --worktree new-child --agent … --model … --effort …`
-  - `orca.yaml` setup scripts, and Fix with AI.
   - Each worker watches its own checks to the end and reports a failure.
   - `send --to dispatch:<id>` sends the first fix back to the original worker. Each follow-up returns a new dispatch ID; all of them are released at clean-up.
 - **Model.** Sonnet, medium effort, as coordinator. Workers on Opus, high effort.
@@ -342,15 +383,16 @@ Their names, jobs and who messages whom are listed once, in [crew.toml](../crew.
 - **In.**
   - A review request from the Builder for every new pull request, and a re-review request after every fix.
   - A retest request from the Project Manager when other work has landed.
-  - A sweep every 30 minutes, in case something was missed. A script checks first and wakes the Reviewer only if something is waiting.
+  - A sweep every 30 minutes, in case something was missed. A script checks first and wakes the Reviewer only if something is waiting. It leaves out cancelled work, and a version whose checks are failing or still running, unless its review was asked for.
 - **Tests the real combination.** It tests each change merged with the latest version of its target branch, not on its own.
+- **Tries to break it,** and blocks only on what [can do harm](#when-the-team-gets-stuck-the-escalation-ladder). If a check fails because of the computer or an outside service, it tries once more, and then gives no verdict and tells the Project Manager.
 - **Out.**
   - A verdict per head from the [verdict template](#verdict), with its round number, sent to the Builder.
   - On `PASS`, it messages the Project Manager instead.
   - On round 2 without a pass, it messages the Architect.
   - For the whole feature's pull request into `develop`, an **integration verdict**: the full test suite, and a check that nothing else in the app broke.
-  - For acceptance, screenshots from staging, plus each acceptance example from the design doc marked as shown working.
-- **Second model.** A read-only Codex worker reviews each pull request, in its own workspace made from that pull request's branch. The Reviewer checks every Codex finding against the cited code before it goes into the verdict.
+  - For an app that isn't online, a walk through every acceptance example on a local copy, with screenshots, as part of the integration verdict. For one that's online, the Monitor owns the checklist and the Reviewer may add screenshots from staging.
+- **Second model.** A read-only Codex worker reviews each pull request, in its own workspace made from that pull request's branch, if the policy allows it. If it's refused or can't run, the Reviewer reviews alone and says so. The Reviewer checks every Codex finding against the cited code before it goes into the verdict.
 - **Never.** Edits product code, approves or merges. Adds tests only in designated test folders.
 - **Model.** Fable, high effort, because security is first. Codex `gpt-6.2-astra` high gives the second opinion.
 - **Permission.** Full access, with the block list (see [Policy](#policy)). Its instructions keep it read-only by default.
@@ -390,13 +432,13 @@ Their names, jobs and who messages whom are listed once, in [crew.toml](../crew.
   4. **Watch window.** For 30 minutes after each production release, it compares errors, uptime and speed with the time before the release.
 - **Out.**
   - Evidence that the feature works on staging, for the acceptance pack.
-  - After the watch window, "all clear" to `@ProjectManager`, who sends the **It's live** card.
+  - After a full watch window with no P0 or P1, "All clear on `<full sha>`" to `@ProjectManager`, with any small things in the same message (D-065). The Project Manager sends the **It's live** card.
   - On trouble, a severity call:
     - **P0 or P1:** `@Release` to undo the release, `@ProjectManager` for the Incident card, and `@Architect` after every undo: for normal fix tickets if it worked, or a quick fix if it didn't.
     - **P2:** a bug ticket through the Architect.
   - A daily health line, there when you ask. Weekly: speed trends, cost, certificate and domain expiry, and security notices about the app's building blocks. The first daily check of the week does the weekly work too, and asks Release for its drift check. The result goes in the weekly report.
 - **Testing in production.** It never touches real users or their data:
-  - it uses only the test account;
+  - it uses only the test account, through the sign-in you made in Orca's browser;
   - payments stay in test mode;
   - no emails or texts go to real people;
   - it never runs load tests.
@@ -443,6 +485,9 @@ Orca bots act as you. **Your own Linear changes never start a bot rule, and your
 | Product Owner → Architect | After G1: `@Architect` with the design doc link | Direct message |
 | Architect → Product Owner | Plan and brief ready, or a question about what you want | Direct message, to the idea's chat |
 | Product Owner → Project Manager | After G2, with your answer to a card, or with a limit to change or a project to pause or un-pause, in your exact words | Direct message |
+| Product Owner → Architect, you changed your mind before the plan's approval | "Save and stop: `<slug>`", after `design_reopened` is recorded | Direct message |
+| Product Owner → Project Manager, you changed your mind after it | "Design reopened: `<slug>`", after `design_reopened` is recorded | Direct message |
+| Project Manager → Builder, and Release for a set-up ticket under way, a reopened design | "Park: `<slug>`". After the new approval, "Carry on: `<KEY>`" for kept tickets that had started, and "Cancel: `<KEY>`" for dropped ones | Direct message |
 | Product Owner → Architect, a bug | "Bug: …" with your words, after `bug_accepted` is recorded | Direct message |
 | Architect → Project Manager, a bug | The bug's tickets are ready | Direct message |
 | Product Owner → Architect, next milestone | A milestone is live and it wasn't the last | Direct message |
@@ -456,7 +501,9 @@ Orca bots act as you. **Your own Linear changes never start a bot rule, and your
 | Nobody → Project Manager | Roll call every 10 minutes, when something after the plan's approval has stalled | Schedule, after a script finds a stall |
 | Product Owner → Project Manager, wrap up or stop now | The new crew state is recorded, then `@ProjectManager` | Direct message |
 | Project Manager → Builder, wrap up or stop now | Which workers finish their step, and which save and stop | Direct message |
-| Project Manager → Architect, stop now | Save and stop, if fix tickets were asked for and haven't arrived | Direct message |
+| Project Manager → Architect, stop now or a reopened design | Save and stop, if fix tickets were asked for and haven't arrived, or, for a reopened design, a call is still owed | Direct message |
+| Project Manager → Release, wrap up or stop now | A set-up ticket under way; at "stop now", a release too | Direct message |
+| Project Manager → Monitor, stop now | Stop an open watch window, and say what it shows | Direct message |
 | Project Manager → Reviewer, stop now | Stop the review, and its second-opinion worker | Direct message |
 | Project Manager → Product Owner | Wrapped up: everything is saved and parked. Or: stopped. | Direct message |
 | Product Owner → Project Manager, start up | The crew is `working` again, then `@ProjectManager` | Direct message |
@@ -475,17 +522,20 @@ Orca bots act as you. **Your own Linear changes never start a bot rule, and your
 | Architect → Project Manager | "Needs the owner": `@ProjectManager` | Direct message |
 | Builder ⇄ Architect | Checks still failing after `max_ci_attempts`, or an unclear ticket: `@Architect`. A corrected ticket comes back, and doesn't count as an escalation call. | Direct message |
 | Architect → Project Manager | A call that splits, drops or adds tickets | Direct message |
-| Architect → Builder | A technical call, for a fresh worker | Direct message |
+| Architect → Builder, or Release for a set-up ticket | A technical call, for one more round | Direct message |
 | Architect → Reviewer | A call that accepts the work: check the same version against it | Direct message |
 | Release ⇄ Reviewer | A set-up ticket, a quick fix to retest, or a feature to take out; the verdict goes back | Direct message |
 | Reviewer → Monitor | Acceptance screenshots from staging are added | Direct message |
-| Release → Architect | An undo that failed, or drift it can't fix | Direct message |
+| Release → Architect | An undo or a deploy that failed, a data change that can't be undone, or drift it can't fix | Direct message |
+| Release → Project Manager | A set-up step for you or a ticket done; a release refused; an undo done; a feature taken out; a quick fix copied back | Direct message |
+| Builder → Project Manager | Parked, stopped or cancelled as asked, or checks still failing after the Architect's extra round | Reply, or direct message |
 | Monitor → Release, no incident | A certificate or domain that's about to expire, a pipeline problem, or "Weekly drift check". Release answers that one with the result. | Direct message |
 | Project Manager ⇄ Reviewer | Asks for acceptance evidence; Reviewer replies with the link | Direct message |
 | Designer ⇄ Architect | Rough size, if unsure | Direct message |
 | Project Manager → Release | After G3: `@Release` with the design and the `develop` commit to ship | Direct message |
 | Release → Monitor | After deploy: `@Monitor` to start the watch window | Direct message |
 | Monitor → Project Manager | All clear, an incident, or what your report about the live app turned out to be | Direct message |
+| Monitor → Project Manager, signed out | "Signed out: `<staging or production>`". The Project Manager has the Release bot's sign-in card sent again, then asks the Monitor again | Direct message |
 | Monitor → Release | Undo request, with severity | Direct message |
 | Monitor → Architect | After every undo: whether it worked, and what to fix. Also small bugs, and examples that fail on staging. | Direct message |
 | Scripted checks → Monitor | Failed live-check workflow | GitHub workflow-failure event. Confirm its name with `orca automations trigger-options`. |
@@ -532,13 +582,13 @@ The Release bot has its own set-up tickets, so for those read "Release" where th
 
 | Step | Who has it |
 |---|---|
-| Designing, or back there because you changed your mind on the final card | Designer |
+| Designing, or back there because you changed your mind | Designer |
 | Waiting for you (an open card) | You |
 | Planning, after G1 or once a bug is accepted | Architect |
 | Plan waiting for approval | Product Owner |
 | Building, after G2 or once a bug's tickets are written | Project Manager |
 | Ready for staging: every ticket is finished | Project Manager |
-| On staging | Monitor for the evidence, then you to try it |
+| On staging | Monitor for the evidence, then you to try it. With no copy online, the Project Manager for the final card, then you |
 | Approved | Release. A project with no production copy yet is finished here. |
 | Released | Monitor, until the all clear |
 | Quick fix is live, but not back in `develop` yet | Release |
@@ -554,7 +604,8 @@ A ticket that isn't finished keeps its own line, even when its idea is already o
 `scripts/roll_call.py` prints one line for each unfinished idea and ticket: its last save point, who has it, since when, and what restarts it. It only reads, and uses no AI. Two automations run it every 10 minutes, one for the Product Owner and one for the Project Manager. Each wakes its bot only when that bot has something to chase.
 
 - **When it's a stall.** Nothing has happened for `stall_minutes` (default 20). Designing and planning get 45 minutes and a review 60, because they take longer.
-- **When it isn't.** A card is waiting for you, even if it's for a ticket this one depends on; you answered "Wait" on a quick fix less than 2 hours ago; an approved release is held up by a serious incident; a worker is running (for up to 2 hours), the ticket or feature is waiting its turn, or the crew isn't working.
+- **When it isn't.** A card is waiting for you, even if it's for a ticket this one depends on; you're changing the idea, and its new plan isn't approved yet; you answered "Wait" on a quick fix less than 2 hours ago; an approved release is held up by a serious incident; a worker is running (for up to 2 hours), the ticket or feature is waiting its turn, or the crew isn't working.
+- **A mistake in the settings.** If a profile can't be read, nothing of that project starts, and the roll call wakes the Project Manager to correct it.
 - **Look twice.** After a restart, Orca itself continues the chats that were interrupted. So a stall counts only when it was already seen at the same save point at least 5 minutes earlier. The first look starts again if the checks were interrupted for more than 15 minutes, or if the worker or the crew changed state. Otherwise two workers could end up in one worktree.
 - **Can't tell means don't touch.** A worker whose state Orca can't confirm is left alone. If GitHub or Orca can't be reached, the roll call says so and wakes nobody.
 - **Nudge, then you.** The bot records `nudged`, then sends one message. After two nudges at the same step with no progress, the roll call says it needs you. Once you have a card for it, it stays quiet, and is raised again after 24 hours.
@@ -596,7 +647,7 @@ The path of a feature:
    - **Tested with the latest work.** If other work landed after the review, the Reviewer retests the two together first. A retest isn't a review round.
 2. **Feature → `develop` (staging).** When all tickets are in, the Project Manager opens one pull request from `feature/<slug>` into `develop`.
    - The Reviewer gives it an integration verdict: the whole test suite, and a check that nothing else broke.
-   - The Project Manager merges it once the staging slot is free. Only one design waits on staging for G3 at a time.
+   - The Project Manager merges it once the staging slot is free: one design at a time, until its release has merged into `main`. Two exceptions, where your G3 frees it: the app has no production copy yet, or releases are paused (D-064).
    - Staging deploys automatically, and the scripted live checks run against it.
 3. **Try it → G3.** The Monitor checks the acceptance examples on staging. The Project Manager then prepares the acceptance pack with the staging link, and the Product Owner brings it to you.
    - **Not quite…** turns into fix tickets on the same feature, which return to staging the same way.
@@ -609,22 +660,23 @@ The path of a feature:
    Production deploys automatically, after the pipeline's backup if stored data changes. If the live checks fail right after deploy, the pipeline undoes the release by itself. If the deploy itself fails halfway, the Release bot first checks the app's health and which version is live. It undoes only if the new version is live or the app is unhealthy.
 5. **Watch.** The Monitor's 30-minute watch window, then **It's live**.
 
-Tweaks skip step 1: a tweak's single pull request targets `develop` directly and follows the same steps from there. So does a bug with one ticket. A bug with two gets a feature branch.
+A tweak or bug with one ticket skips step 1: its pull request targets `develop` directly and follows the same steps from there. With two tickets it gets a feature branch.
 
 **Quick-fix lane.** For a P0 or P1 incident, first undo the release. If undoing can't fix it, for example because an outside service changed, the Architect writes a fix ticket and the Builder works on `hotfix/<slug>` from `main`. The fix goes live after:
 
 - a `PASS` and passing checks;
 - your one-tap 👍.
 
-The Release bot then merges `main` back into `develop`, so the fix isn't lost.
+The Release bot then merges `main` back into `develop`, so the fix isn't lost. If the two conflict, it doesn't force it, and tells the Architect and the Project Manager (I-047).
 
-A quick fix goes ahead of every other ticket, and one may start beyond `max_builders` (D-053). If you answer "Wait", you're asked again after 2 hours.
+A quick fix goes ahead of every other ticket, and one may start beyond `max_builders` (D-053). If you answer "Wait", nothing goes live, and you're asked again after 2 hours.
 
 **GitHub rules.**
 - `main` and `develop`: pull requests only, required checks, no force-push, no deleting.
 - `feature/*`: required checks, but not when the branch is created. GitHub would refuse the new branch.
 - `hotfix/*`: no required checks. Workers push to it directly, and the rules for `main` guard its pull request.
 - Branches don't have to be up to date before a merge. That would force a new review each time other work lands. The crew retests instead.
+- GitHub may refuse these rules on a private repository without a paid plan. Then you're asked whether to pay or to go on without them; the crew's own merge check still applies. The repository is never made public to get them.
 - GitHub can't require an approving review here. Every pull request is opened under your account, and GitHub doesn't let authors approve their own. The policy's merge check is the extra guard.
 
 **Staging matches production.** Same hosting, same set-up, same deploy pipeline, built from the same commit that will ship. The differences are deliberate:
@@ -671,6 +723,8 @@ CrewControl ships starting templates in `templates/ci/` for GitHub Actions.
 | `live-checks.yml` | Every 15 minutes, and on demand | Live checks against production. A failure wakes the Monitor. |
 | `rollback.yml` | On demand (Release bot) | Undo production or staging. Works only after the app's first release, because GitHub starts it only once it's on `main`. |
 
+Both deploys skip a version that's no longer the newest, and a waiting undo or deploy is queued rather than replaced. Neither has been run on GitHub yet.
+
 ### Artifacts
 
 #### Design doc
@@ -694,6 +748,7 @@ CrewControl ships starting templates in `templates/ci/` for GitHub Actions.
 - Architecture: components, interfaces and the data model, with a Mermaid diagram
 - Decisions and rejected alternatives, including the critic's points and how each was settled
 - Risks, and how each is contained
+- Checking and undoing: how each piece is checked on staging and undone, and which files change stored data
 - Scope and explicit out-of-scope
 - Ticket table: key, title, size, depends on, owned files, and which acceptance example it serves
 - Milestones, for foundation work
@@ -704,8 +759,9 @@ CrewControl ships starting templates in `templates/ci/` for GitHub Actions.
 
 - What you'll get, matched point by point to the design doc
 - What will look or behave differently
-- How big it is: number of pieces, rough time, and rough share of the monthly plan
-- Questions only you can answer, if any. Product questions only.
+- How big it is: number of pieces, and rough time, from how long earlier pieces took
+- What it costs you in money: nothing new, or how much a month, for what and from when
+- A question only you can answer, if any. One question a card, about the product.
 - Anything from the design doc that won't be done, and why
 
 #### Ticket
@@ -737,7 +793,7 @@ Posted by the Reviewer once per pull request head: in full as a pull request com
 
 - `PASS`, `FIX` or `BLOCK`, pinned to the full head SHA, with **round *n* of 2**
 - The target-branch commit it was tested with
-- Blockers, each with file:line and a concrete fix
+- Blockers, each with what goes wrong, for whom, how to see it, file:line and a concrete fix
 - Codex findings that held up when checked against the code. Rejected ones are listed briefly with the reason.
 - Tests run, and a pointer to their evidence
 - Scope drift against the ticket, if any
@@ -760,6 +816,8 @@ Assembled by the Project Manager. The Monitor supplies its checks of each accept
 - Each acceptance example from the design doc, or from the plan for a bug, shown working
 - Anything deferred, with the follow-up ticket
 - The staging link, and the test account to sign in with
+- What the Product Owner decided for you, if anything
+- For an app that isn't online, no link: it says that nothing goes live
 
 #### Release notes and the cards after release
 
@@ -777,6 +835,7 @@ In each project:
 | Design docs and mockups | `specs/<slug>.md`, `specs/<slug>/` | Yes, first on `design/<slug>` |
 | Plans and plan briefs | `plans/<slug>.md`, `plans/<slug>-brief.md` | Yes, first on `design/<slug>` |
 | Tickets | Linear. What a ticket says is kept there; how far it has got comes from the ledger and GitHub. A project without Linear keeps them as `plans/<slug>-<KEY>.md`. | — |
+| Your own words about each idea or bug, what the Product Owner learned and your later answers | `.crewcontrol/ideas/<slug>.md` | No |
 | Project facts: folder, profile, ledger, branches, where it's online | `.crewcontrol/project.md` | No |
 | Verdicts | Pull request comments | — |
 | Cards sent to you | `.crewcontrol/cards/<slug>/`, and shown in **Needs you** | No |
@@ -803,12 +862,12 @@ Add `.crewcontrol/` to the project's `.gitignore`.
 | `wrapped_up` | Project Manager | Everything is parked and safe |
 | `bug_accepted` | Product Owner | Something is a bug. It takes the place of G1 and G2. |
 | `next_milestone` | Product Owner | A milestone is live and the next one should be planned |
-| `design_reopened` | Product Owner | You changed your mind on the final card. The final OK no longer counts. |
+| `design_reopened` | Product Owner | You changed your mind after saying yes to the design, building or the final card included. The approvals no longer count. |
 | `ticket_started` | Builder, or the Release bot for set-up | A worker has started a ticket, or taken a fix |
 | `ticket_done` | Release bot | A set-up ticket with no code is finished |
 | `review_requested` | Whoever asks | Just before asking the Reviewer, retests included |
 | `cancel_requested` | Product Owner, before telling the Project Manager | You cancel an idea that's being built or on staging. It blocks that idea's starts and merges until it's dropped. |
-| `ticket_cancelled` | Project Manager, or the Architect before G2 | A ticket won't be built |
+| `ticket_cancelled` | Project Manager or Architect | A ticket won't be built. The Architect records it when it revises a plan. |
 | `dropped` | Product Owner before G2, Project Manager while building, Release bot once on staging | An idea is cancelled |
 | `live_announced` | Product Owner | The **It's live** card is sent |
 | `nudged` | The bot that chases | Just before chasing a stalled step |
@@ -827,13 +886,14 @@ Add `.crewcontrol/` to the project's `.gitignore`.
 - **Changing a limit, or stopping only releases** (`releases_paused`). Only you can. The Project Manager changes that one setting in the profile, on your exact words from the Product Owner (D-057).
 - **Capacity.** `max_builders`, and `max_open_prs` counting builders that don't have a pull request yet. One quick fix may start beyond `max_builders`.
 - **Computer load.** `max_heavy_runs` (default 2) full test runs or app builds at once on this computer, across every crew and project. `scripts/heavy_run.py` makes the rest wait their turn. It works only when checks are started through it, so the souls require that.
-- **Review rounds.** `max_review_rounds` (default 2) and `max_ci_attempts` (default 3). Past the limit, a new worker start for that ticket is refused until the Architect records a call.
+- **Review rounds.** `max_review_rounds` (default 2) and `max_ci_attempts` (default 3). Past the limit, a new worker start for that ticket is refused until the Architect records a call. A `FIX` found in a retest doesn't count, and nor does a check run that was cancelled or went stale, though it still blocks a merge.
 - **Merge rules.**
   - Nothing cancelled is merged, whether it's a ticket or a whole idea.
+  - Nothing of a reopened idea is merged until a new plan is approved, and no worker or set-up step starts on its tickets. Taking it out of staging, a quick fix to the live app and copying that fix back still go ahead (D-062).
   - Every reviewed merge, quick fixes included, must have been tested with the newest commit on its target branch.
   - Into `feature/*`: `PASS` on the current head and passing checks.
-  - Into `develop` from a feature or tweak: also the staging slot must be free. From `main` (after a quick fix): passing checks.
-  - Into `main` from `develop`: releases not paused, no open P0 or P1 incident, every design on `develop` approved at G3, no cancelled feature still on `develop`, and staging's live checks passed on that exact commit.
+  - Into `develop` from a feature or tweak: also the staging slot must be free (D-064). From `main` (after a quick fix): passing checks.
+  - Into `main` from `develop`: releases not paused, no open P0 or P1 incident, every design on `develop` approved at G3, no cancelled feature still on `develop`, no undone release still waiting for its fix there, and staging's live checks passed on that exact commit.
   - Into `main` from `hotfix/*`: `PASS`, passing checks and your quick-fix 👍.
 - **Undo is always allowed,** even when paused or stopped.
 - **Stale state means paused.** If the policy can't get fresh readings, it refuses.
@@ -942,10 +1002,14 @@ The crew installs from its repository (D-056). Someone clones it on a Mac, opens
 crewcontrol/
   SETUP.md               the person's guide: from a blank Mac to a running crew
   AGENTS.md, CLAUDE.md   for an AI agent that opens the repository
+  README.md, CHANGELOG.md, LICENSE
   setup                  what's done and what's next; runs scripts/setup_crew.py
   crew.toml              every bot: name, soul folder, role, job, who it messages
   bots/                  souls, copied into ~/.orca/bots/<bot>/SOUL.md by ./setup --yes
     product-owner/ designer/ architect/ project-manager/ builder/ reviewer/ release/ monitor/   SOUL.md each
+    product-owner/new-app.md, architect/tickets.md, project-manager/roll-call.md, release/set-up.md
+                         procedures read when needed
+    shared/worker.md     the coding worker's rules
     shared/watcher.md    brief for read-only watcher workers
     shared/blocked-actions.json   the block list
   templates/             design-doc, plan, plan-brief, ticket, verdict, blocked-card,
@@ -977,6 +1041,8 @@ crewcontrol/
 `prompts/` was retired in favour of `bots/`. Orca writes `SOUL.md` only when it is missing and overwrites the generated `AGENTS.md`, `CLAUDE.md` and `bot.json`, so only `SOUL.md` is version-controlled.
 
 ## Rollout
+
+The order the crew itself is built and proven in. They aren't steps you have to pass: setting up an app doesn't wait for them.
 
 | Phase | Deliverable | Exit test |
 |---|---|---|
@@ -1018,6 +1084,7 @@ These are technical checks the crew runs. They aren't decisions for you.
 2. **Room handoffs.** Does a bot's own `@Member` line wake that member? Nice to know, but nothing depends on it now.
 3. **Approve command.** Orca 1.4.316 has `orchestration approve`, for when you let coordinators approve workers' permission prompts. Not tried yet.
 4. **Previews.** Can the Reviewer run the app and take screenshots for every project type you use, with the Orca browser or HTML preview?
+5. **Test accounts.** Can a bot use the sign-in you made for a test account in Orca's browser? The results are in [decisions.md](decisions.md#phase-0-test-results).
 
 ## Risks
 
@@ -1026,11 +1093,13 @@ These are technical checks the crew runs. They aren't decisions for you.
 | Nothing enforces the limits yet | The bots check the policy before they act. The plugin is planned. Orca's plugins are Alpha, so it will refuse when it fails (`onError: deny`). |
 | Tool hook only blocks Claude Code | Capacity is also enforced at launch and worktree creation. The merging bot runs on Claude. |
 | Bots act as you everywhere, with full access | Block list, least connectors, required checks |
-| Review loops never converge | Small tickets, two rounds, then the Architect and a fresh builder, then a Blocked card |
+| Review loops never converge | Small tickets, a clear bar for what blocks, two rounds, then the Architect and a fresh builder, then a Blocked card |
 | A change is opened or fixed and nobody reviews it | The Builder always asks for the review, and the sweep catches a miss within about 40 minutes |
 | Two changes pass alone but break together | Each is tested with the latest version, and again if other work lands before the merge |
 | Too many test runs overload the computer | `max_heavy_runs` and the shared queue |
 | You get asked technical questions anyway | The plain-language rule is in every soul. The Product Owner is the only bot that writes to you. |
+| Work from a rejected design gets built | Parking the idea, and the Architect going through every unfinished ticket (D-062) |
+| A bot skips a procedure file | The soul says in bold to read it first. A test checks that every file named exists. |
 | The computer stops in the middle of work | Every handoff is recorded before it's sent, workers save as they go, and the roll call restarts what stopped |
 | Two workers end up in one worktree after a restart | The roll call looks twice. The Builder starts nothing where it can't confirm the old worker stopped. |
 | The live app breaks while the crew is off | The Product Owner says so each time you stop the crew. No release goes live during a wrap-up, and the pipeline undoes one that fails right after going live. |

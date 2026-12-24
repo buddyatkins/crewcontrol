@@ -5,7 +5,8 @@
 
 The precheck for the Reviewer's 30-minute sweep. Exits 0 (wake the Reviewer)
 when something is waiting, 1 when nothing is, and always 1 while the crew is
-stopped or the project is paused. If it can't tell, it exits 0, so a broken
+stopped or the project is paused. Cancelled work isn't listed. Neither is a
+version whose checks fail or still run, unless its review was asked for. If it can't tell, it exits 0, so a broken
 check is noticed instead of quietly switching the sweep off.
 """
 
@@ -23,7 +24,36 @@ import snapshot  # noqa: E402
 
 SETTLE = timedelta(minutes=10)       # leave new work time to be picked up normally
 ABANDONED = timedelta(minutes=60)    # a review started this long ago with no verdict has died
-FIELDS = "number,headRefOid,headRefName,baseRefName,isDraft,updatedAt"
+FIELDS = "number,title,body,headRefOid,headRefName,baseRefName,isDraft,updatedAt"
+
+
+def is_cancelled(pr, events, branches):
+    """Does this pull request belong to a ticket or a design that was cancelled? Taking the design out of
+    staging still needs a review, and so does the live app's quick fix. Same rules as the policy."""
+    head, base = pr["headRefName"], pr["baseRefName"]
+    title, body = pr.get("title") or "", pr.get("body") or ""
+    if snapshot.titled_take_out({"number": pr["number"], "title": title, "body": body, "base": base,
+                                 "head_branch": head}, events, branches):
+        return False
+    board = ledger.Board(events)
+    started = {e.get("branch"): e.get("ticket") for e in events if e["event"] == "ticket_started" and e.get("branch")}
+    key = board.owner.get(pr["number"]) or started.get(head) or snapshot.find_ticket([head], board.tickets, title, body)
+    ticket = board.tickets.get(key, {})
+    if key in snapshot.cancelled_tickets(events):
+        return True
+    if ticket.get("quick_fix"):
+        return False
+    slug = snapshot.branch_design(branches, base, head) or ticket.get("design")
+    return snapshot.design_states(events).get(slug, snapshot.NEW_DESIGN)["cancelled"]
+
+
+def ready(prs, numbers, events, checks):
+    """Of these pull requests, the ones to review now. One whose checks fail or still run isn't finished,
+    unless a review of that version was asked for. checks: number -> its state, as in a snapshot."""
+    asked = {(e.get("pr"), e.get("head")) for e in events if e["event"] == "review_requested"}
+    versions = {pr["number"]: pr["headRefOid"] for pr in prs}
+    return [number for number in numbers
+            if (number, versions[number]) in asked or checks.get(number) not in ("failing", "pending")]
 
 
 def waiting(prs, events, branches, now):
@@ -50,7 +80,8 @@ def waiting(prs, events, branches, now):
             if not pr["isDraft"]
             and (pr["headRefName"], pr["baseRefName"]) not in already_reviewed
             and now - crewcontrol.parse_time(pr["updatedAt"], "updatedAt") >= SETTLE
-            and (pr["number"], pr["headRefOid"]) not in handled]
+            and (pr["number"], pr["headRefOid"]) not in handled
+            and not is_cancelled(pr, events, branches)]
 
 
 def main(argv=None):
@@ -70,9 +101,13 @@ def main(argv=None):
         out = subprocess.run(["gh", "pr", "list", "--repo", profile.repository, "--state", "open",
                               "--limit", "100", "--json", FIELDS],
                              capture_output=True, text=True, check=True, timeout=45).stdout
-        found = waiting(json.loads(out), events, profile.branches, datetime.now(timezone.utc))
+        prs = json.loads(out)
+        found = waiting(prs, events, profile.branches, datetime.now(timezone.utc))
+        if found:
+            checks = {pr["number"]: pr["checks"] for pr in snapshot.read_pull_requests(profile.repository, found)}
+            found = ready(prs, found, events, checks)
     except (crewcontrol.PolicyError, snapshot.SourceError, OSError, ValueError, KeyError,
-            subprocess.SubprocessError) as error:
+            TypeError, AttributeError, subprocess.SubprocessError) as error:
         print(f"Can't tell what's waiting ({error}); waking the Reviewer to look")
         return 0
     if found:

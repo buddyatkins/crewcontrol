@@ -1,6 +1,7 @@
 # The crew: every bot, its job, and who it talks to.
 # scripts/install_bots.py and ./setup read this file. docs/crew.md explains it in words.
-# How a bot works is in bots/<folder>/SOUL.md. How the bots are allowed to work is in a project's profile.
+# How a bot works is in bots/<folder>/SOUL.md and the procedure files beside it.
+# How the bots are allowed to work is in a project's profile.
 #
 # name      the bot's name in Orca. Other bots message it as bot:<name>, so it can't be changed in one place only.
 # folder    where its soul is, under bots/

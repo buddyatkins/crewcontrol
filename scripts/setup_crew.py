@@ -31,6 +31,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 try:
     import crewcontrol
     import install_bots
+    import projects
     from install_bots import BOTS, CONTACT, ask, bots_in, result_of
     from new_project import python_command
 except (ValueError, KeyError, OSError) as error:    # crew.toml, mostly
@@ -527,20 +528,21 @@ def app_problem(facts, local):
         text = facts.read_text(encoding="utf-8")
     except OSError:
         return LOST, f"{facts} isn't there. Correct the path in .local/projects.md, or remove the row"
-    found = re.search(r"^- Profile: `?(.+?)`?\s*$", text, re.MULTILINE)
-    if not found:
+    profile = projects.profile_in(text)
+    if profile is None:
         return WRONG, f'{facts} has no line "- Profile: <path>"'
-    profile = Path(found[1]).expanduser()
     if profile.parent.name == ".local" and profile.parent.resolve() != local.resolve():
         return MOVED, (f"{facts} still points to {profile.parent.parent}. Change the old paths in it to the ones here "
                        "(docs/runbook.md, Moving)")
     if not profile.exists():
         return LOST, f"{profile} isn't there. {facts} points to it"
     try:
-        crewcontrol.load_profile(profile)
+        settings = crewcontrol.load_profile(profile)
     except crewcontrol.PolicyError as error:
         return WRONG, f"{profile}: {error}"
-    return None
+    # A paused app may still be waiting for its Linear workspace.
+    problem = None if settings.paused else projects.linear_problem(profile, settings)
+    return (WRONG, problem) if problem else None
 
 
 def project_step(local):
@@ -548,11 +550,10 @@ def project_step(local):
     rows = [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("|")] if path.exists() else []
     problems = {}
     for row in rows[2:]:        # after the heading and the line under it
-        cells = [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", row.strip())[1:-1]]
-        link = re.fullmatch(r"\[.*\]\((.+)\)", cells[-1]) if cells else None
-        problem = app_problem(Path((link[1] if link else cells[-1]).strip("`")).expanduser(), local) if cells else (WRONG, f"{path} has an empty row")
+        name, facts = projects.facts_of(row) or ("?", None)
+        problem = app_problem(facts.expanduser(), local) if facts else (WRONG, f"{path} has an empty row")
         if problem:
-            problems[cells[0] if cells else "?"] = problem
+            problems[name] = problem
     if problems:
         titles = [title.format(", ".join(names)) for kind, title in APP_TITLES.items()
                   if (names := [name for name, problem in problems.items() if problem[0] == kind])]

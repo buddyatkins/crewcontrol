@@ -12,9 +12,13 @@
 #   scripts/ci-audit     required: dependency security scan; exit non-zero on
 #                        known high/critical vulnerabilities (e.g. npm audit,
 #                        pip-audit, osv-scanner)
-# If the project needs a language toolchain action (actions/setup-node@v4,
-# actions/setup-python@v5, ...), add it in place of the "Set up" step's
+# If the project needs a language toolchain action (actions/setup-node@v7,
+# actions/setup-python@v7, ...), add it in place of the "Set up" step's
 # placeholder in each job.
+#
+# The steps' own limits add up to less than their job's. A step that hangs then
+# fails. When the job itself runs out of time, GitHub cancels it, and a cancelled
+# check doesn't count as a failed attempt, so nobody would be asked for help.
 
 name: CI
 
@@ -32,15 +36,17 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up
+        timeout-minutes: 10
         run: |
           # PLACEHOLDER: replace or precede with a toolchain action if needed.
           if [ -x scripts/ci-setup ]; then scripts/ci-setup; fi
       - name: Build
+        timeout-minutes: 20
         run: |
           if [ ! -x scripts/ci-build ]; then
             echo "::error::scripts/ci-build is missing or not executable. See templates/ci/README.md."
@@ -51,15 +57,17 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up
+        timeout-minutes: 10
         run: |
           # PLACEHOLDER: replace or precede with a toolchain action if needed.
           if [ -x scripts/ci-setup ]; then scripts/ci-setup; fi
       - name: Test
+        timeout-minutes: 30
         run: |
           if [ ! -x scripts/ci-test ]; then
             echo "::error::scripts/ci-test is missing or not executable. See templates/ci/README.md."
@@ -70,15 +78,17 @@ jobs:
   lint:
     name: lint
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up
+        timeout-minutes: 10
         run: |
           # PLACEHOLDER: replace or precede with a toolchain action if needed.
           if [ -x scripts/ci-setup ]; then scripts/ci-setup; fi
       - name: Lint
+        timeout-minutes: 15
         run: |
           if [ ! -x scripts/ci-lint ]; then
             echo "::error::scripts/ci-lint is missing or not executable. See templates/ci/README.md."
@@ -89,15 +99,17 @@ jobs:
   dependency-scan:
     name: dependency-scan
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up
+        timeout-minutes: 10
         run: |
           # PLACEHOLDER: replace or precede with a toolchain action if needed.
           if [ -x scripts/ci-setup ]; then scripts/ci-setup; fi
       - name: Dependency security scan
+        timeout-minutes: 15
         run: |
           if [ ! -x scripts/ci-audit ]; then
             echo "::error::scripts/ci-audit is missing or not executable. See templates/ci/README.md."

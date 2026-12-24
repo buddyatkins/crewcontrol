@@ -17,7 +17,8 @@ Nowhere yet. Hosting comes with the first plan, and the owner chooses it. Until 
 
 - **The Release bot has two jobs here:** its set-up tickets, and taking a cancelled feature back out of `<staging>`. The first set-up ticket adds `ci.yml`, because nothing can be merged without checks. The last ones fill in `[environments]` and replace this section.
 - **The Monitor has none.** There is nothing to watch.
-- **A finished feature stops in `<staging>`.** After that merge, the Project Manager records `merged` and `staged`, then has the final OK card sent without waiting for staging evidence. The card says in plain words that nothing goes live. After the owner's 👍, stop there: no release.
+- **The Reviewer tries it instead.** Before the last merge into `<staging>` it walks every acceptance example on a local copy with invented data, and saves screenshots in `.crewcontrol/evidence/<slug>/`.
+- **A finished feature stops in `<staging>`.** After that merge, the Project Manager records `merged` and `staged`, and skips the Monitor. It builds the final card from the Reviewer's screenshots. The card says in plain words that nothing goes live, and its button is "👍 Looks right". That is the owner's final OK all the same. After it, stop there: no release.
 
 <Replace this section once it's online: the address of each copy, where it's hosted, and a link to `ops/environments.md`.>
 

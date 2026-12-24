@@ -1,8 +1,8 @@
-<!-- Written by the Architect after G1; saved as plans/<slug>.md for the crew. Technical. Revised through the critic loop before the plan brief goes to the owner. Keep it complete enough that a fresh start can continue from it. For a bug, use only the header, Bug, Tickets and any Risks. -->
+<!-- Written by the Architect after G1; saved as plans/<slug>.md for the crew. Technical. Revised through the critic loop before the plan brief goes to the owner. Keep it complete enough that a fresh start can continue from it. For a bug, use only the header, Bug, Tickets, Checking and undoing, and any Risks. When the plan changes, a cancelled ticket leaves the table, and Decisions says why. -->
 
 # Plan: <name>
 
-**Design doc:** [specs/<slug>.md](../specs/<slug>.md) <or "none, bug">  ·  **Size:** <small | regular | large>  ·  **Target branch:** <`feature/<slug>`, or `develop` for a tweak or a one-ticket bug>
+**Design doc:** [specs/<slug>.md](../specs/<slug>.md) <or "none, bug">  ·  **Size:** <tweak | feature | foundation; "bug" for a bug>  ·  **Target branch:** <`feature/<slug>`, or `develop` for a tweak or bug with one ticket>
 
 **Where it stands:** <drafting | critic loop n | writing the brief | creating tickets | sent> · <the next step, in one line>
 
@@ -10,7 +10,7 @@
 <Bugs only.>
 - **The owner's words:** "<…>"
 - **Fixed when:** When I <…>, I see <…>.
-- **Cause:** <what is wrong, and where>
+- **Cause:** <what is wrong, where, and how you know>
 
 ## Architecture
 <Components touched or added, their interfaces, and data model changes.>
@@ -28,7 +28,14 @@ flowchart LR
 ## Risks
 | Risk | Containment |
 |---|---|
-| <what could go wrong> | <test, flag, rollback, isolation> |
+| <what could go wrong; the worst one first> | <test, flag, rollback, isolation> |
+
+## Checking and undoing
+**Changes stored data:** <no | yes: which files, and why the old and the new version both work with it>
+
+| Ticket | Checked on staging by | Undone by |
+|---|---|---|
+| <title> | <what somebody does there, and sees> | <undoing the release \| an extra step: …> |
 
 ## Scope
 - **In:** <…>
@@ -53,4 +60,4 @@ flowchart LR
 <Up to 3 loops; stop early when the critic raises no blockers. Critic model: <model>. Add each loop as soon as it ends; one that isn't here runs again after an interruption.>
 | Loop | Blockers raised | Resolution |
 |---|---|---|
-| 1 | <coverage gap, shared file, uncontained risk, over-design…> | <changed plan: … / Architect's call: …> |
+| 1 | <what goes wrong, and for whom> | <changed plan: … / Architect's call: …> |

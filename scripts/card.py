@@ -14,11 +14,12 @@ to the owner is still the bot's job. Exits 0 when done, 2 when refused.
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ledger import BOTS, append, load  # noqa: E402
+from ledger import BOTS, _key, _slug, append, load  # noqa: E402
 
 KINDS = ("design", "question", "plan", "blocked", "try", "quick-fix", "setup", "incident", "security")
 SEVERAL = ("question", "setup", "incident", "security")     # different ones can wait at the same time
@@ -49,15 +50,28 @@ def short(value, name):
     return value
 
 
+def highest_number(events):
+    """The highest number a card ever had, also on a damaged line that a repair moved out."""
+    names = [event.get("card") for event in events]
+    for event in events:
+        if event.get("event") == "ledger_repaired" and isinstance(event.get("lines"), list):
+            names += re.findall(r'"card"\s*:\s*"([^"]*)"', "\n".join(map(str, event["lines"])))
+    found = (re.fullmatch(r"[a-z-]+-(\d{1,9})", name) for name in names if isinstance(name, str))
+    return max((int(number[1]) for number in found if number), default=0)
+
+
 def new_card(events, args):
+    for name, value, check in (("--design", args.design, _slug), ("--ticket", args.ticket, _key)):
+        wrong = value is not None and check(value)
+        if wrong:
+            raise CardError(f"{name} {wrong}")
     title = short(args.title, "The title")
     recommends = short(args.recommends, "The recommendation") if args.recommends else None
     for card in open_cards(events):
         if (card.get("kind"), card.get("design"), card.get("ticket")) == (args.kind, args.design, args.ticket) \
                 and (args.kind not in SEVERAL or card.get("title") == title):
             raise CardError(f"{card['card']} is still open for this. Answer or close it first")
-    count = sum(event.get("event") == "card_sent" for event in events)
-    return {"design": args.design, "event": "card_sent", "card": f"{args.kind}-{count + 1}", "kind": args.kind,
+    return {"design": args.design, "event": "card_sent", "card": f"{args.kind}-{highest_number(events) + 1}", "kind": args.kind,
             "title": title, "by": args.by, "ticket": args.ticket, "recommends": recommends, "file": args.file}
 
 

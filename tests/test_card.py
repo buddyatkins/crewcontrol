@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import card  # noqa: E402
+import ledger  # noqa: E402
 
 
 class CardTest(unittest.TestCase):
@@ -68,6 +69,21 @@ class CardTest(unittest.TestCase):
         self.assertEqual(self.send(title="  ")[0], 2)
         self.assertEqual(self.run_card("answer", "blocked-9", "Yes")[0], 2)
         self.assertEqual(self.ledger.read_text(), "")
+
+    def test_refuses_a_design_or_ticket_that_is_no_key(self):
+        self.assertIn("--design must be the idea's slug", self.send("--design", "Dark Mode")[2])
+        self.assertIn("--ticket must be a ticket key", self.send("--ticket", "app-1")[2])
+        self.assertFalse(self.ledger.exists() and self.ledger.read_text())
+
+    def test_an_id_is_never_used_twice(self):
+        for title in "ABC":
+            self.send(kind="question", title=title)
+        lines = self.ledger.read_text().splitlines()
+        for damaged in (1, 2):      # the last one's number is only on the line that was moved out
+            broken = [line[:-2] if number == damaged else line for number, line in enumerate(lines)]
+            self.ledger.write_text("\n".join(broken) + "\n")
+            self.assertEqual(len(ledger.repair(self.ledger)), 1)
+            self.assertEqual(self.send(kind="question", title="D")[1], "question-4")
 
     def test_keeps_other_lines_and_survives_a_broken_one(self):
         before = '{"event": "merged", "pr": 1}\nnot json'

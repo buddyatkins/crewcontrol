@@ -84,6 +84,8 @@ class PolicyCase(unittest.TestCase):
         return cc.evaluate(profile, snapshot, request, now)
 
     def start(self, crew="build", **kw):
+        if crew == "build" and "role" not in kw:
+            kw.setdefault("ticket", "T-1")
         return self.decide(StartRequest(crew, **kw))
 
     def merge(self, number=7):
@@ -277,6 +279,10 @@ class Capacity(PolicyCase):
         self.assertAllowed(self.start("build", role="builder"))
         self.assertRefused(self.start("build"))
 
+    def test_a_build_worker_needs_its_ticket(self):
+        self.assertRefused(self.start(ticket=None), "add --ticket <KEY>")
+        self.assertRefused(self.start(role="builder_worker"), "add --ticket <KEY>")
+
     def test_fix_round_on_open_pr_skips_capacity(self):
         self.snapshot.update(open_prs=2, prs=[pr(verdict="FIX")])
         self.snapshot["tickets"]["T-1"]["review_rounds"] = 1
@@ -462,7 +468,21 @@ class StagingMerges(PolicyCase):
         self.assertRefused(self.merge(), "Another feature is waiting on develop for your thumbs-up (tweak)")
         self.design("tweak", g3_approved=None)
         self.assertRefused(self.merge(), "waiting on develop", "(tweak)")
-        self.design("tweak", g3_approved=True)  # approved, just waiting for the release
+
+    def test_an_approved_design_keeps_the_slot_until_its_release_is_merged(self):
+        self.design("tweak", on_staging=True, g3_approved=True)
+        self.assertAllowed(self.merge())        # there's no production copy, so nothing to wait for
+        self.profile["environments"] = {"production": {"url": "https://app.example"}}
+        self.assertRefused(self.merge(), "on develop until its release is merged into main (tweak)")
+        self.design("dark-mode", on_staging=True)       # already there: they'd wait for each other
+        self.assertAllowed(self.merge())
+        self.design("dark-mode", on_staging=False)
+        self.design("tweak", shipping=True)
+        self.assertAllowed(self.merge())
+        self.design("tweak", g3_approved=False)
+        self.assertRefused(self.merge(), "for your thumbs-up (tweak)")
+        self.design("tweak", shipping=False, g3_approved=True)
+        self.profile["release"]["releases_paused"] = True
         self.assertAllowed(self.merge())
 
     def test_slot_lists_every_waiting_design(self):
@@ -534,6 +554,29 @@ class CancelledDesigns(PolicyCase):
         # Nobody cancelled it: an ordinary change, whatever its title says.
         self.design("dark-mode", cancelled=False)
         self.assertRefused(self.merge(8), "waiting on develop", "(tweak)")
+
+    def test_a_reopened_design_waits_for_its_new_plan(self):
+        self.design("dark-mode", cancelled=False, on_staging=False, reopened=True)
+        for base in ("feature/dark-mode", "develop"):
+            self.snapshot["prs"] = [pr(base=base)]
+            self.assertRefused(self.merge(), "dark-mode design is on hold", "new plan isn't approved")
+        self.design("dark-mode", reopened=False)
+        self.assertAllowed(self.merge())
+        self.snapshot["tickets"]["T-1"]["reopened"] = True      # the pull request may not say which design it is
+        self.assertRefused(self.merge(), "Ticket T-1 is on hold")
+        self.assertRefused(self.start(), "Ticket T-1 is on hold")
+        self.assertRefused(self.start("release", ticket="T-1"), "Ticket T-1 is on hold")
+        self.assertAllowed(self.start("release"))
+        # The live app's quick fix, bringing it back, and taking the design out go on.
+        self.snapshot["prs"] = [hotfix_pr(design="dark-mode"), pr(8, base="develop", head_branch="main", design="dark-mode"),
+                                pr(12, base="develop", head_branch="take-out/dark-mode", ticket=None, takes_out=True)]
+        self.snapshot["tickets"]["T-9"] = {"review_rounds": 0, "ci_attempts": 0, "quick_fix": True}
+        self.design("dark-mode", reopened=True, hotfix_approved=True)
+        self.assertAllowed(self.merge(11))
+        self.assertAllowed(self.merge(8))
+        self.assertRefused(self.merge(12), "on hold")       # not cancelled, so it isn't a take-out
+        self.design("dark-mode", cancelled=True, on_staging=True)
+        self.assertAllowed(self.merge(12))
 
     def test_a_cancelled_ticket_never_merges(self):
         self.design("dark-mode", cancelled=False, on_staging=False)
@@ -775,7 +818,7 @@ class CrewStates(PolicyCase):
 
     def test_new_work(self):
         for request in (StartRequest("design"), StartRequest("plan"), StartRequest("plan", role="architect_critic"),
-                        StartRequest("build"), StartRequest("build", ticket="T-2")):
+                        StartRequest("build", ticket="T-2")):
             self.assertRow(request, True, False, False, False)
 
     def test_work_already_going(self):
@@ -970,7 +1013,7 @@ class SnapshotFields(PolicyCase):
             self.snapshot[key] = value
             with self.assertRaises(PolicyError, msg=(key, value)):
                 self.start()
-        for field_name in ("on_staging", "hotfix_approved", "g3_approved", "cancelled", "undone"):
+        for field_name in ("on_staging", "hotfix_approved", "g3_approved", "cancelled", "undone", "shipping", "reopened"):
             self.setUp()
             self.design("tweak", **{field_name: "yes"})
             with self.assertRaisesRegex(PolicyError, f"designs.tweak.{field_name}"):
@@ -1277,6 +1320,21 @@ class Cli(unittest.TestCase):
         self.assertIn("profile couldn't be read", out)
         self.assertIn("status reading couldn't be read", out)
         self.assertNotIn("no status reading", out)
+
+    def test_input_that_cannot_be_decoded_never_stops_an_undo(self):
+        for name, data in (("bytes", b"\xff\xfe paused"), ("deep", b"a = " + b"[" * 100_000),
+                           ("number", b"a = " + b"9" * 5000)):
+            path = self.dir / name
+            path.write_bytes(data)
+            reading = self.dir / f"{name}.json"
+            reading.write_bytes(data.removeprefix(b"a = "))
+            with self.subTest(name):
+                code, out, _ = self.run_cli("rollback", str(path), "--env", "production", "--snapshot", str(reading))
+                self.assertEqual(code, 0)
+                self.assertIn("profile couldn't be read", out)
+                self.assertIn("status reading couldn't be read", out)
+                self.assertEqual(self.check("review", profile=str(path))[0], 2)
+                self.assertEqual(self.run_cli("check", self.profile, "review", "--snapshot", str(reading))[0], 2)
 
     def test_rollback_json(self):
         code, out, _ = self.run_cli("rollback", str(PROFILE_PATH), "--env", "production",

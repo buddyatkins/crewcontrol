@@ -8,11 +8,11 @@ From a blank Mac to eight working bots. You do the few things only you can. An A
 |---|---|
 | A Mac | The crew works only while it's on, signed in and awake, with Orca open. |
 | [Orca](https://orca.dev) | The app the crew lives in. |
-| A paid Claude plan | Claude does most of the work, and it uses a lot of your plan. The free plan isn't enough. |
+| A Claude Max plan, or a Team premium seat | Claude does most of the work, and it uses a lot of your plan. On Pro, the Architect and Reviewer cost extra, as paid usage credits: their model, Fable, isn't included. The free plan isn't enough. |
 | A GitHub account | Your apps are kept there, in private. |
 | Codex (optional) | A second opinion on plans and code. Without it, another Claude gives that. |
 | Linear (optional) | A board where you can follow the work. |
-| The crew's GitHub address | Whoever shares the crew with you has it. Ask for an address, not a folder: updates come through it. |
+| The crew's GitHub address | On the crew's page on GitHub, press the green **Code** button and copy the HTTPS address. Updates come through it, so a loose folder isn't enough. |
 
 The crew also needs Python 3.11 or newer, GitHub's `gh` command and Apple's developer tools. You don't have to get these first: the agent leads you through whatever is missing in step 1.
 
@@ -31,7 +31,7 @@ The crew also needs Python 3.11 or newer, GitHub's `gh` command and Apple's deve
 2. Open a new Terminal window, type `claude` and press Return. Sign in through the browser window that opens.
 3. Install [Orca](https://orca.dev) and open it.
 4. In Orca, choose **Add project**, then **Clone from URL**, and paste the crew's GitHub address. If the Mac offers to install developer tools, press Install, wait, and try again. If Orca says git is missing, type `xcode-select --install` in Terminal first.
-   If the address is private, sign in to GitHub first. Get the file that ends in `_macOS_universal.pkg` from [this page](https://github.com/cli/cli/releases/latest) and open it. Then type `gh auth login` in Terminal and answer: GitHub.com, HTTPS, Yes, Login with a web browser.
+   Were you given a private copy? Do [this](#a-private-copy) before item 4.
 5. Start a Claude chat in this project and say: **"Set up the crew."**
 
 The agent checks what's missing and gives you one thing to do at a time. It can do most installs for you if you say yes. Tell it when each step is done. If you have to close Orca on the way, open it again and go back to the same chat.
@@ -55,7 +55,7 @@ If you already have a bot with one of the eight names, the agent tells you. Rena
 | Chat UI | **Resume chats when usage limits reset** | Off | Otherwise work starts again without you |
 | Artifacts | **Allow publishing public artifact links** | Off | So nothing is made public by accident |
 
-These three are already right on a new Orca. If you've used Orca before, check them:
+A new Orca already has the next three right. If you've used Orca before, check them:
 
 | Settings → | Setting | Should be |
 |---|---|---|
@@ -90,7 +90,7 @@ Who does what is in [docs/crew.md](docs/crew.md). What you can say from day to d
 |---|---|
 | The crew itself: this folder | Your chats with the bots, and what they remember |
 | Your apps' code, designs and plans on GitHub | Your list of apps and their settings: `.local/` in this folder |
-| Your tickets in Linear | Your approvals and how far each idea got: `.crewcontrol/` in each app's folder |
+| Your tickets in Linear | Your approvals, your own words about each idea, and how far it got: `.crewcontrol/` in each app's folder |
 
 To carry on with an app you already started, the last two on the right must be copied by hand. Ask the agent to follow [Moving](docs/runbook.md#moving). It's easiest when no idea is under way. Never run the crew for the same app on both Macs.
 
@@ -98,13 +98,18 @@ To carry on with an app you already started, the last two on the right must be c
 
 **Remove it.** Tell the Product Owner "stop now". Ask the agent to remove the crew's automations. Then delete the eight bots in Orca, and this folder. Your apps, GitHub and Linear stay as they are.
 
+## A private copy
+
+If the crew's address is private, your Mac has to be signed in to GitHub before Orca can get it. Get the file that ends in `_macOS_universal.pkg` from [this page](https://github.com/cli/cli/releases/latest) and open it. Then type `gh auth login` in Terminal and answer: GitHub.com, HTTPS, Yes, Login with a web browser.
+
 ## What to know before you start
 
 - **New apps only.** The crew can't take over an app you already have.
 - **While it's off, nobody watches your live app.** That goes for a sleeping Mac too.
 - **It acts as you.** Everything the bots do on GitHub and Linear carries your name.
-- **The list of blocked actions catches slips. It isn't a security wall.** The bots can reach whatever you can on this Mac.
-- **Limits are instructions, for now.** The bots check them before they act, but Orca doesn't enforce them yet.
+- **The bots have full access to your Mac.** The list of blocked actions catches slips. It isn't a security wall.
+- **Putting an app online usually costs money each month,** paid to a hosting company. The crew asks before anything costs money. Until your app is online, you see pictures, not a working link.
+- **The limits on spending your Claude plan are instructions, for now.** The bots check them before they act, but Orca doesn't enforce them yet.
 - **The record of your approvals is only on this Mac.** If the Mac is lost, so is the record.
 - **GitHub may want a paid plan** to protect the main version of a private app.
 - **Not everything has been tried for real.** Building and checking a small feature has. Going live, power cuts, stopping and starting, bugs and cancelling have only been reviewed and simulated.

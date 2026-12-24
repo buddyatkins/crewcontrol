@@ -6,9 +6,9 @@
 
 **Why it can't wait:** <what users are missing right now, how many, since when, and why putting back the previous version doesn't help>
 
-**How it was checked:** <plain: "The team reviewed it and all the usual checks pass." Say honestly that it skips staging, so you can't try it first.>
+**How it was checked:** <plain: "The team reviewed it and all the usual checks pass." Say honestly that it skips staging, so they can't try it first.>
 
-**If you tap Wait:** <what keeps happening for users, and what happens next: "It stays ready. We'll ask again at <time>." Never leave users stuck without a next ask.>
+**Until you tap Ship the fix:** <what keeps happening for users. Then: "It doesn't go live without your OK. If you tap Wait, it stays ready and we'll ask again in 2 hours.">
 
 **[👍 Ship the fix]**  ·  **[Wait]**
 
@@ -24,6 +24,6 @@
 
 **How it was checked:** The team reviewed the fix and all the usual checks pass, including test payments in the payment provider's test mode. Because it's urgent, it goes straight live without a stop on staging, so you can't try it first.
 
-**If you tap Wait:** Card payments keep failing. The fix stays ready, and we'll ask you again in 2 hours.
+**Until you tap Ship the fix:** Card payments keep failing. The fix doesn't go live without your OK. If you tap Wait, it stays ready and we'll ask you again in 2 hours.
 
 **[👍 Ship the fix]**  ·  **[Wait]**

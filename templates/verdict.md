@@ -1,16 +1,17 @@
 <!-- Written by the Reviewer once per pull request head; posted on the pull request, then recorded in the ledger, then sent to the next bot as a direct message (links, not pasted logs). A new head needs a new verdict. Post only a finished one: a review that was cut off starts again. -->
 
-## Verdict: <PASS | FIX | BLOCK> · <TEAM-123> · Round <n> of 2
+## Verdict: <PASS | FIX | BLOCK> · <TEAM-123> · Round <n> of 2 <found in a retest: add "· Found in a retest" and keep the round number of the PASS>
 
 - **PR:** <link>  ·  **Head:** `<full 40-character SHA>`  ·  **Base:** `<feature/<slug> | develop | main>`  ·  **Tested with base at:** `<full SHA of the newest commit on the base>`
 - **Ticket:** <link>  <after an Architect call: write "Round 3 (after Architect call <link>)">
 
 ### Blockers
-<FIX/BLOCK only. Each must be fixable without asking a follow-up question. "None." on PASS.>
-1. `<path/to/file.ext>:<line>` — <what is wrong> → **Fix:** <concrete change>
+<FIX/BLOCK only. Something that can realistically cause harm, or an acceptance criterion that isn't met. Each must be fixable without asking a follow-up question. If you can't fill in all three parts, it's a note: put it in a comment on the pull request, not here. "None." on PASS.>
+1. `<path/to/file.ext>:<line>` — <what goes wrong, and for whom> · **See it:** <steps, input or failing check> → **Fix:** <concrete change>
 2. <…>
 
 ### Second-opinion findings (verified against the code)
+<If there was no second opinion, say so here, with the reason.>
 - `<file>:<line>` — <finding> — <confirmed how>
 
 ### Second-opinion findings rejected
@@ -20,7 +21,8 @@
 | Check | Result | Evidence |
 |---|---|---|
 | `<command>` | <pass / fail> | <link to log or CI run> |
-| <break-it attempt / manual check> | <…> | <screenshot or note link> |
+| <each way you tried to break it, also what held> | <…> | <screenshot or note link> |
+| <app that isn't online, integration verdict only: each acceptance example, on a local copy> | <works / doesn't> | <screenshot in .crewcontrol/evidence/<slug>/> |
 
 ### Scope drift
 <Changes outside the ticket's owned files or acceptance criteria. The design's own specs/ and plans/ files in its first ticket don't count. "None." if clean.>
@@ -29,6 +31,7 @@
 ### Next
 <Pick exactly one line.>
 - FIX in round 1 → @Builder (@Release for a set-up ticket) fix the blockers above on this PR, then ask for a re-review; next verdict is round 2 of 2.
+- FIX found in a retest → @Builder (@Release for a set-up ticket) fix the blockers above on this PR, then ask for a re-review; the round number stays the same.
 - PASS → @ProjectManager ready to merge at `<SHA>` once checks pass.
 - Round 2 without PASS, or BLOCK on a design-level problem → @Architect needs a technical call: <one-line question>.
 - Round 3 (after Architect call) without PASS → @ProjectManager needs the owner: <one line>.

@@ -1,4 +1,6 @@
 import json
+import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -47,6 +49,36 @@ class HeavyRun(unittest.TestCase):
         held.pop().close()
 
 
+    def test_stopping_it_stops_the_command_and_frees_the_slot(self):
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            done = self.slots / f"stopped-{number}"
+            code = "import signal, sys, time, pathlib\n" \
+                   f"signal.signal({int(number)}, lambda *_: (pathlib.Path(sys.argv[1]).touch(), sys.exit(3)))\n" \
+                   "print('ready', flush=True); time.sleep(30)"
+            run = subprocess.Popen(self.command(sys.executable, "-c", code, str(done)), stdout=subprocess.PIPE, text=True)
+            self.addCleanup(run.stdout.close)
+            self.assertEqual(run.stdout.readline(), "ready\n")
+            run.send_signal(number)
+            self.assertEqual(run.wait(timeout=15), 3)
+            self.assertTrue(done.exists())
+            held = [heavy_run.take_slot(self.slots, 2) for _ in range(2)]
+            self.assertNotIn(None, held)
+            for slot in held:
+                slot.close()
+
+
+class Checks(unittest.TestCase):
+    def test_a_check_that_hangs_fails_before_its_job_is_cancelled(self):
+        """A cancelled check is no failed attempt, so a job's own limit must never be the first to run out."""
+        text = (Path(__file__).resolve().parents[1] / "templates" / "ci" / "ci.yml").read_text(encoding="utf-8")
+        jobs = re.split(r"\n  (?=[a-z-]+:\n    name:)", text.split("\njobs:")[1])[1:]
+        self.assertEqual(len(jobs), 4)
+        for job in jobs:
+            whole, *steps = map(int, re.findall(r"timeout-minutes: (\d+)", job))
+            self.assertEqual(len(steps), job.count("run: |"))
+            self.assertLess(sum(steps), whole)
+
+
 class ReviewWaiting(unittest.TestCase):
     def waiting(self, *events, **fields):
         pr = {"number": 7, "headRefOid": HEAD, "headRefName": "t-1", "baseRefName": "feature/x",
@@ -83,13 +115,34 @@ class ReviewWaiting(unittest.TestCase):
         self.assertEqual(self.waiting(headRefName="develop", baseRefName="main"), [])
         self.assertEqual(self.waiting(headRefName="main", baseRefName="develop"), [])
 
-    def sweep(self, text=None, paused=False, prs=None):
+    def test_cancelled_work_is_not_waiting(self):
+        created = {"event": "tickets_created", "design": "x", "tickets": ["T-1"], "ts": "2026-12-23T18:00:00Z"}
+        cancel = {"event": "cancel_requested", "design": "x", "ts": "2026-12-23T18:30:00Z"}
+        self.assertEqual(self.waiting(created), [7])
+        self.assertEqual(self.waiting(created, cancel), [])
+        self.assertEqual(self.waiting(created, {"event": "ticket_cancelled", "design": "x", "ticket": "T-1"}), [])
+        self.assertEqual(self.waiting(created, cancel, {"event": "g2_approved", "design": "x"}), [7])
+        self.assertEqual(self.waiting(created, cancel, headRefName="feature/x", baseRefName="develop"), [])
+        # Taking it out of staging is reviewed like anything else, and so is the live app's quick fix.
+        self.assertEqual(self.waiting(created, cancel, title="Take out `x`", headRefName="out-x", baseRefName="develop"), [7])
+        self.assertEqual(self.waiting(created | {"quick_fix": True}, cancel, headRefName="hotfix/x", baseRefName="main",
+                                      title="T-1: Fix"), [7])
+
+    def test_work_that_isnt_finished_waits_for_its_checks(self):
+        prs = [{"number": 7, "headRefOid": HEAD}]
+        for checks, expected in (("passing", [7]), (None, [7]), ("failing", []), ("pending", [])):
+            self.assertEqual(review_waiting.ready(prs, [7], [], {7: checks}), expected)
+            self.assertEqual(review_waiting.ready(prs, [7], [self.event("review_requested")], {7: checks}), [7])
+            self.assertEqual(review_waiting.ready(prs, [7], [self.event("review_requested", OLD)], {7: checks}), expected)
+
+    def sweep(self, text=None, paused=False, prs=None, checks="passing"):
         """The whole check. prs is what GitHub answers; None means it can't be reached."""
         profile = parse_profile(base_profile() | {"paused": paused, "repository": "o/r"})
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch("review_waiting.crewcontrol.load_profile", return_value=profile), \
                 mock.patch("review_waiting.subprocess.run", side_effect=OSError("no gh") if prs is None else None,
                            return_value=mock.Mock(stdout=json.dumps(prs))) as self.github, \
+                mock.patch("snapshot.read_pull_requests", return_value=[{"number": 7, "checks": checks}]), \
                 mock.patch("snapshot.time.sleep"), mock.patch("builtins.print"):
             ledger = Path(folder) / "ledger.jsonl"
             if text is not None:
@@ -108,6 +161,9 @@ class ReviewWaiting(unittest.TestCase):
             return json.dumps({"event": "crew_state", "state": name}) + "\n"
 
         self.assertEqual(self.sweep("", prs=waiting), 0)
+        self.assertEqual(self.sweep("", prs=waiting, checks="failing"), 1)
+        odd = json.dumps({"event": "ticket_started", "design": "x", "ticket": "T-1", "branch": ["t-1"]}) + "\n"
+        self.assertEqual(self.sweep(odd, prs=waiting), 0)       # it can't tell, so somebody looks
         self.assertEqual(self.sweep(state("wrapping_up"), prs=waiting), 0)
         self.assertEqual(self.sweep(state("stopped") + state("working"), prs=waiting), 0)
         for text, paused in ((state("stopped"), False), ("", True), (state("stopped") + '{"half\n', False)):

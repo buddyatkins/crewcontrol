@@ -17,7 +17,7 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 | I-007 | Automatic look-back after each feature that tunes the souls | 2026-12-18 | From the gap review |
 | I-008 | Usage measurement: did people use the new feature? | 2026-12-18 | From the gap review |
 | I-009 | Legal basics: privacy policy and terms | 2026-12-18 | From the gap review |
-| I-010 | Several projects at once: one crew room per project, bots that know which project they're in, and priorities across projects | 2026-12-18 | **High.** The design assumes one project. |
+| I-010 | Priorities across several apps: which app the crew works on first | 2026-12-18 | **High.** Each app has its own settings and record already. Nothing ranks one against another. |
 | I-011 | A separate GitHub account for the crew, so bot work shows as the crew and not you, can be revoked in one step, and may let bot events wake other bots | 2026-12-18 | **High.** Test in phase 0; could simplify the handoffs (D-002). |
 | I-012 | A practice project for rehearsing CrewControl changes and new souls before they touch a real app | 2026-12-18 | **High.** |
 | I-013 | Taking over an existing app: a survey first (what's there, how well tested, risks, how it's hosted), before any feature work | 2026-12-18 | **Next.** The crew takes only new projects until this is designed (D-050). |
@@ -32,7 +32,7 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 | I-022 | Works for everyone: accessibility (screen readers, contrast) and phones, tablets and browsers, checked by Reviewer and Monitor | 2026-12-18 | Medium |
 | I-023 | Hearing from users: bug reports and requests flow to the team; a public status page during incidents | 2026-12-18 | Medium |
 | I-024 | Upkeep budget: a set share of effort for updates, clean-up and paying down shortcuts | 2026-12-18 | Medium. Still open: fixing bugs is decided (D-047), upkeep isn't. |
-| I-025 | Changing your mind mid-build: a clean way to change a feature after its plan is approved, without starting over | 2026-12-18 | Medium. Cancelling is decided (D-048), and so is changing your mind on the final card (D-044). |
+| I-025 | Changing your mind mid-build: a small change to an approved plan without redoing the design and plan | 2026-12-18 | Medium. Stopping the old work and planning again is decided (D-062), and so is cancelling (D-048). |
 | I-026 | "Is this even possible?" checks: a short Architect investigation before a design is finished | 2026-12-18 | Medium |
 | I-027 | Security extras: a quick threat check per feature, secret scanning, protection against spam and abuse | 2026-12-18 | Medium |
 | I-028 | Privacy in practice: deleting a user's data on request, keeping data only as long as needed | 2026-12-18 | Medium. Pairs with I-009. |
@@ -40,19 +40,24 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 | I-030 | Crew upkeep: tidy bot memories, version the souls, upgrade every project when CrewControl changes | 2026-12-18 | Later |
 | I-031 | Exit plan: keep the code and docs clear enough that a human developer could take over | 2026-12-18 | Later |
 | I-032 | One coordinator instead of two: the Project Manager starts the workers itself, and the Builder soul becomes the workers' rules | 2026-12-23 | **High.** Changes D-005. |
-| I-033 | A clear bar for "must be fixed before merging": it can realistically cause harm, and the reviewer says what goes wrong, for whom and how | 2026-12-23 | **High.** |
-| I-034 | GitHub branch rules on a private repository need a paid GitHub plan. An existing private repository refuses them today. | 2026-12-23 | **High.** Runbook 0.3 assumes they work. |
+| I-034 | GitHub branch rules on a private repository need a paid GitHub plan. An existing private repository refuses them today. | 2026-12-23 | **High.** The runbook says what to do when GitHub refuses one. Whether to go on without the rules is your choice each time. |
 | I-035 | Safe notes: the crew's team file kept outside any folder that can be deleted | 2026-12-23 | **High.** What remains of a bigger idea. A new chat per design is decided (D-041), and designs and plans are now saved to GitHub (D-044). Pairs with I-045. |
 | I-036 | One reviewer per change, with a second only for security-sensitive work | 2026-12-23 | Two reviews of every change cost more |
 | I-037 | Cheaper models for small tickets | 2026-12-23 | The profile uses Opus high for every size |
-| I-038 | Keep working with the laptop lid closed, or say clearly that the crew stops | 2026-12-23 | Work is designed to pick up again when the Mac wakes (D-044), but it still stops while it sleeps. |
+| I-038 | Keep working with the laptop lid closed | 2026-12-23 | The guides say that the crew stops while the Mac sleeps. Work is designed to pick up again when it wakes (D-044). |
 | I-045 | Back up the ledger, the crew's own record, somewhere off this computer | 2026-12-24 | **High.** Today only Linear and GitHub hold copies of its main facts. If this computer is lost, your approvals and the crew's notes go with it. |
 | I-046 | Make a moved project's automations again by itself | 2026-12-24 | They hold full paths, so after a move they fail quietly. `./setup` now reports the ones that point to an old folder. Making them again is still done by hand (runbook, Moving). |
+| I-047 | A route of its own for bringing a quick fix back into staging when the two conflict | 2026-12-24 | Today the Release bot doesn't force it, and tells the Architect and Project Manager. A reviewed `merge-back/<slug>` branch, free to merge while a feature is on staging, would finish it. |
+| I-048 | The policy checks that a ticket's plan was approved before a worker starts | 2026-12-24 | Today only the Project Manager's instructions see to it. Bugs, quick fixes and fix tickets must still pass. |
+| I-049 | Real deadlines on cards, with one-off automations | 2026-12-24 | Silence is never a yes today (D-066). Only for choices that are easy to reverse. |
+| I-050 | After an undo, run the live checks that belong to the version that's live | 2026-12-24 | Today the undone feature's own checks fail until its fix is live. The wrong guess would hide a real failure. |
+| I-051 | Try the whole set-up in a new Mac user account | 2026-12-24 | **High.** An hour or two of your time. Closes the open questions about the Create bot cards and a Mac that never had Orca. |
 
 ## Done
 
 | # | Idea | Became |
 |---|---|---|
+| I-033 | A clear bar for what must be fixed before merging | D-065 |
 | I-015 (most of it) | Safe stopping points, resume steps, and a regular check that the Project Manager and the rest are moving | D-044, D-045 |
 | I-025 (part) | Cancelling a feature at any stage | D-048 |
 | I-035 (part) | A new chat per design; designs and plans saved off this computer | D-041, D-044 |

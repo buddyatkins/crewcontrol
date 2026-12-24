@@ -24,11 +24,13 @@ permissions:
   contents: read
   statuses: write
 
-# Deploys and rollbacks to staging never overlap; a running deploy is never
-# cancelled. (GitHub keeps at most one pending run: a newer push replaces an
-# older pending one, which is fine because each deploy ships develop's head.)
+# Deploys and rollbacks to staging never overlap (rollback.yml uses the same
+# group) and a running deploy is never cancelled. queue: max keeps every waiting
+# run. By default GitHub keeps only the newest, so a push could cancel an undo
+# that waits. A deploy that waited and isn't the newest any more stops by itself.
 concurrency:
   group: deploy-staging
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -51,12 +53,24 @@ jobs:
       # HOST_API_KEY: ${{ secrets.HOST_API_KEY }}
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check configuration
         run: |
           if [ -z "$STAGING_URL" ]; then
             echo "::error::Repository variable STAGING_URL is not set."
+            exit 1
+          fi
+
+      - name: Is this the newest version?
+        id: newest
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          # Running an old run again would put old code over newer work.
+          newest=$(git ls-remote origin "refs/heads/$GITHUB_REF_NAME" | cut -f1)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_REF_NAME is at ${newest:-an unknown commit}, not $GITHUB_SHA. Nothing was deployed. The newest version has a run of its own."
             exit 1
           fi
 

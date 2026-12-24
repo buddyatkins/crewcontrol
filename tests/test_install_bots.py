@@ -279,10 +279,15 @@ class InstallBotsTest(unittest.TestCase):
             self.assertEqual((folder / "SOUL.md").read_text(), was("old"))
 
 
+def files_of(folder):
+    """The soul and the files it sends its bot to."""
+    return {path: path.read_text(encoding="utf-8") for path in (ROOT / "bots" / folder).glob("*.md")}
+
+
 class CrewFileTest(unittest.TestCase):
     def test_messages_match_the_souls(self):
         for bot in install_bots.CREW["bot"]:
-            text = install_bots.soul_path(bot["folder"]).read_text(encoding="utf-8")
+            text = "\n".join(files_of(bot["folder"]).values())
             named = set(re.findall(r"@(\w+)", text)) & set(install_bots.BOTS)    # `@Name` explains the notation
             self.assertEqual(named - {bot["name"]}, set(bot["messages"]), bot["name"])
 
@@ -298,10 +303,11 @@ class CrewFileTest(unittest.TestCase):
             self.assertIn(role, models)
 
     def test_souls_have_no_other_token_and_nobodys_folder(self):
-        for folder, _role in install_bots.BOTS.values():
-            text = install_bots.soul_path(folder).read_text(encoding="utf-8")
-            self.assertEqual(set(re.findall(r"\{\{.*?\}\}", text)) - {"{{CREWCONTROL}}"}, set(), folder)
-            self.assertNotIn("/Users/", text, folder)
+        for folder in ("shared", *(folder for folder, _role in install_bots.BOTS.values())):
+            for path, text in files_of(folder).items():
+                filled_in = {"{{CREWCONTROL}}"} if path.name == "SOUL.md" else set()     # only in a soul
+                self.assertEqual(set(re.findall(r"\{\{.*?\}\}", text)) - filled_in, set(), path)
+                self.assertNotIn("/Users/", text, path)
 
 
 if __name__ == "__main__":

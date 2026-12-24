@@ -1,5 +1,6 @@
 import contextlib
 import io
+import itertools
 import json
 import sys
 import tempfile
@@ -13,6 +14,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol as cc  # noqa: E402
 import ledger  # noqa: E402
 import roll_call  # noqa: E402
+import snapshot  # noqa: E402
 from tests.test_policy import base_profile  # noqa: E402
 
 NOW = datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc)
@@ -132,6 +134,12 @@ class TicketSteps(Case):
         row = self.ticket([*ASKED, verdict("FIX")], pr(), workers=[worker(working=False)])
         self.assertStuck(row, "fixing", "Builder")
         self.assertIn("send the verdict", row["restart"])
+
+    def test_a_fix_found_in_a_retest_goes_to_the_same_worker(self):
+        failed = [verdict("FIX", 140, head=B), verdict("FIX", 130, head=C), event("architect_call", 125, ticket="T-1", call="split")]
+        for before in ([], failed[:1], failed):
+            events = [*ASKED, *before, verdict("PASS", 110), verdict("FIX", 90)]
+            self.assertStuck(self.ticket(events, pr()), "fixing", "Builder")
 
     def test_with_architect_for_each_reason(self):
         second = [*ASKED, verdict("FIX", 140), verdict("FIX", 100, head=B)]
@@ -439,10 +447,47 @@ class NotAStall(Case):
         row = self.idea([*DONE, *other])
         self.assertFalse(row["stalled"])
         self.assertIn("export", row["wait"])
-        self.assertFalse(self.idea([*DONE, *other, event("g3_approved", 5, design="export")])["stalled"])   # just freed
-        self.assertTrue(self.idea([*DONE, *other, event("g3_approved", 50, design="export")])["stalled"])
+        approved = [*DONE, *other, event("g3_approved", 50, design="export")]
+        self.assertIn("export", self.idea(approved)["wait"])        # until its release is merged
+        self.assertFalse(self.idea([*approved, event("merged", 5, design="export", pr=6, head=B, into="main")])["stalled"])
+        self.assertTrue(self.idea([*approved, event("merged", 40, design="export", pr=6, head=B, into="main")])["stalled"])
+        for settings in (profile(), profile(**LIVE, release={"releases_paused": True})):    # nothing to wait for
+            self.assertTrue(self.idea(approved, profile=settings)["stalled"])
         tweak = pr(base="develop")
         self.assertFalse(self.ticket([*ASKED, verdict(), *other], tweak)["stalled"])
+
+    def test_the_slot_is_the_same_as_the_policys(self):
+        """Every pair of designs, in every state: a bot is never sent to do what is refused, or left out of what isn't."""
+        def there(slug, *kinds):
+            lines = {"staged": event("staged", 120, design=slug, pr=5, sha=B), "g3": event("g3_approved", 110, design=slug),
+                     "live": event("released", 108, design=slug, pr=6, sha=A, designs=[slug]),
+                     "undone": event("rolled_back", 106, design=slug, env="production", **{"from": A, "to": C}),
+                     "again": event("g3_approved", 104, design=slug), "cancel": event("cancel_requested", 102, design=slug),
+                     "late": event("g3_approved", 100, design=slug)}
+            return [lines[kind] for kind in kinds]
+        states = [(), ("staged",), ("staged", "g3"), ("staged", "cancel"), ("staged", "cancel", "late")]
+        states += [("staged", "g3", "live", "undone", *more) for more in ((), ("again",), ("cancel",), ("cancel", "late"))]
+        settings = (profile(**LIVE), profile(), profile(**LIVE, release={"releases_paused": True}))
+        for mine, other, chosen in itertools.product((s for s in states if "cancel" not in s), states, settings):
+            events = [event("idea_started", 200), *there("dark", *mine), *there("export", *other)]
+            shipping = snapshot.shipping_designs(events, "main")
+            facts = {slug: cc.Design(**d, shipping=slug in shipping) for slug, d in snapshot.design_states(events).items()}
+            refused = cc._staging_slot_reasons(chosen, mock.Mock(designs=facts), mock.Mock(design="dark"), "develop")
+            call = roll_call.RollCall(events, None, None, chosen, NOW)
+            with self.subTest(mine=mine, other=other):
+                self.assertEqual(bool(call.staging_taken(call.ideas["dark"])), bool(refused))
+
+    def test_a_release_waits_for_what_it_would_take_along(self):
+        """Releases were paused, so the next feature went to staging, and then they were resumed."""
+        other = event("staged", 60, design="export", pr=12, sha=B)
+        row = self.idea([*APPROVED, other])
+        self.assertFalse(row["stalled"])
+        self.assertIn("export", row["wait"])
+        self.assertStuck(self.idea([*APPROVED, other, event("g3_approved", 55, design="export")]), "approved", "Release")
+        # Merged as another design's release: it's on its way, so what came to staging later doesn't matter.
+        login = [event("staged", 75, design="login", pr=11, sha=B), event("g3_approved", 70, design="login")]
+        merge = event("merged", 65, design="login", pr=9, head=B, into="main")
+        self.assertStuck(self.idea([*APPROVED, *login, merge, other]), "approved", "Release")
 
     def test_the_crew_is_not_working(self):
         for state in ("stopped", "wrapping_up"):
@@ -578,6 +623,56 @@ class IdeaSteps(Case):
         self.assertStuck(self.idea(events), "designing", "Designer", PO)
         events += [event("g1_approved", 49), event("tickets_created", 48, tickets=["T-2"])]
         self.assertStuck(self.idea(events), "plan_waiting", PO, PO)
+
+    def test_a_change_of_course_while_building(self):
+        """D-062: nothing is due from the Project Manager until the new plan is approved."""
+        keys = ["T-1", "T-2", "T-3", "T-4"]
+        events = [*(e | {"tickets": keys} if e["event"] == "tickets_created" else e for e in ASKED),
+                  event("ticket_started", 190, ticket="T-2", kind="build", branch="t-2", dispatch="ctx_2"),
+                  event("nudged", 185, ticket="T-2", step="building", to="Builder"),
+                  event("nudged", 184, ticket="T-2", step="building", to="Builder"),
+                  event("card_sent", 140, card="blocked-1", kind="blocked", title="Which one?", ticket="T-2"),
+                  event("design_reopened", 120, by="product_owner", reason="Green"),
+                  event("card_answered", 119, card="blocked-1", answer="Neither")]
+        prs = github(pr(), merged=[merged(9, title="T-3: Dark", head_branch="t-3")])
+
+        def due(events, bot):
+            return {name: row["step"] for name, row in self.rows(events, prs).items() if row["stalled"] and row["chaser"] == bot}
+
+        steps = [([], "designing"), ([event("g1_approved", 100)], "planning"),
+                 ([event("ticket_cancelled", 95, ticket="T-1", reason="Not wanted"),
+                   event("tickets_created", 94, tickets=["T-5"])], "plan_waiting")]
+        for more, step in steps:
+            events = [*events, *more]
+            self.assertEqual((due(events, PM), due(events, PO)), ({}, {"dark": step}))
+        rows = self.rows([*events, event("g2_approved", 60)], prs)
+        self.assertEqual({key: row["step"] for key, row in rows.items() if row["stalled"]},
+                         {"dark/T-2": "answered", "dark/T-3": "merged_not_recorded"})
+        self.assertEqual((rows["dark/T-1"]["step"], rows["dark/T-1"]["stalled"]), ("cancelled", False))
+        rows = self.rows([*(e for e in events if not e["event"].startswith("card_")), event("g2_approved", 60)], prs)
+        self.assertStuck(rows["dark/T-2"], "building", "Builder")
+        self.assertEqual((rows["dark/T-2"]["nudges"], rows["dark/T-2"]["needs_owner"]), (0, False))
+        self.assertEqual((rows["dark/T-5"]["step"], rows["dark/T-5"]["stalled"]), ("not_started", False))
+
+    def test_old_tickets_recorded_late_are_no_new_plan(self):
+        """The Architect was still writing fix tickets when the owner changed their mind."""
+        events = [*DONE, event("design_reopened", 80), event("tickets_created", 75, tickets=["T-5"])]
+        self.assertStuck(self.idea(events), "designing", "Designer", PO)
+        self.assertFalse(self.found["dark/T-5"]["stalled"])
+        events += [event("g1_approved", 70)]
+        self.assertStuck(self.idea(events), "planning", "Architect", PO)
+        self.assertStuck(self.idea([*events, event("tickets_created", 50, tickets=["T-6"])]), "plan_waiting", PO, PO)
+        self.assertStuck(self.rows([*events, event("g2_approved", 50)])["dark/T-5"], "not_started", PM)
+
+    def test_a_change_of_course_leaves_a_quick_fix_and_other_ideas_alone(self):
+        events = [*STARTED, event("tickets_created", 150, tickets=["T-9"], quick_fix=True),
+                  event("tickets_created", 150, design="export", tickets=["T-20"]), event("design_reopened", 120)]
+        rows = self.rows(events)
+        self.assertTrue(rows["dark/T-9"]["stalled"])
+        self.assertIsNotNone(rows["dark/T-1"]["wait"])
+        self.assertNotIn("T-1,", f"{rows['export/T-20']['wait']},")
+        events += [event("cancel_requested", 90, reason="No")]
+        self.assertStuck(self.rows(events)["dark"], "cancelling", PM)
 
     def test_the_next_milestone_needs_its_own_approval(self):
         first = [e | {"milestone": "One"} if e["event"] == "g2_approved" else e for e in RELEASED]
@@ -1023,6 +1118,29 @@ class Command(Case):
                     (self.ledger.parent / name).write_text(text)
         self.assertEqual([self.check(PM, 20), self.check(PO, 20)], [1, 1])
 
+    def test_a_mistake_in_the_settings_wakes_the_project_manager(self):
+        settings = self.ledger.parent / "p.toml"
+        settings.write_text('max_builders = "2\n')
+
+        def check(bot):
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                code = roll_call.main([str(settings), str(self.ledger), "--for", bot, "--stalled"])
+            return code, out.getvalue()
+        self.write(*ASKED)
+        code, said = check(PM)
+        self.assertEqual(code, 0)
+        self.assertIn("The project's settings have a mistake, so nothing starts: Profile is not valid TOML", said)
+        self.assertIn(f"Correct that line in {settings}", said)
+        self.assertEqual([check(PM)[0], check(PO)[0]], [1, 2])      # it was told a moment ago
+        self.write(*ASKED, self.state("stopped", 5))
+        self.assertEqual(check(PM)[0], 2)
+        self.write(*ASKED)
+        (self.ledger.parent / "roll-call-ProjectManager.json").unlink()
+        settings.write_text('paused = true\nmax_builders = "2"\n')
+        self.assertEqual(check(PM)[0], 2)
+        settings.write_text('paused = false\nmax_builders = "2"\n')
+        self.assertEqual(check(PM)[0], 0)
+
     def test_a_lost_crew_state_wakes_the_product_owner_until_it_is_set(self):
         repaired = event("ledger_repaired", 50, design=None, lines=['{"ts": "2026", "event": "crew_state", "state": "sto'])
         self.write(*ASKED, repaired)
@@ -1040,6 +1158,13 @@ class Command(Case):
         self.write(*ASKED)
         self.settings = profile(paused=True)
         self.assertEqual([self.check(PM), self.check(PM, 10)], [1, 1])
+
+    def test_a_worker_of_an_idea_that_changes_holds_up_a_wrap_up(self):
+        events = [*STARTED, event("nudged", 20, ticket="T-1", step="building", to="Builder"), event("design_reopened", 20),
+                  self.state("wrapping_up", 3)]
+        for liveness, active in (("live", True), ("exited", False)):
+            row = self.ticket(events, workers=[worker(liveness)])
+            self.assertEqual((row["active"], row["stalled"]), (active, False))
 
     def test_wrapping_up_waits_until_nothing_is_active(self):
         busy = [*ASKED, event("review_started", 15, pr=7, head=A), self.state("wrapping_up", 10)]

@@ -2,6 +2,38 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-24 · A tune-up of the whole crew
+
+A check of every instruction, script and guide, then the fixes, then a second check by others. Not tried with live bots yet.
+
+What you'll notice:
+
+- **Changing your mind stops the old work,** also while it's being built. Before, pieces of the old version could still be built after you approved the new one (D-062).
+- **Your own words are saved before anything else happens,** so a restart can't lose them (D-063).
+- **An approved feature goes live before the next one takes its place** on the private copy. Before, the next one could block its release (D-064).
+- **No card says "we'll go ahead on Friday" any more.** Nothing ever acted on that. Cards say what waits for you and what carries on (D-066).
+- The final card has the link to try, what to sign in with, and what was decided for you. The plan card says what it costs in money. An app that isn't online gets a card that says so.
+- You sign in once to each copy of an app with its test account. No bot handles the password.
+
+How the bots work:
+
+- The Reviewer holds a change back only for something that can really hurt someone, and says what, for whom and how to see it (D-065).
+- The instructions now also say what good work looks like, not only the steps: for a design, a plan, a ticket, a review and a walk through the app.
+- The Designer looks at the existing app before drawing a new part of it.
+- Rare procedures have files of their own, and coding workers read their rules themselves (D-067).
+- A conflict with newer work no longer uses up a review round. A cancelled check no longer counts as a failed one.
+- The half-hourly check for waiting reviews leaves out changes that aren't ready.
+
+The scripts:
+
+- A typing mistake in an app's settings wakes the Project Manager. Before, the crew went quiet.
+- `./setup` also reports an app that can't start because of its Linear settings.
+- A build check needs a ticket. Bad files no longer crash the policy.
+- A waiting undo is no longer dropped when a newer release comes in. An old pipeline run can't put old code on the private copy.
+- New tests compare every command, ledger line and file named in the instructions with the code.
+
+The runbook now holds only what you need. The guides say up front that the bots have full access to your Mac, and that putting an app online usually costs money.
+
 ## 2026-12-24 · A clearer README
 
 - The README starts with what the crew does, how to get it and what to say to it. The files come last.

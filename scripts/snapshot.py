@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol as cc  # noqa: E402
 import projects  # noqa: E402
-from ledger import Board  # noqa: E402
+from ledger import Board, failed_versions  # noqa: E402
 
 TIMEOUT = 45                # seconds for one command
 STAGING_CONTEXT = "crewcontrol/staging-live-checks"     # set by templates/ci/deploy-staging.yml
@@ -45,7 +45,7 @@ ABOUT_AN_IDEA = re.compile(r'"design"\s*:\s*"[a-z0-9]')
 WINDOWS = ("session", "weekly", "monthly")
 READERS = re.compile(r"review-\d+-second|critic-.+-\d+", re.IGNORECASE)     # workspaces of second opinions and critics
 BUILDER_BOTS = (None, "Builder")    # who owns a workspace a builder works in
-DETAIL_BATCH = 20           # pull requests per GitHub request
+DETAIL_BATCH = 10           # pull requests per GitHub request
 
 
 class SourceError(Exception):
@@ -221,7 +221,7 @@ LIST = """query($owner:String!,$name:String!,$staging:String!,$ref:String!,$afte
 
 DETAIL = """number title body state headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner{login}
  baseRef{target{oid}}
- commits(last:40){pageInfo{hasPreviousPage} nodes{commit{oid statusCheckRollup{contexts(first:50){
+ commits(last:100){pageInfo{hasPreviousPage} nodes{commit{oid statusCheckRollup{contexts(first:50){
   pageInfo{hasNextPage} nodes{__typename
    ... on StatusContext{context state isRequired(pullRequestNumber:%d)}
    ... on CheckRun{name status conclusion startedAt isRequired(pullRequestNumber:%d)
@@ -248,7 +248,7 @@ def branch_name(pr):
 
 
 def check_state(commit):
-    """passing, failing, pending, or None when there are no checks. Required checks
+    """passing, failing, cancelled, pending, or None when there are no checks. Required checks
     decide when the repository has any; otherwise every check does."""
     contexts = (commit.get("statusCheckRollup") or {}).get("contexts")
     if not contexts:
@@ -262,7 +262,8 @@ def check_state(commit):
         if node["status"] != "COMPLETED":
             state = "pending"
         else:
-            state = "passing" if node["conclusion"] in ("SUCCESS", "NEUTRAL", "SKIPPED") else "failing"
+            state = {"SUCCESS": "passing", "NEUTRAL": "passing", "SKIPPED": "passing", "CANCELLED": "cancelled",
+                     "STALE": "cancelled"}.get(node["conclusion"], "failing")
         run = (node.get("checkSuite") or {}).get("workflowRun") or {}
         key = (node["name"], (run.get("workflow") or {}).get("name"), run.get("event"))
         started = node.get("startedAt") or "~"      # not started yet is the newest
@@ -270,8 +271,9 @@ def check_state(commit):
             latest[key] = (started, state, node["isRequired"])
     checks = list(latest.values())
     states = {state for _, state, required in checks if required} or {state for _, state, _ in checks}
-    if "failing" in states:
-        return "failing"
+    for state in ("failing", "cancelled"):
+        if state in states:
+            return state
     if contexts["pageInfo"]["hasNextPage"]:
         return None     # some weren't read
     return next((state for state in ("pending", "passing") if state in states), None)
@@ -286,16 +288,39 @@ def read_pull_request(node):
         "base": node["baseRefName"], "head_branch": branch_name(node), "head_sha": full_sha(node["headRefOid"]),
         # baseRefOid is where the pull request was last updated, not the branch's newest commit.
         "base_sha": full_sha(((node.get("baseRef") or {}).get("target") or {}).get("oid")),
-        "checks": states[-1] if current else None,
+        # Nothing merges on a cancelled check, but a newer push cancels the one before it, so it's no failed attempt.
+        "checks": ("failing" if states[-1] == "cancelled" else states[-1]) if current else None,
         # One failed version is one attempt. Unknown if older versions weren't read.
         "failed_versions": None if node["commits"]["pageInfo"]["hasPreviousPage"] else states.count("failing"),
     }
 
 
-def read_github(repository, staging):
+def owner_and_name(repository):
     if not repository or repository.count("/") != 1:
         raise SourceError("The profile has no GitHub repository, so GitHub wasn't read")
-    owner, name = repository.split("/")
+    return repository.split("/")
+
+
+def read_pull_requests(repository, numbers):
+    """These pull requests, with their checks."""
+    owner, name = owner_and_name(repository)
+
+    def details(batch):
+        fields = " ".join(f"p{n}:pullRequest(number:{n}){{{DETAIL % (n, n)}}}" for n in batch)
+        answer = graphql("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
+                         + fields + "}}", owner=owner, name=name)
+        return [read_pull_request(answer[f"p{n}"]) for n in batch]
+
+    batches = [numbers[i:i + DETAIL_BATCH] for i in range(0, len(numbers), DETAIL_BATCH)]
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            return [pr for batch in pool.map(details, batches) for pr in batch]
+    except (KeyError, TypeError, IndexError):
+        raise SourceError("GitHub gave an answer that couldn't be understood") from None
+
+
+def read_github(repository, staging):
+    owner, name = owner_and_name(repository)
     numbers, after, first = [], {}, None
     try:
         while True:
@@ -306,16 +331,7 @@ def read_github(repository, staging):
                 break
             after = {"after": page["open"]["pageInfo"]["endCursor"]}
         numbers += [node["number"] for node in first["closed"]["nodes"]]
-        batches = [numbers[i:i + DETAIL_BATCH] for i in range(0, len(numbers), DETAIL_BATCH)]
-
-        def details(batch):
-            fields = " ".join(f"p{n}:pullRequest(number:{n}){{{DETAIL % (n, n)}}}" for n in batch)
-            answer = graphql("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
-                             + fields + "}}", owner=owner, name=name)
-            return [read_pull_request(answer[f"p{n}"]) for n in batch]
-
-        with ThreadPoolExecutor(4) as pool:
-            prs = [pr for batch in pool.map(details, batches) for pr in batch]
+        prs = read_pull_requests(repository, numbers)
         merged = [{"number": node["number"], "title": node["title"], "head_branch": branch_name(node),
                    "merged_at": node["mergedAt"]} for node in first["staged"]["nodes"]]
         tip = first["staging"] or {}
@@ -413,11 +429,11 @@ def record_release(event, releases):
 
 
 NEW_DESIGN = {"g3_approved": False, "on_staging": False, "hotfix_approved": False, "cancelled": False,
-              "undone": False}
+              "undone": False, "reopened": False}
 
 
 def design_states(events):
-    """Slug -> the thumbs-up, staging, cancelled and undone facts, replayed from the ledger."""
+    """Slug -> the thumbs-up, staging, cancelled, undone and reopened facts, replayed from the ledger."""
     designs, releases, staged, unplanned = {}, {}, set(), set()     # unplanned: waiting for its plan's approval
 
     def of(slug):
@@ -436,6 +452,8 @@ def design_states(events):
         if not slug:
             continue
         design = of(slug)
+        if kind in ("design_reopened", "g2_approved", "bug_accepted", "dropped"):
+            design["reopened"] = kind == "design_reopened"      # until a new plan is approved
         if kind == "staged":        # new work on staging needs a new thumbs-up
             staged.add(slug)
             design.update(on_staging=True, g3_approved=False, undone=False)
@@ -464,6 +482,23 @@ def design_states(events):
         elif kind == "rolled_back" and event.get("env") == "production":
             design["hotfix_approved"] = False
     return designs
+
+
+def shipping_designs(events, production):
+    """The designs whose release is merged into production, though nobody recorded yet that it's live.
+    From then on the next one can go to staging: this release can't pick it up any more."""
+    owner, quick, staged, release = Board(events).owner, set(), {}, -1
+    for line, event in enumerate(events):
+        number = whole(event.get("pr"))
+        if event["event"] == "staged" and isinstance(event.get("design"), str):
+            staged[event["design"]] = line
+        elif event["event"] == "hotfix_approved":
+            quick.add(number)
+        elif event["event"] == "merged" and event.get("into") == production and number not in owner \
+                and number not in quick:
+            release = line
+    return {slug for slug, design in design_states(events).items()
+            if design["on_staging"] and design["g3_approved"] and staged.get(slug, release) < release}
 
 
 def titled_take_out(pr, events, branches):
@@ -728,16 +763,15 @@ def assemble(profile, readings, now):
     quick = {key for e in events or [] if e["event"] == "tickets_created" and e.get("quick_fix") is True
              and isinstance(e.get("tickets"), list) for key in e["tickets"] if isinstance(key, str)}
     for key in known:
-        failed = {(whole(e.get("pr")), e.get("head")) for e in events or []     # one version, one round
-                  if e["event"] == "verdict" and e.get("ticket") == key and e.get("verdict") != "PASS"}
         tickets[key] = {
-            "review_rounds": None if events is None else len(failed),
+            "review_rounds": None if events is None else len(failed_versions(events, key)),
             "ci_attempts": None if github is None else attempts.get(key, 0),
             "architect_call_recorded": any(e["event"] == "architect_call" and e.get("ticket") == key
                                            for e in events or []),
             # A quick fix mends the live app, so it goes on when its design is cancelled.
             "cancelled": key in cancelled or key not in quick and designs.get(known[key], NEW_DESIGN)["cancelled"],
             "quick_fix": key in quick,
+            "reopened": key not in quick and bool(designs.get(known[key], NEW_DESIGN)["reopened"]),
         }
 
     # The crew
@@ -778,6 +812,10 @@ def assemble(profile, readings, now):
             designs.setdefault(slug, dict(NEW_DESIGN))["on_staging"] = None
             problems.append(f"Pull request #{pr['number']} went into {branches.staging}, but the ledger has no "
                             + ("`staged` line after it" if pr["number"] in merges else "`merged` and `staged` lines for it"))
+
+    shipping = shipping_designs(events or [], branches.production)
+    designs = {slug: design | {"shipping": None if events is None else slug in shipping}
+               for slug, design in designs.items()}
 
     # Builders
     builders = None

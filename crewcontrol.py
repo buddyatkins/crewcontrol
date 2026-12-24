@@ -407,11 +407,12 @@ def parse_profile(data):
 def load_profile(path):
     try:
         with open(path, "rb") as source:
-            return parse_profile(tomllib.load(source))
-    except tomllib.TOMLDecodeError as error:
-        raise PolicyError(f"Profile is not valid TOML ({error})") from None
+            data = tomllib.load(source)
     except OSError as error:
         raise PolicyError(f"Can't read profile {path} ({error.strerror})") from None
+    except (ValueError, RecursionError) as error:       # also bytes that aren't UTF-8, and endless nesting
+        raise PolicyError(f"Profile is not valid TOML ({error})") from None
+    return parse_profile(data)
 
 
 # ---------------------------------------------------------------- snapshot
@@ -424,6 +425,7 @@ class Ticket:
     architect_call_recorded: bool
     cancelled: bool = False
     quick_fix: bool = False  # fixes a serious incident in the live app
+    reopened: bool = False   # its idea is changing, and the new plan isn't approved yet
 
 
 @dataclass(frozen=True)
@@ -449,6 +451,8 @@ class Design:
     hotfix_approved: bool | None = None  # the owner's one-tap thumbs-up for a quick fix
     cancelled: bool | None = None        # the owner cancelled it; only taking it out may still merge
     undone: bool | None = None           # its release was undone; it needs a fix on staging first
+    shipping: bool | None = None         # its release is merged into production, not confirmed live yet
+    reopened: bool | None = None         # the owner is changing it; it waits for a newly approved plan
 
 
 @dataclass(frozen=True)
@@ -546,6 +550,7 @@ def parse_snapshot(data):
                                                 f"{where}.architect_call_recorded")),
             cancelled=bool(_maybe(entry, "cancelled", _switch, f"{where}.cancelled")),
             quick_fix=bool(_maybe(entry, "quick_fix", _switch, f"{where}.quick_fix")),
+            reopened=bool(_maybe(entry, "reopened", _switch, f"{where}.reopened")),
         )
 
     prs = {}
@@ -578,7 +583,7 @@ def parse_snapshot(data):
         _object(entry, f"designs.{slug}")
         designs[slug] = Design(**{key: _maybe(entry, key, _switch, f"designs.{slug}.{key}")
                                   for key in ("g3_approved", "on_staging", "hotfix_approved", "cancelled",
-                                              "undone")})
+                                              "undone", "shipping", "reopened")})
 
     staging = data.get("staging")
     staging = {} if staging is None else _object(staging, "staging")
@@ -610,12 +615,11 @@ def load_snapshot(path):
         if str(path) == "-":
             text = sys.stdin.read()
         else:
-            text = Path(path).read_text()
+            text = Path(path).read_text(encoding="utf-8")
+        data = json.loads(text, parse_float=Decimal)
     except OSError as error:
         raise PolicyError(f"Can't read snapshot {path} ({error.strerror})") from None
-    try:
-        data = json.loads(text, parse_float=Decimal)
-    except json.JSONDecodeError as error:
+    except (ValueError, RecursionError) as error:       # also bytes that aren't UTF-8, and endless nesting
         raise PolicyError(f"Snapshot is not valid JSON ({error})") from None
     return parse_snapshot(data)
 
@@ -759,6 +763,9 @@ def _serious_incident(snapshot, stale):
     return None
 
 
+CHANGING = "is on hold: the owner is changing the idea, and the new plan isn't approved yet"
+
+
 def evaluate_start(profile, snapshot, request, now):
     """May this worker start? Pure: same inputs, same answer."""
     role = resolve_role(request)
@@ -795,6 +802,9 @@ def evaluate_start(profile, snapshot, request, now):
         reasons.append("The crew is wrapping up, so nothing new starts")
     if not incident:
         reasons += _plan_reasons(profile, snapshot, model.agent)
+    ticket = snapshot.tickets.get(request.ticket)
+    if ticket and ticket.reopened and role in (WORKER, "release") and not incident:
+        reasons.append(f"Ticket {request.ticket} {CHANGING}")
     if role == WORKER:
         # A worker fixing a ticket that already has an open pull request adds
         # neither a builder without a PR nor a new PR, so capacity doesn't apply.
@@ -802,10 +812,11 @@ def evaluate_start(profile, snapshot, request, now):
         if wrapping_up and not fixing:
             reasons.append("The crew is wrapping up, so only a ticket with an open pull request may continue")
         if not fixing:
-            ticket = snapshot.tickets.get(request.ticket)
             reasons += _capacity_reasons(profile, snapshot, bool(ticket and ticket.quick_fix))
         if request.ticket:
             reasons += _round_reasons(profile, snapshot, request.ticket)
+        else:       # its rules can't be checked
+            reasons.append("Say which ticket this worker is for: add --ticket <KEY>")
     return Decision(not reasons, tuple(reasons), details)
 
 
@@ -836,11 +847,17 @@ def _from(pr):
     return f"'{pr.head_branch}'" if pr.head_branch else "an unknown branch"
 
 
-def _staging_slot_reasons(snapshot, pr, staging):
-    """Only one design waits on staging for the owner's thumbs-up at a time."""
+def frees_slot_early(profile):
+    """Without releases to wait for, the owner's final thumbs-up frees the staging slot."""
+    return profile.releases_paused or "production" not in profile.environments
+
+
+def _staging_slot_reasons(profile, snapshot, pr, staging):
+    """One design at a time is on staging, until its release is merged into production.
+    Otherwise the approved one couldn't be released without the next one's thumbs-up."""
     if pr.design is None:
         return ["This change isn't linked to a design, so the staging slot can't be checked"]
-    waiting, leaving, undone, unknown = [], [], [], []
+    waiting, approved, leaving, undone, unknown = [], [], [], [], []
     for slug, design in sorted(snapshot.designs.items()):
         if slug == pr.design:
             continue
@@ -852,14 +869,20 @@ def _staging_slot_reasons(snapshot, pr, staging):
             undone.append(slug)
         elif design.on_staging and design.g3_approved is not True:
             waiting.append(slug)
+        elif design.on_staging and not design.shipping and not frees_slot_early(profile):
+            approved.append(slug)
+    already_there = snapshot.designs.get(pr.design, Design()).on_staging is True
     reasons = []
     if waiting:
         reasons.append(f"Another feature is waiting on {staging} for your thumbs-up "
                        f"({', '.join(waiting)})")
     if leaving:
         reasons.append(f"A cancelled feature has to be taken out of {staging} first ({', '.join(leaving)})")
-    # Work already there beside an undone design can't wait for it, or the two would block each other.
-    if undone and snapshot.designs.get(pr.design, Design()).on_staging is not True:
+    # Work already there beside one of these can't wait for it, or the two would block each other.
+    if approved and not already_there:
+        reasons.append(f"An approved feature is on {staging} until its release is merged into "
+                       f"{profile.branches.production} ({', '.join(approved)})")
+    if undone and not already_there:
         reasons.append(f"A feature whose release was undone is on {staging}, waiting for its fix "
                        f"({', '.join(undone)})")
     if unknown:
@@ -948,6 +971,9 @@ def evaluate_merge(profile, snapshot, request, now):
         return Decision(False, (f"The {pr.design} design was cancelled",), details)
     if ticket and ticket.cancelled:
         return Decision(False, (f"Ticket {pr.ticket} was cancelled",), details)
+    if (design.reopened or ticket and ticket.reopened) and not (takes_out or quick_fix or brings_back):
+        changing = f"The {pr.design} design" if design.reopened else f"Ticket {pr.ticket}"
+        return Decision(False, (f"{changing} {CHANGING}",), details)
     if branches.is_feature(pr.base):
         reasons = _review_reasons(pr)
     elif pr.base == staging:
@@ -961,7 +987,7 @@ def evaluate_merge(profile, snapshot, request, now):
         else:
             reasons = _review_reasons(pr)
             if not takes_out:
-                reasons += _staging_slot_reasons(snapshot, pr, staging)
+                reasons += _staging_slot_reasons(profile, snapshot, pr, staging)
     elif pr.base == production:
         if pr.head_branch == staging:
             reasons = _release_reasons(profile, snapshot, pr)
@@ -1047,7 +1073,7 @@ def build_parser():
     check.add_argument("crew", choices=CREWS)
     check.add_argument("--role", help="role to start (default: the crew's main role)")
     check.add_argument("--size", choices=SIZES, default="regular", help="ticket size (build)")
-    check.add_argument("--ticket", help="ticket key, to apply review-round limits (build)")
+    check.add_argument("--ticket", help="ticket key; a build worker needs one")
 
     merge = sub.add_parser("merge", parents=[reading, output], help="may this pull request merge?")
     merge.add_argument("profile")

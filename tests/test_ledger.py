@@ -405,6 +405,11 @@ class Mirror(LinearCase):
                 if event.get("pr"):
                     self.assertIn("#7", comments["T-1"])
 
+    def test_a_fix_found_in_a_retest_goes_back_to_the_builder(self):
+        other = [line("verdict", verdict="FIX", head="c" * 40), line("verdict", verdict="FIX", head=B), line("architect_call")]
+        self.record(line("tickets_created", tickets=["T-1"]), *other, line("verdict"))
+        self.assertIn("Next: the Builder", self.shown(line("verdict", verdict="FIX"))[1]["T-1"])
+
     def test_a_set_up_ticket_is_the_release_bots(self):
         self.record(line("tickets_created", tickets=["T-1"], setup=["T-1"]))
         for event, state, who in ((line("ticket_started", kind="setup"), "In Progress", "the Release bot started this"),

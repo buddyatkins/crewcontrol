@@ -83,6 +83,40 @@ class Tickets(AssembleCase):
         self.take(ledger=[fix, verdict("FIX", head=B), event("architect_call", ticket="T-1")])
         self.assertTrue(self.start().eligible)
 
+    def test_a_failed_retest_is_no_review_round(self):
+        for result in ("FIX", "BLOCK"):
+            self.take(ledger=[verdict("FIX", head=B), verdict(), verdict(result, base_sha=B)])
+            self.assertEqual(self.snapshot["tickets"]["T-1"]["review_rounds"], 1)
+        self.take(ledger=[verdict("FIX"), verdict(), verdict("FIX")])       # it failed before it passed
+        self.assertEqual(self.snapshot["tickets"]["T-1"]["review_rounds"], 1)
+        self.take(ledger=[verdict(), verdict("FIX", head=B)])               # another version
+        self.assertEqual(self.snapshot["tickets"]["T-1"]["review_rounds"], 1)
+
+    def test_a_design_is_shipping_once_its_release_is_merged(self):
+        def shipping(*events):
+            self.take(ledger=list(events))
+            return self.snapshot["designs"]["dark-mode"]["shipping"]
+        staged, approved = event("staged", pr=8, sha=C), event("g3_approved")
+        release = event("merged", pr=9, head=C, into="main")
+        self.assertFalse(shipping(staged, approved))
+        self.assertTrue(shipping(staged, approved, release))
+        self.assertFalse(shipping(staged, approved, release, event("released", pr=9, sha=C, designs=["dark-mode"])))
+        self.assertFalse(shipping(staged, approved, release, event("rolled_back", env="production", **{"from": C, "to": A})))
+        self.assertFalse(shipping(staged, approved, release, event("staged", pr=10, sha=D), approved))
+        self.assertFalse(shipping(staged, approved, verdict(design="login", pr=9), release))    # a quick fix's
+        self.assertFalse(shipping(staged, approved, event("hotfix_approved", design="login", pr=9, head=A), release))
+
+    def test_a_reopened_design_stops_until_a_new_plan_is_approved(self):
+        before = [event("tickets_created", tickets=["T-1"]), event("g2_approved"), verdict(), event("design_reopened")]
+        fix = event("tickets_created", tickets=["T-9"], quick_fix=True)
+        for more, goes_on in (([], False), ([event("g1_approved"), event("tickets_created", tickets=["T-2"])], False),
+                              ([event("g1_approved"), event("g2_approved")], True), ([event("bug_accepted")], True)):
+            self.take(ledger=[*before, fix, *more], github=github(pr()))
+            self.assertEqual((self.start().eligible, self.merge().eligible), (goes_on, goes_on), more)
+            self.assertTrue(self.start("T-9").eligible, self.start("T-9").reasons)
+        self.take(ledger=[*before, event("g2_approved"), event("design_reopened")], github=github(pr()))
+        self.assertFalse(self.start().eligible or self.merge().eligible)
+
     def test_failed_checks_add_up_across_pull_requests(self):
         self.take(github=github(pr(failed_versions=1), pr(5, open=False, failed_versions=2)))
         self.assertEqual(self.snapshot["tickets"]["T-1"]["ci_attempts"], 3)
@@ -782,8 +816,29 @@ class Reading(unittest.TestCase):
         self.assertEqual(result(bad, done | {"startedAt": "2"}), "passing")      # run again and passed
         self.assertEqual(result(bad, run("COMPLETED", "lint", required=True)), "passing")
         self.assertIsNone(result(done, more=True))
+        gone = run("COMPLETED", conclusion="CANCELLED")
+        self.assertEqual(result(gone, run("QUEUED", "lint")), "cancelled")
+        self.assertEqual(result(gone, run("COMPLETED", "lint", conclusion="FAILURE")), "failing")
+        self.assertEqual(result(gone, done | {"startedAt": "2"}), "passing")
         status = {"__typename": "StatusContext", "context": "review", "state": "ERROR", "isRequired": False}
         self.assertEqual(result(done, status), "failing")
+
+    def test_a_check_cancelled_by_a_newer_push_is_no_failed_attempt(self):
+        def commit(sha, conclusion):
+            return {"commit": {"oid": sha, "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": [
+                {"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": conclusion,
+                 "startedAt": "1", "isRequired": True, "checkSuite": None}]}}}}
+
+        def read(*commits):
+            return reader.read_pull_request({
+                "number": 7, "title": "T-1", "state": "OPEN", "baseRefName": "feature/x", "headRefName": "t-1",
+                "isCrossRepository": False, "headRefOid": commits[-1]["commit"]["oid"],
+                "commits": {"nodes": list(commits), "pageInfo": {"hasPreviousPage": False}}})
+        pushed = [commit(A, "CANCELLED"), commit(B, "STALE"), commit(C, "FAILURE")]
+        found = read(*pushed, commit(D, "SUCCESS"))
+        self.assertEqual((found["checks"], found["failed_versions"]), ("passing", 1))
+        found = read(*pushed, commit(D, "CANCELLED"))      # nothing merges on it
+        self.assertEqual((found["checks"], found["failed_versions"]), ("failing", 1))
 
     def test_a_forks_branch_cant_pass_for_ours(self):
         fork = {"isCrossRepository": True, "headRefName": "develop", "headRepositoryOwner": {"login": "someone"}}

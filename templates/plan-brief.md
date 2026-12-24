@@ -15,15 +15,15 @@
 
 ## How big it is
 - **Pieces:** <n> pieces of work <, in m stages, if foundation>
-- **Rough time:** <e.g. about 2 days of team time>
-- **Rough cost:** <about x% of this month's plan>
+- **Rough time:** <from how long this app's earlier pieces took, in the ledger; otherwise "too early to say">
+- **What it costs you in money:** <"Nothing new." | $x a month for <what>, starting <when>>
 
 ## Questions only you can answer
-<Product questions only, never technical ones. Each with options, a recommendation, and what happens if they do nothing. Write "None." if none.>
+<Product questions only, never technical ones. Each with options, a recommendation, and what waits for the answer. A card asks one question, so the most important comes first and the others wait for the next card. Write "None." if none.>
 1. <Question in terms of what they'd see>
    - **A. <option>** (recommended) — <what you'd get>
    - **B. <option>** — <what you'd get, any cost or delay>
-   - **If you don't answer:** <we go with A / that part waits>
+   - **Until you choose:** <what waits, and what carries on>
 
 ## Not included, and why
 <Anything from the design doc that won't be done. "None." if everything is in.>
@@ -32,3 +32,5 @@
 ---
 
 **[👍 Looks right]**  ·  **[Not quite…]**  <tell us what's off; we'll fix the plan or the design>
+
+<If it asks a question, the buttons are its options instead: **[A (recommended)]**  ·  **[B]**>

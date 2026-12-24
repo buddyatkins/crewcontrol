@@ -500,10 +500,33 @@ def main_states(profile, events):
     return found
 
 
+def review_history(events, ticket):
+    """(the versions of a ticket's code that failed review, did the latest verdict fail in a retest?)
+    One version is one round. A version that had passed and fails in a retest isn't a failed review:
+    other work broke it."""
+    failed, passed, retest = set(), set(), False
+    for event in events:
+        if event["event"] != "verdict" or event.get("ticket") != ticket:
+            continue
+        version, ok = (whole(event.get("pr")), event.get("head")), event.get("verdict") == "PASS"
+        retest = not ok and version in passed
+        if ok:
+            passed.add(version)
+        elif not retest:
+            failed.add(version)
+    return failed, retest
+
+
 def failed_versions(events, ticket):
-    """The versions of a ticket's code that failed review. One version is one round."""
-    return {(whole(e.get("pr")), e.get("head")) for e in events
-            if e["event"] == "verdict" and e.get("ticket") == ticket and e.get("verdict") != "PASS"}
+    return review_history(events, ticket)[0]
+
+
+def out_of_rounds(events, ticket, limit):
+    """Does its latest verdict need the Architect, or the owner after the Architect's call? A fix found
+    in a retest goes back to the same worker, within the limits the policy has."""
+    failed, retest = review_history(events, ticket)
+    called = any(e["event"] == "architect_call" and e.get("ticket") == ticket for e in events)
+    return len(failed) >= limit + (retest and called)
 
 
 def comment(event, ticket, events, profile, number=None, setup=False):
@@ -521,7 +544,7 @@ def comment(event, ticket, events, profile, number=None, setup=False):
         said = f"{pr} has to be tested again with the latest work. Next: the Reviewer" if event.get("retest") else \
             f"the review of {pr} was asked for, round {event.get('round')}. Next: the Reviewer"
     elif kind == "verdict":
-        stuck = event.get("verdict") == "BLOCK" or len(failed_versions(events, ticket)) >= profile.max_review_rounds
+        stuck = event.get("verdict") == "BLOCK" or out_of_rounds(events, ticket, profile.max_review_rounds)
         said = f"the Reviewer passed {pr}. Next: the Project Manager merges it" if event.get("verdict") == "PASS" \
             else f"the Reviewer found a problem in {pr} that needs a decision. Next: the Architect" if stuck \
             else f"the Reviewer asked for a fix in {pr}. Next: {maker}"
@@ -688,7 +711,7 @@ def add(args):
         return event
 
     event = append(args.ledger, build)
-    print(f"Recorded {event['event']}")
+    print(f"Recorded {event['event']}", flush=True)     # Linear can take a while, and the line is safe already
     if args.profile:
         try:
             warnings = mirror(cc.load_profile(args.profile), before, event)

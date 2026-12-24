@@ -14,7 +14,8 @@ after a restart, so only what was already stuck at the same save point at least
 5 minutes ago counts, and it starts again when the checks were interrupted, the
 crew's state changed or the worker's did. For the same save point it wakes again
 after 20, 40 and then every 80 minutes. It remembers what it saw in
-roll-call-<bot>.json next to the ledger.
+roll-call-<bot>.json next to the ledger. A mistake in the profile wakes the
+Project Manager, unless the crew is stopped or the project paused.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ import argparse
 import json
 import re
 import sys
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -151,6 +153,8 @@ class Idea:
         self.phase, self.entered = None, 0      # entered: the line that began this phase
         self.designed = False                   # its next tickets wait for g2_approved
         self.may_build = False
+        self.reopened = False                   # its course is changing: it's left alone until a new g2_approved
+        self.resumed = -1                       # that g2_approved
         self.unapproved = set()                 # tickets of a plan that isn't approved yet
         self.more = False                       # another milestone comes after this one
         self.cancel = None                      # the line that asked to cancel it
@@ -279,18 +283,21 @@ def step_of_idea(idea, kind, event, line, settled, left):
             idea.go("designing", line)
     elif kind in ("g1_approved", "design_reopened"):
         idea.designed, idea.may_build, idea.unapproved = True, False, left
+        idea.reopened = idea.reopened or kind == "design_reopened"
         if kind == "g1_approved":
             idea.cancel, idea.dropped = None, False
         idea.go("planning" if kind == "g1_approved" else "designing", line)
     elif kind == "bug_accepted":
         idea.designed, idea.may_build, idea.cancel, idea.dropped = False, False, None, False
-        idea.unapproved = set()
+        idea.unapproved, idea.reopened = set(), False
         idea.go("planning", line)
     elif kind == "next_milestone":      # what's left of the last one goes on
         idea.designed, idea.may_build = True, False
         idea.go("planning", line)
     elif kind == "g2_approved":
         idea.may_build, idea.cancel, idea.dropped, idea.unapproved = True, None, False, set()
+        idea.resumed = line if idea.reopened else idea.resumed
+        idea.reopened = False
         idea.more = bool(event.get("milestone")) and event.get("last") is not True
         idea.go("building", line)
     elif kind == "tickets_created":
@@ -302,7 +309,8 @@ def step_of_idea(idea, kind, event, line, settled, left):
         if settled:
             idea.planned = line
             idea.fix = None if idea.fix and idea.fix[0] == "undone" else idea.fix
-            idea.go("building" if idea.may_build else "plan_waiting", line)
+            if idea.may_build or not (idea.reopened and idea.phase == "designing"):     # else it's the old plan's, late
+                idea.go("building" if idea.may_build else "plan_waiting", line)
     elif kind == "staged":
         idea.go("on_staging", line)
     elif kind == "g3_approved":
@@ -320,7 +328,7 @@ def step_of_idea(idea, kind, event, line, settled, left):
     elif kind == "dropped":
         idea.go("dropped", line)
         idea.designed = idea.designed or not idea.may_build     # a late plan still needs its approval
-        idea.cancel, idea.dropped = None, True
+        idea.cancel, idea.dropped, idea.reopened = None, True, False
         idea.fix = None if idea.fix and idea.fix[0] == "building" else idea.fix
     elif idea.phase is None and idea.fix:
         pass        # a quick fix is all it is
@@ -431,12 +439,13 @@ class RollCall:
                 "chaser": chaser, "since": since, "last": max(activity, default=None), "restart": restart,
                 "pr": None, "head": None, "worker": None, "wait": None, "running": False, "asked": None,
                 "patience": timedelta(minutes=self.profile.stall_minutes),
-                "nudges": self.nudges(step, lines, more.get("ticket"))} | more
+                "nudges": self.nudges(step, lines, more.get("ticket"), idea.resumed)} | more
 
-    def nudges(self, step, lines, ticket):
-        """How often this step was chased since it last got anywhere. A new version is
-        progress. Asking for the same review again, or starting another worker, isn't."""
-        heads, start = set(), self.back_to_work
+    def nudges(self, step, lines, ticket, resumed=-1):
+        """How often this step was chased since it last got anywhere, or since its idea's new plan
+        was approved (resumed). A new version is progress. Asking for the same review again, or
+        starting another worker, isn't."""
+        heads, start = set(), max(self.back_to_work, resumed)
         for i, event in lines:
             head = event.get("head")
             fresh = event["event"] in ("review_requested", "review_started") and head not in heads
@@ -473,7 +482,8 @@ class RollCall:
         if nudges >= MAX_NUDGES:        # it may have needed nothing, so don't ask for ever
             return row
         asked = self.cards[answer["card"]]
-        holder = PO if asked.get("kind") in OWNERS_CARDS else PM
+        changing = row["idea"] in self.ideas and self.ideas[row["idea"]].reopened
+        holder = PO if changing or asked.get("kind") in OWNERS_CARDS else PM
         act = "Act on it: record the approval if it was one, and pass it on" if holder == PO else \
             "Ask the Architect for a ticket that replaces it and follows the answer, then record `ticket_cancelled` " \
             "for this one" if row["step"] == "with_architect" else \
@@ -632,7 +642,7 @@ class RollCall:
                            running=running(called))
             failed = ledger.failed_versions([e for _, e in lines], key)
             if out_of_checks or self.events[verdict].get("verdict") != "FIX" \
-                    or len(failed) >= self.profile.max_review_rounds:
+                    or ledger.out_of_rounds([e for _, e in lines], key, self.profile.max_review_rounds):
                 why = f"checks keep failing on #{number}" if out_of_checks else \
                     f"#{number} didn't pass review, round {len(failed)}"
                 text = f"Ask the Architect again for a call: {why}"
@@ -667,11 +677,14 @@ class RollCall:
     # ---- ideas
 
     def staging_taken(self, idea):
-        """Designs that were undone together don't wait for each other."""
+        """Same rule as the policy (_staging_slot_reasons): the slot is free once a release is merged into
+        production, and work already there doesn't wait for a design that is approved or undone."""
         states = reader.design_states(self.events)
-        undone = states.get(idea.slug, {}).get("undone")
-        taken = [slug for slug, d in states.items() if d["on_staging"] and not d["g3_approved"] and slug != idea.slug
-                 and not (undone and d["undone"])]
+        shipping, early = reader.shipping_designs(self.events, self.branches.production), cc.frees_slot_early(self.profile)
+        there = states.get(idea.slug, {}).get("on_staging")
+        taken = [slug for slug, d in states.items() if d["on_staging"] and slug != idea.slug and (
+                 d["cancelled"] or not (there if d["undone"] else
+                                        d["g3_approved"] and (early or slug in shipping or there)))]
         return f"{taken[0]} is on staging first" if taken else None
 
     def without_its_fix(self, idea):
@@ -783,7 +796,8 @@ class RollCall:
             return row("merged_not_recorded", PM, f"GitHub shows pull request #{pr['number']} is merged into {staging}. "
                        f"Record `merged` with pr {pr['number']}, head {pr['head_sha']} and into {staging}, then `staged`, "
                        "then ask the Monitor for the staging evidence", since=reader.moment(pr["merged_at"]))
-        freed = [self.time(i) for i, e in enumerate(self.events) if e["event"] in ("g3_approved", "released", "dropped")]
+        freed = [self.time(i) for i, e in enumerate(self.events) if e["event"] in ("g3_approved", "released", "dropped")
+                 or e["event"] == "merged" and e.get("into") == production]
         whole_pr = next((p for p in (self.github or {}).get("prs", ()) if p["open"] and p["base"] == staging
                          and p["head_branch"] == feature), None)
         text, extra = f"Open the pull request from {feature} into {staging}, record `review_requested`, then ask the " \
@@ -862,16 +876,21 @@ class RollCall:
         if self.profile.releases_paused:
             return "releases are paused in the profile"
         going = any(i > idea.entered and e["event"] == "merged" and e.get("into") == self.branches.production
-                    for i, e in lines)
-        if not going and reader.incident_state(self.events) in ("P0", "P1"):
+                    for i, e in lines) or idea.slug in reader.shipping_designs(self.events, self.branches.production)
+        if going:
+            return None
+        if reader.incident_state(self.events) in ("P0", "P1"):
             return "nothing is released while an incident is open"
-        return None
+        # A release takes everything on staging. The policy refuses it until each one is ready, and each has its own row.
+        other = next((slug for slug, d in reader.design_states(self.events).items() if slug != idea.slug
+                      and d["on_staging"] and (d["cancelled"] or d["undone"] or not d["g3_approved"])), None)
+        return f"the release would take {other} along, which isn't approved" if other else None
 
     def incidents(self):
         """Each open P0 or P1. Its quick fix is chased instead, once there is one."""
         still_open = {}
         for line, event in enumerate(self.events):
-            if event["event"] == "incident_opened" and event.get("severity") != "P2":
+            if event["event"] == "incident_opened" and event.get("severity") not in ("P2", "P3"):
                 still_open[event.get("incident")] = line, event
             elif event["event"] == "incident_closed":
                 still_open.pop(event.get("incident"), None)
@@ -916,7 +935,10 @@ class RollCall:
                     continue        # it goes with the idea
                 if top["step"] in CLOSED_IDEA and ticket["step"] in ledger.CLOSED:
                     continue
-                if ticket["step"] == "not_started" and ticket["ticket"] in idea.unapproved:
+                if idea.reopened and ticket["ticket"] in idea.unapproved and ticket["step"] not in ledger.CLOSED:
+                    ticket["wait"] = "its idea is changing, and waits for the new plan's approval"
+                    ticket["parking"] = True        # a worker that still runs holds up a wrap-up
+                elif ticket["step"] == "not_started" and ticket["ticket"] in idea.unapproved:
                     ticket["wait"] = ticket["wait"] or "its plan isn't approved yet"
                 found.append(ticket)
         self.take_turns(found)
@@ -966,7 +988,8 @@ class RollCall:
         row["finished"] = closed
         row["moving"] = not closed and row["wait"] is None and (running or recent)
         # A ticket whose worker was stopped is parked, however recent that is.
-        row["active"] = row["moving"] and row["chaser"] == PM and row["step"] != "not_started" \
+        row["active"] = (row["moving"] or row.pop("parking", False) and running) \
+            and row["chaser"] == PM and row["step"] != "not_started" \
             and (running or row["step"] not in ("building", "rebuilding", "with_architect", "undone", "incident"))
         if self.state != "working" and not closed and row["wait"] is None:
             row["wait"] = "the crew is " + {"stopped": "stopped", "wrapping_up": "wrapping up"}.get(
@@ -1125,6 +1148,25 @@ def state_lost(args, events, memory, now):
     return 0 if wake else 1
 
 
+def broken_settings(args, error):
+    """No other check can start with this profile, so the Project Manager, who edits it, is told."""
+    path = args.ledger.expanduser().resolve()
+    if args.bot != PM or not path.exists():
+        return 2
+    events = ledger.load(path)
+    try:
+        with open(args.profile, "rb") as source:
+            paused = tomllib.load(source).get("paused") is True     # the mistake may be on another line
+    except (OSError, ValueError, RecursionError):
+        paused = False
+    if paused or reader.crew_state(events) == "stopped":
+        return 2
+    message = f"The project's settings have a mistake, so nothing starts: {error}. Correct that line in {args.profile}"
+    wake = wake_for_the_crew(message, False, events, memory_of(path, args.bot), datetime.now(timezone.utc))
+    print(message)
+    return 0 if wake else 1
+
+
 def load_seen(path):
     try:
         seen = json.loads(path.read_text(encoding="utf-8"))
@@ -1229,7 +1271,13 @@ def main(argv=None):
     if args.stalled and not args.bot:
         parser.error("--stalled needs --for")
     try:
-        profile, path = cc.load_profile(args.profile), args.ledger.expanduser().resolve()
+        try:
+            profile, path = cc.load_profile(args.profile), args.ledger.expanduser().resolve()
+        except cc.PolicyError as error:
+            code = broken_settings(args, error) if args.stalled else 2
+            if code != 2:
+                return code
+            raise
         args.problem = None if profile.paused else projects.linear_problem(args.profile, profile)
         return (stalled if args.stalled else listing)(args, profile, path, datetime.now(timezone.utc))
     except (cc.PolicyError, reader.SourceError, OSError) as error:

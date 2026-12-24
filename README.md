@@ -12,27 +12,27 @@ You tell one bot, the Product Owner, what you want. Seven more design it, plan i
 
 ## Get started
 
-You need a Mac, [Orca](https://orca.dev), Claude Code with a paid Claude plan, and a GitHub account.
+You need a Mac, [Orca](https://orca.dev), Claude Code with a Claude Max plan or a Team premium seat (on Pro, two of the bots cost extra), and a GitHub account. [SETUP.md](SETUP.md) shows how to install Claude Code and Orca: do that first.
 
-1. In Orca, choose **Add project**, then **Clone from URL**, and paste this repository's GitHub address. Updates come through that address, so a loose copy of the folder isn't enough.
+1. In Orca, choose **Add project**, then **Clone from URL**, and paste the address of the crew's folder on GitHub (its repository). The green **Code** button there gives it. Updates come through that address, so a loose copy of the folder isn't enough.
 2. Start a Claude chat in it and say: **"Set up the crew."** The agent does the work and gives you one step at a time.
 3. When it says the crew is ready, open a new chat with the Product Owner and describe your first app.
 
-[SETUP.md](SETUP.md) has every step, and how to update, move or remove the crew.
+SETUP.md also has how to update, move or remove the crew.
 
 ## How it works
 
 | Step | Who | Your part |
 |---|---|---|
-| 1. Design | Designer | React to pictures until you say 👍 **"This is what I want"** |
+| 1. Design | Designer | React to pictures until you press 👍 **Looks right** |
 | 2. Plan | Architect | Usually nothing. You're asked if the plan changes what you get, costs money or has a real question. |
 | 3. Build | Project Manager, Builder | Nothing |
 | 4. Check | Reviewer | Nothing, unless the team is truly stuck |
-| 5. Try it | Monitor checks it first | Try it on a private copy of the app, then say 👍 **"Ship it"** |
+| 5. Try it | Monitor checks it first | Try it on a private copy of the app, then press 👍 **Ship it** |
 | 6. Go live | Release | Nothing |
 | 7. Watch | Monitor | Nothing, unless something breaks |
 
-Steps 5 to 7 need hosting, which the crew helps you set up. Bugs skip the design step.
+Steps 5 to 7 need hosting, which the crew helps you set up. Without it, you get pictures of the finished feature and a card that says nothing goes live. Bugs skip the design step.
 
 [The crew on one page](docs/crew.md) says what each bot does and who talks to whom.
 
@@ -45,6 +45,7 @@ Tell the Product Owner, in your own words:
 | Start something new | "I want an app that splits bills" |
 | Report a bug | "The total is wrong when I add a tip" |
 | Know what's happening | "Where does everything stand?" |
+| Change your mind, even while it's being built | "Make it a list, not a calendar" |
 | Drop an idea | "Cancel the dark mode idea" |
 | Turn the computer off later | "Wrap up" |
 | Stop right away | "Stop now" |
@@ -57,7 +58,9 @@ The [runbook](docs/runbook.md#everyday-use) has the full list.
 
 - **New apps only.** Taking over an app you already have comes next.
 - **Partly proven.** Building and checking a small feature has worked for real. Going live, power cuts, stopping and starting, bugs and cancelling have only been reviewed and simulated.
-- **Limits are instructions for now.** The bots check them before they act, but Orca doesn't enforce them yet.
+- **The bots have full access to your Mac.** A list of blocked actions catches slips. It isn't a security wall.
+- **Putting an app online usually costs money each month,** paid to a hosting company. Until then you see pictures, not a working link.
+- **The limits on spending your Claude plan are instructions for now.** The bots check them before they act, but Orca doesn't enforce them yet.
 - **It works only while your Mac is on and awake, with Orca open.** The rest of the time, nobody watches your live app.
 - **Still in progress:** Crew view, a live page that shows the crew at work.
 
@@ -69,7 +72,7 @@ Read [What to know before you start](SETUP.md#what-to-know-before-you-start) bef
 |---|---|
 | [SETUP.md](SETUP.md) | Installing, updating, moving and removing the crew |
 | [docs/crew.md](docs/crew.md) | The crew on one page |
-| [docs/runbook.md](docs/runbook.md) | Setting up an app, testing the crew, and everyday use |
+| [docs/runbook.md](docs/runbook.md) | Setting up an app, putting it online, everyday use, moving and sharing |
 | [docs/design.md](docs/design.md) | How the whole flow works. Source of truth. Also [as a picture](docs/design.html). |
 | [docs/decisions.md](docs/decisions.md) | Every decision, why, and how to change the flow |
 | [docs/ideas.md](docs/ideas.md) | Ideas not decided yet |
@@ -83,7 +86,7 @@ AI agents working in this repository start with [AGENTS.md](AGENTS.md).
 |---|---|
 | `setup` | Shows what's done and what's next. `./setup --yes` also gives the crew's bots their instructions. |
 | [crew.toml](crew.toml) | The list of bots the scripts read |
-| `bots/` | Each bot's instructions (`SOUL.md`), and the list of blocked actions |
+| `bots/` | Each bot's instructions (`SOUL.md` and a few procedures read when needed), and the list of blocked actions |
 | `templates/` | The documents and cards that move work along, and the deploy pipelines |
 | `crewcontrol.py` | The policy: may this start, may this merge. [docs/policy.md](docs/policy.md) has the commands and rules. |
 | [docs/snapshot.md](docs/snapshot.md) | The readings the policy decides from |

@@ -30,9 +30,34 @@
 <Only things that are safe to share. Usually: tap Done. Sometimes: the account email or the name you chose.>
 - <…>
 
-**If you do nothing:** <what waits, and what keeps moving>
+**If you do nothing:** <what waits, and what keeps moving; never that the team goes ahead by itself>
 
 **[Done]**  ·  **[Help me]**  <Help me: the team walks you through it one step at a time, or changes the plan if a step doesn't match what you see.>
+
+---
+
+## Signing in as the test account
+
+<Use this once the app is online, one card for each copy, and again when the Monitor finds it signed out.>
+
+# Set-up step: sign in to your <practice | live> app as its test user
+
+**What:** Sign in once as <test user>, the made-up person we use to try your app.
+
+**Why:** Then we can check the app the way a real user sees it. We never see or handle the password.
+
+**Cost:** free
+
+**Takes about:** 2 minutes
+
+## Steps
+1. In Orca, open the browser and go to <link>.
+2. Sign in as <test user>. The password is <where the owner keeps it, never the password itself>.
+3. When you see <the first screen>, leave it signed in and tap **Done**.
+
+**If you do nothing:** we can't try what comes after signing in, so <what waits>. The rest carries on.
+
+**[Done]**  ·  **[Help me]**
 
 ---
 

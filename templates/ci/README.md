@@ -15,7 +15,7 @@ Starting templates for GitHub Actions and the five deploy-contract commands. The
 | `rollback.yml` | `.github/workflows/rollback.yml` | Add host secrets to the `env:` block |
 | `scripts/deploy`, `smoke`, `rollback`, `backup`, `health` | `scripts/` | Implement each for the host (keep them executable) |
 
-Every stub exits non-zero with "NOT IMPLEMENTED", and every workflow fails if a hook is missing. An unconfigured project fails loudly; it never looks green. Phase 5 exit test: deliberately break a release on staging and watch `deploy-staging.yml` undo it.
+Every stub exits non-zero with "NOT IMPLEMENTED", and every workflow fails if a hook is missing. An unconfigured project fails loudly; it never looks green. Before the first release, the Release bot makes staging's live checks fail once on purpose and watches `deploy-staging.yml` undo it.
 
 ## The deploy contract
 
@@ -51,7 +51,7 @@ Keep `set -euo pipefail` in any step with a `|`. GitHub's default shell doesn't 
 
 **Time limits.** The backup, deploy, live-check and undo steps each have their own limit, and together they stay under the job's. Keep it that way when you change one. When a step runs out of time it fails, so the undo and the warning still happen. When the whole job runs out of time, GitHub cancels it and nothing is undone.
 
-**Only the newest version is deployed.** `deploy-production.yml` stops before the backup if `main` has moved on since its commit, so running an old run again can't put old code over a newer release. `rollback.yml` doesn't check this, because an undo is meant to go back.
+**Only the newest version is deployed.** `deploy-production.yml` stops before the backup if `main` has moved on since its commit, so running an old run again can't put old code over a newer release. `deploy-staging.yml` checks the same for `develop`. A run that stops there shows as failed, and says that nothing was deployed. `rollback.yml` doesn't check this, because an undo is meant to go back.
 
 **No undo on a failed deploy step.** Automatic undo follows failed live checks only. If `scripts/deploy` itself fails, hangs or is cancelled, the new version may not be live, so "previous version" isn't well defined; the job fails, and the Release bot checks `scripts/health` and which version is live. It undoes only if the new version is live or the app is unhealthy.
 
@@ -67,7 +67,7 @@ Keep `set -euo pipefail` in any step with a `|`. GitHub's default shell doesn't 
 | Repository variable | `DATA_CHANGE_PATHS` | Same | The project's migrations folder(s) |
 | Repository variable | `ALWAYS_BACKUP` (optional) | Same | `true` to back up before every production deploy |
 | Environment variable | `TEST_ACCOUNT_USER` | Each environment | That copy's test account username |
-| Environment secret | `TEST_ACCOUNT_PASSWORD` | Each environment | That copy's test account password |
+| Environment secret | `TEST_ACCOUNT_PASSWORD` | Each environment | That copy's test account password, entered by the owner. The bots never see it: the owner signs in once to each copy as its test account in Orca's browser, and their checks use that session |
 | Environment secret | Host credentials, e.g. `HOST_API_KEY` | Each environment, same name, different value | From the host; entered by the owner through a Set-up step card, never sent in chat |
 
 ### Environments
@@ -86,6 +86,8 @@ Don't add required reviewers or wait timers: the owner's 👍 is enforced by the
 | `main`, `develop` | Require a pull request before merging (0 approvals: GitHub doesn't let authors approve their own, and every PR is opened under the owner's account); require status checks `build`, `test`, `lint`, `dependency-scan`; block force pushes; restrict deletions |
 | `feature/*` | Require status checks `build`, `test`, `lint`, `dependency-scan`, with "Do not require status checks on creation" on. Otherwise GitHub refuses the new branch, because nothing has checked it yet. |
 | `hotfix/*` | No required checks. Workers push to it directly, and checks run only on a pull request. The rules of `main` guard that one. |
+
+**If GitHub refuses a rule because of the account's plan** (branch rules on a private repository can need a paid one), the Release bot sends a Set-up step card with both choices: pay for the plan that has them, or go on without. Without them, the CrewControl merge check still guards every merge the crew makes, but nothing stops a mistake made outside the crew. Never make the repository public to get the rules.
 
 Leave "Require branches to be up to date before merging" off everywhere. It would force a new version, and so a new review, each time other work lands. The CrewControl merge check asks for a retest instead.
 

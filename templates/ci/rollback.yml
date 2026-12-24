@@ -38,9 +38,11 @@ permissions:
   contents: read
 
 # Shares the deploy workflows' groups, so an undo never overlaps a deploy of
-# the same copy.
+# the same copy. queue: max keeps every waiting run, so a newer deploy can't
+# cancel an undo that waits its turn.
 concurrency:
   group: deploy-${{ inputs.env }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -60,7 +62,7 @@ jobs:
       # HOST_API_KEY: ${{ secrets.HOST_API_KEY }}
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check configuration
         run: |

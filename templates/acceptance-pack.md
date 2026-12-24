@@ -1,11 +1,11 @@
-<!-- Assembled by the Project Manager from the Reviewer's evidence when all tickets for a design (or milestone) are merged into its feature branch; brought to the owner by the Product Owner for G3, with a list of small things it decided for them. Plain language. -->
+<!-- The final OK card (G3). Assembled by the Project Manager once the design (or milestone) is on staging and the Monitor's evidence shows every acceptance example working. If the app isn't online anywhere, it uses the Reviewer's screenshots from a local copy and the "not online yet" version below. Brought to the owner by the Product Owner, who fills in what it decided for them. Plain language. For a tweak, one before/after pair and the staging link are enough. -->
 
 # Ready for you: <name>
 
 **What's ready:** <one sentence: what the owner can now do>
 
 ## Screenshots
-<Main screens and states. For a tweak, just one before/after pair.>
+<Main screens and states. Before and after where something changed.>
 | Before | After |
 |---|---|
 | ![before](<link>) | ![after](<link>) |
@@ -19,10 +19,26 @@
 <Anything deferred, and when it's coming. "Nothing, everything is in." if none.>
 - <item> — <why> · follow-up: <ticket link>
 
+## I decided these for you
+<From the Product Owner: one line for each small question it settled. "Nothing." if none.>
+- <what we chose, and that it's easy to change>
+
 ## Try it yourself
-<Only if a preview exists. Plain steps: a link and what to click. Otherwise "Screenshots only this time.">
+Open <staging link>, your private copy. Sign in as <test account>; its password is in <where it's kept, never the password itself>. Then <what to click, in plain steps>.
+
+**While this waits for you:** <what waits: "Your users don't have it yet." And what carries on.>
 
 **[👍 Ship it]**  ·  **[Not quite…]**  <tell us what's off; we'll fix it or update the design>
+
+---
+
+## If the app isn't online yet
+<Same card, with these two parts instead. The button is recorded as the final OK all the same.>
+
+## Try it yourself
+Nothing goes live yet: your app has no home on the internet, so there's nothing to open. The pictures above show it working, with made-up data.
+
+**[👍 Looks right]**  ·  **[Not quite…]**
 
 ---
 
@@ -47,7 +63,12 @@
 ## Not in this round
 - Dark versions of the emails we send — they need separate designs · follow-up: <ticket link>
 
+## I decided these for you
+- The switch sits at the top of Settings, above Language. Easy to move later.
+
 ## Try it yourself
-Open <preview link>, go to Settings, and turn on Dark mode.
+Open <staging link>, your private copy. Sign in as `test-user`; its password is in your password manager, under "App staging". Then go to Settings and turn on Dark mode.
+
+**While this waits for you:** Your users don't have dark mode yet. The next feature keeps being built.
 
 **[👍 Ship it]**  ·  **[Not quite…]**

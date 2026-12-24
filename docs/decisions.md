@@ -730,6 +730,72 @@ Not tried yet with live bots.
 
 Affects: `scripts/fresh_code.py`, Architect, Builder, Reviewer, Release and Monitor souls, `templates/project.md`, `templates/environments.md`, `templates/release-notes.md`, `templates/ci/`, design.md Where things are saved, Data safety and The deploy contract.
 
+### D-062 · Changing course stops the old work
+Accepted · 2026-12-24 · lead agent, asked by the owner to improve the instructions
+
+When a plan is revised or a design changes, the Architect goes through every unfinished ticket of the idea. It keeps and corrects a ticket, or cancels it before it sends the plan. Something already merged and no longer wanted gets a ticket that takes it out.
+
+If the owner changes their mind after the plan was approved, building included, the Product Owner records `design_reopened` and tells the Project Manager "Design reopened: `<slug>`". The Builder parks the idea's workers, and nothing goes on until a new plan is approved.
+
+Before the plan is approved, a change of mind after the design's 👍 is recorded the same way, and the Architect saves and stops. The policy refuses starts and merges of a reopened idea, except taking it out again and a quick fix to the live app.
+
+Why: approving a plan releases every unfinished ticket of the idea. In a trial, tickets from the rejected version were started again after the new plan's approval. And a change of mind during building stopped nothing, because only one on the final card was recorded.
+
+Settles most of I-025. Affects: Product Owner, Architect, Project Manager, Builder and Release souls, design.md, `scripts/roll_call.py`, `scripts/snapshot.py`, `crewcontrol.py`.
+
+### D-063 · The owner's words are saved before anything else
+Accepted · 2026-12-24 · lead agent
+
+The Product Owner writes the owner's exact words, what it learned and later answers in `.crewcontrol/ideas/<slug>.md` before the first handoff. Bugs too.
+
+Why: until the Designer wrote them down, the words existed only in one chat. A roll call starts in a new chat, so after an interruption the Product Owner was told to send the original handoff again without having it.
+
+Affects: Product Owner, Designer and Architect souls, design.md Where things are saved.
+
+### D-064 · The place on staging is free once the release is out
+Accepted · 2026-12-24 · lead agent · refines D-018
+
+The next feature goes to staging when the approved one has merged into `main`, not at the 👍. Two exceptions: the app has no production copy yet, or releases are paused.
+
+Why: a release takes everything on `develop`. If the next feature got there first, the approved release was refused until the owner had approved that one too.
+
+Affects: `crewcontrol.py`, `scripts/roll_call.py`, Project Manager soul, design.md Branches, environments and releases.
+
+### D-065 · What blocks a change
+Accepted · 2026-12-24 · lead agent
+
+A blocker can realistically cause harm: a user can't do what the ticket promises, data is lost or shown to the wrong person, or something that worked breaks. An unmet acceptance criterion always blocks. The Reviewer writes what goes wrong, for whom and how to see it. Without that, it's a note. A gap in a test blocks only if a real bug could get through.
+
+- A `FIX` found in a retest isn't a failed review. The version had passed, and other work changed underneath it.
+- `all_clear` means no P0 or P1 in a full watch window. Small things are listed with it.
+- A check run that was cancelled, because a newer push replaced it, isn't a failed attempt. It still blocks a merge.
+
+Why: reviews spent rounds on things that hurt nobody. A conflict with newer work used up a round and sent plain merges to the Architect. A watch window that found something small never ended, and held up the next release.
+
+Settles I-033. Affects: Reviewer, Builder, Project Manager and Monitor souls, `templates/verdict.md`, `scripts/ledger.py`, `scripts/snapshot.py`, design.md.
+
+### D-066 · Silence is never a yes
+Accepted · 2026-12-24 · lead agent
+
+No card says that the crew will go ahead by itself after a while. A card says what waits and what carries on. A question small enough to have a default is settled by the Product Owner, not asked.
+
+Why: the cards promised "we go with A on Friday", and nothing ever acted on that. An owner who trusted it waited for work that never started.
+
+Rejected for now: deadlines that really act, with one-off automations. They are in the ideas inbox.
+
+Affects: Product Owner soul, `templates/blocked-card.md`, `plan-brief.md` and `incident.md`, design.md Cards.
+
+### D-067 · Rare procedures have files of their own
+Accepted · 2026-12-24 · lead agent
+
+A soul keeps what the bot needs in most chats. A procedure that comes up now and then has its own file next to it, and the soul says when to read it: setting up a new app, creating tickets, the roll call's table and Release's project set-up. The rules for coding workers are in `bots/shared/worker.md`, which each worker reads itself. Everything about stopping, incidents, undoing, releases and approvals stays in the souls.
+
+Why: a soul is loaded in every chat. The longest had grown to 4,800 words, which costs plan and makes any single rule easier to miss. Workers got their rules retold by the Builder, so they could lose something on the way.
+
+Risk: a bot that skips the file. The line in the soul says to read it before anything else. A test checks that every file named exists, and that the commands and ledger lines in souls, files and templates match the code.
+
+Affects: Product Owner, Architect, Project Manager, Builder and Release souls, `bots/shared/worker.md`, tests.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

@@ -12,6 +12,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import crewcontrol as cc  # noqa: E402
 
 
+def facts_of(line):
+    """(app, facts file) from a row of projects.md, or None when the row can't be followed."""
+    cells = [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
+    if not line.startswith("|") or not cells:
+        return None
+    link = re.fullmatch(r"\[.*\]\((.+)\)", cells[-1])
+    return cells[0], Path((link[1] if link else cells[-1]).strip("`"))
+
+
+def profile_in(text):
+    """The profile a facts file names, or None."""
+    found = re.search(r"^- Profile: `?(.+?)`?\s*$", text, re.MULTILINE)
+    return Path(found[1]).expanduser() if found else None
+
+
 def listed(local):
     """(project folder, profile) for each app in projects.md, the oldest first. Skips a row that can't be followed."""
     try:
@@ -19,18 +34,16 @@ def listed(local):
     except (OSError, ValueError):
         return
     for line in lines:
-        cells = [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
-        if not line.startswith("|") or not cells:
+        row = facts_of(line)
+        if row is None:
             continue
-        link = re.fullmatch(r"\[.*\]\((.+)\)", cells[-1])
-        facts = Path((link[1] if link else cells[-1]).strip("`"))
         try:
-            facts = facts.expanduser()
-            found = re.search(r"^- Profile: `?(.+?)`?\s*$", facts.read_text(encoding="utf-8"), re.MULTILINE)
+            facts = row[1].expanduser()
+            profile = profile_in(facts.read_text(encoding="utf-8"))
         except (OSError, ValueError, RuntimeError):     # the heading and the line under it end up here too
             continue
-        if found:
-            yield facts.resolve().parent.parent, Path(found[1]).expanduser().resolve()
+        if profile:
+            yield facts.resolve().parent.parent, profile.resolve()
 
 
 def folder_of(profile_path):
