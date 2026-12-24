@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-24 · A clearer README
+
+- The README starts with what the crew does, how to get it and what to say to it. The files come last.
+- The policy's commands and rules moved to `docs/policy.md`. The rules haven't changed.
+
 ## 2026-12-24 · Handoffs that led nowhere
 
 - The Project Manager changes a limit, or pauses and un-pauses a project, when you ask for it. It changes only that setting (D-057).

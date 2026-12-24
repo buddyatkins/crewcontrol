@@ -1,0 +1,63 @@
+# Policy
+
+For engineers and agents. You don't need this to use the crew.
+
+`crewcontrol.py` answers three questions: may this start, may this merge, and may this be undone (always yes). This page has the commands and the exact rules. How the policy fits the flow is in [design.md](design.md#policy), and the readings it decides from are in [snapshot.md](snapshot.md).
+
+## Try it
+
+Use Python 3.11 or newer. No dependencies. From the repository root run
+
+```sh
+python3 crewcontrol.py models examples/profile.toml
+python3 crewcontrol.py check examples/profile.toml build --ticket APP-101 \
+  --snapshot examples/snapshot.example.json --now 2026-12-18T15:02:00Z
+python3 crewcontrol.py merge examples/profile.toml --pr 57 \
+  --snapshot examples/snapshot.example.json --now 2026-12-18T15:02:00Z
+python3 crewcontrol.py merge examples/profile.toml --pr 59 \
+  --snapshot examples/snapshot.example.json --now 2026-12-18T15:02:00Z
+python3 crewcontrol.py rollback examples/profile.toml --env production
+python3 -m unittest discover -s tests
+```
+
+`models` prints which agent, model and effort each role uses. `check` asks whether a crew worker may start, and `merge` asks whether a pull request may merge. Pull request 57 is a ticket going into its feature branch, and 59 is a release from `develop` into `main`. `rollback` confirms that undoing a copy of the app (`--env staging` or `production`) may go ahead, which it always may. All print plain-English reasons, or `{"eligible": ..., "reasons": [...]}` with `--json`. Exit codes: 0 allowed, 1 refused, 2 invalid input. `rollback` always exits 0.
+
+The example profile is paused, so `check` and `merge` return 1 and `rollback` still returns 0. Readings come from a snapshot file (`--snapshot path`, or `-` for stdin), described in [docs/snapshot.md](snapshot.md). `check` and `merge` never fetch anything; `scripts/snapshot.py <profile> <ledger>` takes a live reading for them. A snapshot older than the profile's limit is refused, so the commands above pin the clock with `--now`. Leave `--now` off to judge against the current time. To experiment, copy the files into an ignored local directory, set `paused = false`, and edit the copies.
+
+```sh
+mkdir -p .local
+cp examples/profile.toml .local/project.toml
+cp examples/snapshot.example.json .local/snapshot.json
+```
+
+The v1 form `crewcontrol.py <profile> <crew> --spent ... --builders ... --prs ...` has been removed. Put those readings in a snapshot and use `check`.
+
+## The rules
+
+`crewcontrol.py` is the single decision function the Orca plugin will call. `parse_profile`, `parse_snapshot` and `evaluate(profile, snapshot, request, now)` are pure, so the same inputs always give the same answer. The rules follow [docs/design.md](design.md#policy).
+
+- **Pause beats everything.** A paused profile refuses every start and merge, with that reason alone. The exceptions are undo and an open serious incident (below).
+- **Crew state.** `crew_state` in the snapshot is `working`, `wrapping_up` or `stopped`. `scripts/crew_state.py` sets it, on the owner's word.
+  - Stopped refuses every start and merge, with the same two exceptions as pause.
+  - Wrapping up refuses new designs, plans, critics and releases. A build worker may start only for a ticket that already has an open pull request. Reviews, merges into a feature branch or staging, and approved quick fixes go on.
+  - Unknown refuses, like any other missing reading.
+- **Crew switches.** `design`, `plan`, `manage`, `build`, `review`, `release` and `monitor` can each be turned off. Builds also need review on. To drain a queue, turn build off and keep review on.
+- **Plan limits.** A start is refused when plan usage for the agent the role runs on (`claude` or `codex`), is unknown or at its cap. Dollars spent are shown, but never block.
+- **Incidents.** While a P0 or P1 incident is open, the Monitor, its watchers and the Release bot may start even when paused, stopped or past a plan limit, so watching and undoing are never blocked. Their crew switch and fresh readings still apply. `releases_paused` never blocks a start.
+- **Fresh readings.** A snapshot older than `spend.stale_after_seconds`, or with no time, refuses every start and merge.
+- **Capacity.** For build workers: `max_builders` counts builders without an open pull request, and `max_open_prs` counts open builder pull requests (tickets, tweaks, quick fixes; not staging, release or merge-back pull requests) plus those builders. A fix round on a ticket that already has an open pull request doesn't count against capacity. One quick fix may start beyond `max_builders`.
+- **Computer load.** `max_heavy_runs` (default 2) isn't a decision here. `scripts/heavy_run.py` reads it and makes extra full test runs wait.
+- **Stalls.** `stall_minutes` (default 20) isn't a decision here either. `scripts/roll_call.py` reads it to tell when a step has stopped moving. Design and planning get 45 minutes and reviews 60.
+- **Review rounds.** With `--ticket`, a build worker is refused once the ticket reaches `max_review_rounds` (default 2) or `max_ci_attempts` (default 3), or gets a `BLOCK` verdict, until the Architect records a call. After the call it gets one more round, then it needs the owner. A cancelled ticket never starts or merges.
+- **Merges** follow the branches in `[branches]` (defaults `main`, `develop`, `feature/`, `hotfix/`):
+  - Every reviewed merge below must also have been tested with the newest commit on its target branch. If other work has landed since, it's refused until a retest.
+  - Into a feature branch: a `PASS` verdict on the current head and passing checks.
+  - Into staging (`develop`) from a feature or tweak: also a linked design and a free staging slot, meaning no other design is on staging waiting for your thumbs-up. From production (bringing a quick fix back): passing checks only.
+  - Into production (`main`) from staging, a release: `merge.who_merges = "crew"`, releases not paused, no open P0 or P1 incident, your thumbs-up for every design on staging, staging's live checks passed on this exact commit, passing checks, and no cancelled feature still on staging.
+  - Into production from `hotfix/…`, a quick fix: `PASS` on the current head, passing checks and your one-tap thumbs-up (unless `release.hotfix_needs_owner = false`).
+  - Anything else is refused.
+- **Undo is always allowed.** `rollback` says yes even when paused or stopped, or when the readings are stale or missing, so the plugin and the bots have one place to ask.
+
+The optional `[linear]` section names the app's own Linear workspace and its team, where the tickets are shown. Both are required, and nothing starts while the workspace is missing or belongs to another app. Without the section, nothing is copied to Linear. What Linear shows never affects a decision.
+
+Models are `"<agent> <model> <effort>"` per role, with defaults from the design doc, including `release`, `monitor` and `monitor_watcher`. Builder workers are chosen by ticket size. Model availability isn't checked. The preview can't reserve capacity across processes, stop workers or merge anything. The example profile is illustrative and doesn't change the project's live settings.
