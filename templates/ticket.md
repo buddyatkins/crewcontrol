@@ -1,0 +1,39 @@
+<!-- Written by the Architect, one per row of the plan's ticket table. It is the body of a Linear issue. The idea's main ticket doesn't use this: see Creating tickets in the Architect's soul. Only if the project's profile has no [linear] section, save it as plans/<slug>-<KEY>.md instead. Human part short; agent detail goes in the collapsed "Agent notes" section. -->
+
+**Outcome:** <one line: what is true when this ticket is done>
+
+**Acceptance criteria**
+- [ ] <observable result; mirror the design doc's "When I …, I see …" where it applies. For a bug: what the owner should see instead>
+- [ ] <…>
+- [ ] Checks below pass on the PR head
+
+**Owned files / areas:** `<path/or/glob>`, `<…>`
+<No other open ticket may own these. Touching anything else is scope drift. The first ticket also brings in the design and plan files, below.>
+
+**Depends on:** <TEAM-122, … or "none"> <set as Linear `blocks` relations>
+
+**Checks to run:** `<test command>`, `<lint/typecheck>`, <manual check if any>
+
+**Size:** <small | regular | large> <picks the worker model from the profile>
+**Expected change:** about <n> lines <aim for under 1,000, not counting generated files; split the ticket if it will be well over>
+
+**Serves:** acceptance example <#n> <or "bug", with the owner's words in quotes> · [Design doc](<link to specs/<slug>.md on the branch design/<slug>; leave out for a bug>) · [Plan](<link to plans/<slug>.md on the branch design/<slug>>)
+
++++ Agent notes
+
+<Linear renders this as a collapsible section (`+++ title` … `+++` in markdown; typed as `>>>` in the editor). If it shows as plain text, treat the "Agent notes" heading as collapsed-by-convention.>
+
+- **Approach:** <suggested implementation, entry points, patterns to follow>
+- **Interfaces:** <signatures, data shapes or contracts other tickets rely on>
+- **Gotchas:** <known traps, edge cases, security notes>
+- **Tests to add:** <where and what; tests only in designated test folders>
+- **Who builds it:** <the Builder, or "the Release bot" for a set-up ticket>
+- **Branch / PR:** target `<feature/<slug>, develop for a tweak or a one-ticket bug, or hotfix/<slug> for a quick fix>`; PR body includes the ticket key, full head SHA and check evidence
+- **First ticket only:** <keep this line on the plan's first ticket, delete it on the others> bring in the design and plan files from `origin/design/<slug>`, unchanged, as the first commit. They belong in this PR and aren't scope drift.
+- **No pull request:** <set-up tickets with nothing to commit only, such as an account or a setting; delete it on the others> finished when <what is true>. The Release bot records `ticket_done`.
+- **Save as you go:** commit after each working step. Small local commits survive a shutdown. Push as often as you like before the PR is open; after that, push only a complete fix.
+- **Save-point comments:** the ledger script adds a comment here at each handoff, so don't repeat those. Add one yourself only when you stop partway:
+  `Save point: <what works> · Next: <the next step> · Commit: <full SHA>, <pushed | on this computer only>`
+  with `orca linear comment add <KEY> --workspace <workspace> --body-file - --json` <fill in the key and the profile's Linear workspace>. If Linear fails, carry on: the ledger and GitHub decide. <Without Linear, put the same line in the last commit's message.>
+
++++

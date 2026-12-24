@@ -1,0 +1,110 @@
+# Set up the crew
+
+From a blank Mac to eight working bots. You do the few things only you can. An AI agent in Orca does the rest.
+
+## What you need
+
+| | |
+|---|---|
+| A Mac | The crew works only while it's on, signed in and awake, with Orca open. |
+| [Orca](https://orca.dev) | The app the crew lives in. |
+| A paid Claude plan | Claude does most of the work, and it uses a lot of your plan. The free plan isn't enough. |
+| A GitHub account | Your apps are kept there, in private. |
+| Codex (optional) | A second opinion on plans and code. Without it, another Claude gives that. |
+| Linear (optional) | A board where you can follow the work. |
+| The crew's GitHub address | Whoever shares the crew with you has it. Ask for an address, not a folder: updates come through it. |
+
+The crew also needs Python 3.11 or newer, GitHub's `gh` command and Apple's developer tools. You don't have to get these first: the agent leads you through whatever is missing in step 1.
+
+## The steps
+
+**1. Install Claude Code and Orca.**
+
+1. Open **Terminal** on your Mac, paste this line and press Return. It installs [Claude Code](https://code.claude.com/docs/en/setup).
+   ```sh
+   curl -fsSL https://claude.ai/install.sh | bash
+   ```
+   Then paste this line too. It lets your Mac find Claude Code by its name. It shows nothing when it works.
+   ```sh
+   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+   ```
+2. Open a new Terminal window, type `claude` and press Return. Sign in through the browser window that opens.
+3. Install [Orca](https://orca.dev) and open it.
+4. In Orca, choose **Add project**, then **Clone from URL**, and paste the crew's GitHub address. If the Mac offers to install developer tools, press Install, wait, and try again. If Orca says git is missing, type `xcode-select --install` in Terminal first.
+   If the address is private, sign in to GitHub first. Get the file that ends in `_macOS_universal.pkg` from [this page](https://github.com/cli/cli/releases/latest) and open it. Then type `gh auth login` in Terminal and answer: GitHub.com, HTTPS, Yes, Login with a web browser.
+5. Start a Claude chat in this project and say: **"Set up the crew."**
+
+The agent checks what's missing and gives you one thing to do at a time. It can do most installs for you if you say yes. Tell it when each step is done. If you have to close Orca on the way, open it again and go back to the same chat.
+
+**2. Create one bot by hand.**
+In Orca's sidebar, open **Bots** and choose **New bot**. Name it exactly `ProductOwner`, as one word. The agent gives you a text for **Identity**: paste it exactly as it is, because the crew knows its own bot by that line. It tells you what to choose in the other boxes too. Press **Create**.
+The bot may say hello or ask you something. Don't answer it yet: the first thing it gets from you is the text in step 3.
+If you see **Skip** next to New bot, don't press it: it turns bots off. If that happens, turn them on again under **Settings → Bots → Enable bots**.
+
+**3. Let it offer the other seven.**
+The agent gives you a text to paste in the ProductOwner's chat. Seven cards appear. Press **Create bot** on each one, and don't change the names.
+Go back to the agent and say you're done. It gives all eight their instructions, and a list of actions that are blocked.
+
+If you already have a bot with one of the eight names, the agent tells you. Rename yours, or let the crew have it. Nothing of yours is replaced without your yes, and its old instructions are kept.
+
+**4. Change three settings in Orca.**
+
+| Settings → | Setting | Change to | Why |
+|---|---|---|---|
+| Agents | **Keep computer awake** | On | A sleeping Mac stops the crew. Keep the lid open too. |
+| Chat UI | **Resume chats when usage limits reset** | Off | Otherwise work starts again without you |
+| Artifacts | **Allow publishing public artifact links** | Off | So nothing is made public by accident |
+
+These three are already right on a new Orca. If you've used Orca before, check them:
+
+| Settings → | Setting | Should be |
+|---|---|---|
+| Agents | **Agent permissions** | Full access |
+| AI Provider Accounts | **Switch accounts automatically** | Off. While it's on, you can't turn off the second setting above. |
+| Chat UI | **Resume running chats on restart** | On |
+
+One on the Mac itself: **System Settings → General → Login Items**. Add Orca, so the crew comes back once you sign in after a power cut.
+
+**5. Connect Linear, if you want it.**
+Skip this, or do it later for each app. Each app gets its own workspace in Linear. Make one there, then connect it in Orca under **Settings → Integrations → Linear**. You can connect several. If something else is needed, the Product Owner tells you when you start the app.
+
+**6. Tell the Product Owner about your first app.**
+Open a **new** chat with it and say what you want, in your own words. It asks you before it puts anything online.
+
+## How to tell it worked
+
+- The agent says the crew is ready. You can ask it to check again at any time.
+- In a new chat, ask the Product Owner: "What can you do for me?" It answers in plain words, as your one contact.
+
+"Ready" means everything is installed. Your first app is the real test, so start small.
+
+Who does what is in [docs/crew.md](docs/crew.md). What you can say from day to day is in the [runbook](docs/runbook.md#everyday-use).
+
+## Later
+
+**Update.** Tell the agent: "Update the crew." It gets the newest version from GitHub and gives the bots their new instructions. It keeps the old ones as a backup. This only works if you added the crew by its address.
+
+**Move to another Mac.** Tell the Product Owner "wrap up" first. Then do the steps above on the new Mac.
+
+| Comes along | Stays behind |
+|---|---|
+| The crew itself: this folder | Your chats with the bots, and what they remember |
+| Your apps' code, designs and plans on GitHub | Your list of apps and their settings: `.local/` in this folder |
+| Your tickets in Linear | Your approvals and how far each idea got: `.crewcontrol/` in each app's folder |
+
+To carry on with an app you already started, the last two on the right must be copied by hand. Ask the agent to follow [Moving](docs/runbook.md#moving). It's easiest when no idea is under way. Never run the crew for the same app on both Macs.
+
+**Move this folder on the same Mac.** Ask the agent for this too. The bots and the regular checks have to learn the new place.
+
+**Remove it.** Tell the Product Owner "stop now". Ask the agent to remove the crew's automations. Then delete the eight bots in Orca, and this folder. Your apps, GitHub and Linear stay as they are.
+
+## What to know before you start
+
+- **New apps only.** The crew can't take over an app you already have.
+- **While it's off, nobody watches your live app.** That goes for a sleeping Mac too.
+- **It acts as you.** Everything the bots do on GitHub and Linear carries your name.
+- **The list of blocked actions catches slips. It isn't a security wall.** The bots can reach whatever you can on this Mac.
+- **Limits are instructions, for now.** The bots check them before they act, but Orca doesn't enforce them yet.
+- **The record of your approvals is only on this Mac.** If the Mac is lost, so is the record.
+- **GitHub may want a paid plan** to protect the main version of a private app.
+- **Not everything has been tried for real.** Building and checking a small feature has. Going live, power cuts, stopping and starting, bugs and cancelling have only been reviewed and simulated.

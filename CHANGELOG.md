@@ -1,0 +1,155 @@
+# Changelog
+
+Newest first. Each entry names the decisions it applies.
+
+## 2026-12-24 · Handoffs that led nowhere
+
+- The Project Manager changes a limit, or pauses and un-pauses a project, when you ask for it. It changes only that setting (D-057).
+- A review of all eight instructions closed the places where a bot waited for nobody: a whole feature that fails its check, a quick fix that was tested again, "Help me" on a set-up step, a cancelled set-up ticket, and your report that the app is broken when nothing is wrong.
+- "Stop now" also reaches the Architect while it writes fix tickets.
+- The Monitor's first daily check of the week also does the weekly report, and asks Release to check that staging still matches production. Nothing started either of them before.
+- GitHub's rules no longer block a new feature branch or a quick fix. Checks aren't required when a `feature/*` branch is created, or on `hotfix/*`.
+- Merge and worker commands in the instructions are complete now. The example profile uses `main`.
+- Bots read an app's code and run its scripts from a fresh copy, because the project folder itself isn't updated after set-up (D-058).
+- The pipeline makes the backup before a release, and now really stops if it fails. Before, the template would have gone live without it. The Release bot checks for it before and after (D-058).
+- A live check that hangs is now undone like one that fails, and an old pipeline run can't put old code over a newer release.
+- Not tried with live bots yet.
+
+## 2026-12-24 · Set up the crew on any Mac
+
+- The crew can be installed from its repository (D-056). Open it in Orca and say "Set up the crew". `./setup` shows what's done and the one next step.
+- New guides: `SETUP.md` for the person, `AGENTS.md` for the agent, and `docs/crew.md` with the crew on one page. `crew.toml` is now the one list of bots and who messages whom.
+- The Product Owner is the first bot you make. It offers the other seven.
+- Shared files no longer hold one computer's paths or rules. A computer's own block rules go in `.local/blocked-actions.json`. The example profile is now `examples/profile.toml`.
+- Each app gets its own Linear workspace, with one main ticket per idea and its work tickets under it (D-055). No Linear projects, and no labels to make. A profile that still names a Linear project is refused, with a note on what to change.
+- Codex is optional: `new_project.py --no-codex` puts every bot on Claude.
+- The Orca settings now go by their real names. Only three need changing on a new Orca.
+- The runbook says how to move the crew to another computer, and how to give it to someone else.
+- `scripts/share_copy.py` makes a clean copy for someone else. It leaves out the private files and the history, and stops if it finds a private detail, a file it can't search, or no list of private words. Share the copy's GitHub address, because updates need it.
+- `./setup` leaves a bot that isn't ours alone until you say yes, and reports automations that point to an old folder.
+- Not tried yet: the whole path on a Mac that never had Orca, moving an app, and the new Linear set-up with the live crew.
+
+## 2026-12-24 · Save points, stop and start
+
+- Every handoff is now a save point (D-044). If the computer stops at any moment, the crew finds where each idea and ticket was and carries on. A roll call every 10 minutes finds what has stalled, without using AI.
+- You can tell the Product Owner to wrap up, stop now or start up (D-045). While the crew is off, nobody responds to problems in the live app.
+- The Product Owner chases work until the plan is approved, and the Project Manager after that (D-046).
+- Bugs go straight in, with no design approval (D-047). Your final OK before a fix goes live stays.
+- An idea can be cancelled at any stage, and is cleaned up (D-048).
+- Every bot uses Linear, through this computer's one sign-in (D-049). Linear is a copy: the ledger and GitHub decide.
+- New projects only, for now, with a script that sets up the local side (D-050). Taking over an existing app is next (I-013).
+- New scripts: `ledger.py`, `roll_call.py`, `crew_state.py`, `save_docs.py` and `new_project.py`. New template: `project.md`. The profile has a new `[linear]` section and a `stall_minutes` limit.
+- After an undo, the Architect always gets the fix (D-051). Milestones are planned one at a time (D-052). A quick fix doesn't wait in line (D-053). The two dead ends after the Architect's call are closed (D-054).
+- The Release bot's set-up of a new app has save points too, and starts with the automatic checks (D-050).
+- Three reviews, on paper and in simulation, found 33 problems, some of them twice, and led to D-051 to D-054 and many smaller changes. A second check of the fixes found 17 rarer ones, also fixed. They're summed up in `docs/decisions.md`.
+- Not tested live yet: T13 to T16, a real power cut, real updates to Linear, and putting a real new project online.
+
+## 2026-12-24 · One contact: the Product Owner
+
+- New eighth bot, the Product Owner (D-041). It is the only one that talks to the owner, with one chat per idea. It approves plans that match the design, and settles small questions.
+- `scripts/idea.py` records which chat an idea belongs to, and lists where every idea stands. `scripts/card.py` has two new kinds, `design` and `question`.
+
+## 2026-12-24 · Every review is asked for
+
+- The Builder now asks for the first review too, not only re-reviews (D-038). A practice change had waited overnight because nothing woke the Reviewer.
+- The review sweep is on for the practice project. GitHub event rules are gone from the runbook: Orca refuses them for our bots.
+- The Builder starts tickets in its own run.
+- T9 partly passed: pressing a card's button wakes the bot. T11 passed on the second try: a small feature went from request to merged with nobody relaying.
+- The Architect no longer makes an orchestration run that nobody uses. The Project Manager settles follow-ups before it asks for the whole-feature check.
+
+## 2026-12-23 · Merge rehearsal
+
+- T10 passed: a refusal, a retest and a merge into `develop`, with nobody relaying (D-025).
+- The block list now also covers `master`, which some projects use for production.
+- The souls say that `main` and `develop` mean the profile's branches. The Reviewer now cleans up after its second-opinion worker.
+
+## 2026-12-23 · No monthly dollar limit
+
+- Dropped the monthly dollar ceiling (D-037). Spend is still shown. The Claude and Codex plan limits stay.
+
+## 2026-12-23 · Live readings
+
+- Two sessions built a live reader at the same time. They're now one, `scripts/snapshot.py` (D-036): it keeps the plain-words summary and adds stricter checks. It uses only the required checks, notices a change on staging that nobody recorded, tells builders from reviewers, and doesn't let a copied repository's branch pass for ours.
+- The Builder names workspaces after their tickets.
+
+## 2026-12-23 · Crew view: switching between the views
+
+- Added a mockup that joins Now and Project into one page, with three ways of switching to compare.
+- The owner chose Slide (D-035).
+
+## 2026-12-23 · Every card is recorded
+
+- Added `scripts/card.py`, which records each card when it's sent and when it's answered (D-034). All seven souls use it.
+- The souls no longer send cards with a command that works only in Slack threads. Added phase 0 test T9 to check the replacement.
+- Crew view's fitted design is approved (D-033).
+
+## 2026-12-23 · Crew view fitted to CrewControl
+
+- New mockups for both views, with all seven crews, a release line from staging to live, and incidents (D-033).
+- The header shows only cards from the owner's Needs you list.
+- Rewrote the crew view design, data and question documents to match. The approved originals are kept.
+- Logged the missing record of cards sent and answered (I-041).
+
+## 2026-12-23 · The crew can read its own status, and the block list is on
+
+- Added `scripts/snapshot.py` (W7): one command reads spend, plan usage, workers, open changes, reviews, staging and incidents. Anything it can't read counts as blocked.
+- Bots take a fresh reading before every policy check. The Architect records new tickets in the ledger (`tickets_created`), because a ticket the ledger doesn't know can't start.
+- Bots have full access with a block list (D-032), which replaces pre-approved messages (D-031).
+
+## 2026-12-23 · Second live test: review, fix, re-review
+
+- T8 passed between the Builder and the Reviewer, so D-024 is accepted and phase 0's exit check is met.
+- The bots run with full access, by the owner's choice. A short block list is proposed (D-032).
+
+## 2026-12-23 · First live test: bots can message each other
+
+- T7 passed between the Designer and the Architect, so D-023 is accepted.
+- Messages between those two bots are pre-approved (D-031). The souls now say to type the plain `orca` command, because only that form is pre-approved.
+- The installer no longer overwrites a backup made earlier the same day.
+
+## 2026-12-23 · Owner approved all open decisions
+
+- D-025 to D-029 are accepted. D-023 and D-024 are approved and marked `Testing` until T7 and T8 pass.
+- D-011 to D-014 and D-017 to D-019 are accepted too, as recommended. No decisions are waiting for the owner.
+
+## 2026-12-23 · Design draft 4: lessons from earlier use
+
+- Bots hand off by direct message, and the `crew` room is only a record (D-023).
+- Fixed a stall: nothing woke the Reviewer after a fix. The Builder now asks for a re-review, with a 30-minute sweep as backup (D-024).
+- Changes are tested with the latest work, and retested if other work lands first. The policy refuses the merge otherwise (D-025).
+- The Architect steps in after two failed reviews instead of three, and a fresh builder takes the last round (D-026).
+- At most two heavy test runs at once, through a shared queue (D-027).
+- New looks start with at least four directions (D-028), and tickets stay under about 1,000 lines (D-029).
+- Added the approved crew view design (D-030). It isn't in shared copies.
+- Logged the remaining ideas (I-032 to I-039).
+
+## 2026-12-18 · Design draft 3: environments, releases and monitoring
+
+- `main` is production and `develop` is staging, with feature branches off `develop` and quick fixes off `main`. G3 now happens on staging (D-015).
+- Added the Monitor bot: scripted live checks, alerts, AI walk-throughs and a 30-minute watch window (D-016).
+- Added the Release bot for set-up, shipping, undo and quick fixes (D-017). Only one feature waits on staging at a time (D-018). Undo is automatic, and quick fixes need one tap (D-019).
+- Added the deploy contract, pipeline templates in `templates/ci/` and the environment sheet (D-020). Staging uses fake data and test-mode services (D-021).
+- The policy now enforces the release rules (D-022).
+- New cards: It's live, Incident, Quick fix and Set-up step.
+- Logged the remaining gap-review items in the ideas inbox (I-002 to I-009).
+
+## 2026-12-18 · Design draft 2 and runnable kit
+
+- Recast the flow around the owner as product owner: three thumbs-ups, plain language, and no code review (D-004, D-008).
+- Added the Project Manager bot, which replaces the Director. The Architect writes tickets and the Project Manager runs them (D-005).
+- Added the escalation ladder: 3 rounds, then the Architect, then a Blocked card (D-006).
+- Added the Architect's critic loop (D-007) and the size tracks (D-009).
+- Added feature branches and guarded merges. Fixed the draft-1 claim that GitHub could require your approval on your own pull requests (D-010).
+- Added the decision log, ideas inbox, build plan and runbook.
+- Added the bot souls (`bots/`), which replace `prompts/`, and the handoff templates (`templates/`).
+- Upgraded the policy engine to v2: five crews, models per role, a plan-percentage cap, round limits, a merge check and snapshot input.
+- Added `scripts/install_bots.py` to propose the five bots and install their souls.
+
+## 2026-12-17 · Design draft 1
+
+- First design for CrewControl on Orca: Designer, Architect, Builder and Reviewer bots, with handoffs, a policy plugin and rollout phases (D-001, D-002, D-003).
+- Updated the prompts, and added the watcher prompt.
+
+## Before 2026-12-17 · Preview
+
+- Offline policy preview (`crewcontrol.py`), draft prompts and the example profile.

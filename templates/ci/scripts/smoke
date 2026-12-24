@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# CrewControl deploy contract: scripted live checks against one copy of the app.
+# Usage: scripts/smoke <url>
+# Contract:
+#   - Walks the key user journeys (sign in with the test account, open the main
+#     screens, one core action) against <url>.
+#   - Exits 0 only if every check passes; non-zero on any failure, with the
+#     failing check named on stderr.
+#   - Test account from $TEST_ACCOUNT_USER / $TEST_ACCOUNT_PASSWORD. Never
+#     touches real users or their data, never charges or sends anything real,
+#     never load-tests. Finishes in under 5 minutes.
+#   - Run by the pipeline, which has the secrets and can install packages. Bots
+#     read its result there. A bot runs it itself only if it needs neither;
+#     ops/environments.md says which.
+set -euo pipefail
+
+usage() { echo "usage: $(basename "$0") <url>" >&2; exit 2; }
+[ "$#" -eq 1 ] || usage
+case "$1" in http://*|https://*) ;; *) usage ;; esac
+url="$1"
+
+# TODO: implement for <host>. Run the live checks against "$url".
+# Remove the two lines below once implemented.
+echo "smoke: NOT IMPLEMENTED (url=$url). An unimplemented check must never pass. See templates/ci/README.md." >&2
+exit 1

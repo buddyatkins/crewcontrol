@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# CrewControl deploy contract: put back the previous version that worked.
+# Usage: scripts/rollback <staging|production>
+# Contract:
+#   - Restores the last version that passed its live checks on <target>,
+#     without rebuilding if the host allows.
+#   - Does not restore data (data changes are backward compatible).
+#   - Exits 0 only when the previous version is live; non-zero otherwise.
+#   - Always allowed: no approval, works even when CrewControl is paused.
+#   - Reads host credentials from environment variables. Never prints them.
+set -euo pipefail
+
+usage() { echo "usage: $(basename "$0") <staging|production>" >&2; exit 2; }
+[ "$#" -eq 1 ] || usage
+case "$1" in staging|production) ;; *) usage ;; esac
+target="$1"
+
+# TODO: implement for <host>. Put back the previous working version of
+# "$target". Remove the two lines below once implemented.
+echo "rollback: NOT IMPLEMENTED for this host (target=$target). Undo did NOT happen. See templates/ci/README.md." >&2
+exit 1

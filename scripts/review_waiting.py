@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Is a pull request waiting for a review nobody has started? Uses no AI.
+
+    python3 scripts/review_waiting.py <profile> <ledger.jsonl>
+
+The precheck for the Reviewer's 30-minute sweep. Exits 0 (wake the Reviewer)
+when something is waiting, 1 when nothing is, and always 1 while the crew is
+stopped or the project is paused. If it can't tell, it exits 0, so a broken
+check is noticed instead of quietly switching the sweep off.
+"""
+
+import json
+import subprocess
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+import crewcontrol  # noqa: E402
+import ledger  # noqa: E402
+import snapshot  # noqa: E402
+
+SETTLE = timedelta(minutes=10)       # leave new work time to be picked up normally
+ABANDONED = timedelta(minutes=60)    # a review started this long ago with no verdict has died
+FIELDS = "number,headRefOid,headRefName,baseRefName,isDraft,updatedAt"
+
+
+def waiting(prs, events, branches, now):
+    """Numbers of the open pull requests whose current version nobody is reviewing."""
+    handled, called, judged = set(), set(), {}      # judged: ticket -> its versions that have a verdict
+    for event in events:
+        kind, version = event.get("event"), (event.get("pr"), event.get("head"))
+        if kind == "architect_call":
+            called |= judged.get(event.get("ticket"), set())
+        elif kind == "review_requested" and (event.get("retest") is True or version in called):
+            # Asked again about a version that has a verdict: a retest, or to judge it against the Architect's call.
+            if now - crewcontrol.parse_time(event["ts"], "ts") >= SETTLE:
+                handled.discard(version)
+        elif kind == "review_started" and now - crewcontrol.parse_time(event["ts"], "ts") > ABANDONED:
+            continue
+        elif kind in ("review_started", "verdict", "retested"):
+            handled.add(version)
+            if kind == "verdict":
+                called.discard(version)
+                judged.setdefault(event.get("ticket"), set()).add(version)
+    # Releases and merge-backs carry work that was already reviewed.
+    already_reviewed = {(branches.staging, branches.production), (branches.production, branches.staging)}
+    return [pr["number"] for pr in prs
+            if not pr["isDraft"]
+            and (pr["headRefName"], pr["baseRefName"]) not in already_reviewed
+            and now - crewcontrol.parse_time(pr["updatedAt"], "updatedAt") >= SETTLE
+            and (pr["number"], pr["headRefOid"]) not in handled]
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        profile = crewcontrol.load_profile(argv[0])
+        # A damaged line elsewhere doesn't hide that the owner stopped the crew.
+        if profile.paused or snapshot.crew_state(ledger.load(argv[1])) == "stopped":
+            print("The crew is stopped, so nobody is woken")
+            return 1
+        if not profile.repository:
+            raise crewcontrol.PolicyError("The profile has no repository")
+        events = snapshot.read_ledger(Path(argv[1])) if Path(argv[1]).exists() else []
+        out = subprocess.run(["gh", "pr", "list", "--repo", profile.repository, "--state", "open",
+                              "--limit", "100", "--json", FIELDS],
+                             capture_output=True, text=True, check=True, timeout=45).stdout
+        found = waiting(json.loads(out), events, profile.branches, datetime.now(timezone.utc))
+    except (crewcontrol.PolicyError, snapshot.SourceError, OSError, ValueError, KeyError,
+            subprocess.SubprocessError) as error:
+        print(f"Can't tell what's waiting ({error}); waking the Reviewer to look")
+        return 0
+    if found:
+        print("Waiting for review: " + ", ".join(f"#{number}" for number in found))
+        return 0
+    print("Nothing is waiting for review")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

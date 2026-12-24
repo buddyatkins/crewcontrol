@@ -1,0 +1,39 @@
+<!-- Written by the Project Manager for the owner at escalation step 3; brought to the owner by the Product Owner. Plain language: what they'd see, never how it's built. -->
+
+# Needs you: <short title>
+
+**What's stuck:** <one sentence, in terms of what the owner would see>
+
+**Why it matters to you:** <what they'd notice or miss if it goes the wrong way>
+
+**Your options**
+- **A. <option>** (recommended) — <what you'd get> · <cost or delay, or "no extra cost">
+- **B. <option>** — <what you'd get> · <cost or delay>
+- **C. <option>** — <what you'd get> · <cost or delay>
+
+**If you do nothing:** <what happens; usually "we go with A on <day>" or "this part waits">
+
+**Still moving while this waits:** <what the team keeps working on>
+
+**[A (recommended)]**  ·  **[B]**  ·  **[C]**
+
+---
+
+## Example
+
+# Needs you: saving settings on slow connections
+
+**What's stuck:** On a slow connection, changes on the Settings page can take a few seconds to save, and right now nothing tells you that's happening.
+
+**Why it matters to you:** If you close the page during those seconds, your change is lost and you won't know.
+
+**Your options**
+- **A. Show "Saving…"** (recommended) — a small "Saving…" then "Saved" appears next to each change. About half a day more; no change to how the page looks otherwise.
+- **B. Save only on a button** — changes save only when you press Save, like a form. No extra time, but you have to remember to press it.
+- **C. Leave it out for now** — ship as is and fix it later as a separate piece. No delay now; the problem stays until then.
+
+**If you do nothing:** we go with A on Friday.
+
+**Still moving while this waits:** the rest of the Settings page and dark mode keep going; only the saving piece is paused.
+
+**[A (recommended)]**  ·  **[B]**  ·  **[C]**

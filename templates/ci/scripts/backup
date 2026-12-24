@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# CrewControl deploy contract: back up stored data for one copy of the app.
+# Usage: scripts/backup <staging|production>
+# Contract:
+#   - Takes a full backup of stored data (database, and uploaded files if any).
+#   - Prints where the backup went as the last line of stdout, e.g.
+#     "backup: <location>". The Release bot reads it in the run's log.
+#   - If nothing is stored yet, prints "backup: nothing stored yet" and exits 0,
+#     but only after it reached the database and found it empty. Not reaching it
+#     is a failure.
+#   - Exits 0 only when the backup is complete and readable; non-zero otherwise
+#     (the production deploy does not run without it).
+#   - Run by the pipeline only. Its credentials are GitHub environment secrets,
+#     which no bot has.
+#   - Reads host credentials from environment variables. Never prints them.
+set -euo pipefail
+
+usage() { echo "usage: $(basename "$0") <staging|production>" >&2; exit 2; }
+[ "$#" -eq 1 ] || usage
+case "$1" in staging|production) ;; *) usage ;; esac
+target="$1"
+
+# TODO: implement for <host>. Back up "$target" and print its location.
+# Remove the two lines below once implemented.
+echo "backup: NOT IMPLEMENTED for this host (target=$target). No backup was taken. See templates/ci/README.md." >&2
+exit 1

@@ -1,0 +1,70 @@
+# The crew: every bot, its job, and who it talks to.
+# scripts/install_bots.py and ./setup read this file. docs/crew.md explains it in words.
+# How a bot works is in bots/<folder>/SOUL.md. How the bots are allowed to work is in a project's profile.
+#
+# name      the bot's name in Orca. Other bots message it as bot:<name>, so it can't be changed in one place only.
+# folder    where its soul is, under bots/
+# role      its line under [models] in a profile (examples/profile.toml has the defaults)
+# messages  the bots it may message. Every pair here is described in docs/design.md, Handoffs.
+
+# Tested with this version of Orca. Older ones may miss commands the crew uses.
+orca = "1.4.316"
+
+# The one bot the owner talks to. Created first, by hand; it then proposes the others.
+contact = "ProductOwner"
+
+[[bot]]
+name = "ProductOwner"
+folder = "product-owner"
+role = "product_owner"
+job = "Your one contact. Takes your ideas to the crew and brings back only what needs you."
+messages = ["Designer", "Architect", "ProjectManager", "Monitor"]
+
+[[bot]]
+name = "Designer"
+folder = "designer"
+role = "designer"
+job = "Turns an idea into a design with pictures."
+messages = ["ProductOwner", "Architect", "ProjectManager"]
+
+[[bot]]
+name = "Architect"
+folder = "architect"
+role = "architect"
+job = "Turns an approved design into a plan and tickets. Settles technical questions."
+messages = ["ProductOwner", "Designer", "ProjectManager", "Builder", "Reviewer", "Release"]
+
+[[bot]]
+name = "ProjectManager"
+folder = "project-manager"
+role = "project_manager"
+job = "Runs approved work until it is live, and chases whoever has gone quiet."
+messages = ["ProductOwner", "Architect", "Builder", "Reviewer", "Release", "Monitor"]
+
+[[bot]]
+name = "Builder"
+folder = "builder"
+role = "builder"
+job = "Runs the coding workers, one per ticket."
+messages = ["ProductOwner", "ProjectManager", "Architect", "Reviewer"]
+
+[[bot]]
+name = "Reviewer"
+folder = "reviewer"
+role = "reviewer"
+job = "Checks every change and tries to break it before it goes further."
+messages = ["ProductOwner", "ProjectManager", "Architect", "Builder", "Release", "Monitor"]
+
+[[bot]]
+name = "Release"
+folder = "release"
+role = "release"
+job = "Puts approved work live, and undoes a bad release at once."
+messages = ["ProductOwner", "ProjectManager", "Architect", "Reviewer", "Monitor"]
+
+[[bot]]
+name = "Monitor"
+folder = "monitor"
+role = "monitor"
+job = "Watches the private copy and the live app, and raises the alarm."
+messages = ["ProductOwner", "ProjectManager", "Architect", "Release"]

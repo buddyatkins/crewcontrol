@@ -1,0 +1,1161 @@
+#!/usr/bin/env python3
+"""CrewControl policy engine, v2.
+
+Decides whether a crew worker may start, whether a pull request may merge, and
+confirms that an undo (rollback) may always go ahead. Offline and
+deterministic: it reads a profile (TOML) and a snapshot (JSON) and never calls
+Orca, GitHub or Codeburn. scripts/snapshot.py takes the readings.
+Python 3.11+, standard library only.
+
+Library use (for the Orca plugin):
+    profile = parse_profile(tomllib.load(...))      # or load_profile(path)
+    snapshot = parse_snapshot(json.load(...))       # or load_snapshot(path)
+    decision = evaluate(profile, snapshot, StartRequest("build", ticket="APP-1"), now)
+    decision.eligible, decision.reasons
+    # also MergeRequest(pr=57) and RollbackRequest("production")
+
+Exit codes: 0 allowed, 1 refused, 2 invalid input. Rollback always exits 0.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+CREWS = ("design", "plan", "manage", "build", "review", "release", "monitor")
+SIZES = ("small", "regular", "large")
+AGENTS = ("claude", "codex")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+MERGERS = ("crew", "owner")
+VERDICTS = ("PASS", "FIX", "BLOCK")
+CHECK_STATES = ("passing", "failing", "pending")
+LIVE_CHECK_STATES = ("pass", "fail", "pending")
+SEVERITIES = ("P0", "P1", "P2", "P3")
+SERIOUS = ("P0", "P1")
+ENVIRONMENTS = ("staging", "production")
+CREW_STATES = ("working", "wrapping_up", "stopped")
+
+# Defaults from docs/design.md, "Models at a glance".
+DEFAULT_MODELS = {
+    "product_owner": "claude opus high",
+    "designer": "claude opus high",
+    "architect": "claude fable high",
+    "architect_critic": "codex gpt-6.2-astra high",
+    "project_manager": "claude sonnet medium",
+    "builder": "claude sonnet medium",
+    "reviewer": "claude fable high",
+    "reviewer_second": "codex gpt-6.2-astra high",
+    "release": "claude opus high",
+    "monitor": "claude sonnet medium",
+    "monitor_watcher": "claude sonnet low",
+}
+DEFAULT_WORKERS = {size: "claude opus high" for size in SIZES}
+WORKER = "builder_worker"
+
+# Which roles each crew can start. The first one is the default for `check`.
+CREW_ROLES = {
+    "design": ("designer",),
+    "plan": ("architect", "architect_critic"),
+    "manage": ("project_manager", "product_owner"),
+    "build": (WORKER, "builder"),
+    "review": ("reviewer", "reviewer_second"),
+    "release": ("release",),
+    "monitor": ("monitor", "monitor_watcher"),
+}
+# While the crew is wrapping up these crews start nothing. Neither does a build
+# worker, unless its ticket already has an open pull request.
+NEW_WORK_CREWS = ("design", "plan")
+# During an open P0 or P1 incident these roles start even when the project is
+# paused, the crew is stopped or a plan limit is reached: watching and undoing
+# must never be blocked.
+INCIDENT_ROLES = ("monitor", "monitor_watcher", "release")
+CREW_NAMES = {
+    "design": "Design work",
+    "plan": "Planning",
+    "manage": "Project management",
+    "build": "Building",
+    "review": "Reviewing",
+    "release": "Releasing",
+    "monitor": "Monitoring",
+}
+PROVIDER_NAMES = {"claude": "Claude", "codex": "Codex"}
+
+DEFAULT_STALE_SECONDS = 300
+DEFAULT_REVIEW_ROUNDS = 2
+DEFAULT_CI_ATTEMPTS = 3
+DEFAULT_HEAVY_RUNS = 2
+DEFAULT_STALL_MINUTES = 20
+DEFAULT_BRANCHES = {"production": "main", "staging": "develop",
+                    "feature_prefix": "feature/", "hotfix_prefix": "hotfix/"}
+DEFAULT_RELEASE = {"releases_paused": False, "hotfix_needs_owner": True,
+                   "watch_minutes": 30, "live_check_minutes": 15}
+DEFAULT_LINEAR_STATES = {"ready": "Todo", "building": "In Progress", "fixing": "In Progress",
+                         "review": "In Review", "merged": "Done", "cancelled": "Canceled"}
+CLOCK_SKEW_SECONDS = 60
+SHA = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
+
+PROFILE_KEYS = {
+    "": {"project", "repository", "paused", "crews", "spend", "limits", "models", "merge",
+         "branches", "release", "environments", "linear"},
+    "crews": set(CREWS),
+    "spend": {"plan_usage_cap_percent", "stale_after_seconds"},
+    "limits": {"max_builders", "max_open_prs", "max_review_rounds", "max_ci_attempts",
+               "max_heavy_runs", "stall_minutes"},
+    "models": set(DEFAULT_MODELS) | {"builder_workers"},
+    "models.builder_workers": set(SIZES),
+    "merge": {"who_merges"},
+    "branches": set(DEFAULT_BRANCHES),
+    "release": set(DEFAULT_RELEASE),
+    "environments": set(ENVIRONMENTS),
+    "environments.staging": {"url", "health_url"},
+    "environments.production": {"url", "health_url"},
+    "linear": {"team", "workspace", "states"},
+    "linear.states": set(DEFAULT_LINEAR_STATES),
+}
+
+
+class PolicyError(ValueError):
+    """Invalid profile, snapshot or request. The CLI exits with 2."""
+
+
+# ---------------------------------------------------------------- profile
+
+
+@dataclass(frozen=True)
+class Model:
+    agent: str
+    name: str
+    effort: str
+
+    def __str__(self):
+        return f"{self.agent} {self.name} {self.effort}"
+
+
+@dataclass(frozen=True)
+class Environment:
+    url: str
+    health_url: str | None = None
+
+
+@dataclass(frozen=True)
+class Branches:
+    production: str = "main"
+    staging: str = "develop"
+    feature_prefix: str = "feature/"
+    hotfix_prefix: str = "hotfix/"
+
+    def is_feature(self, name):
+        return _prefixed(name, self.feature_prefix)
+
+    def is_hotfix(self, name):
+        return _prefixed(name, self.hotfix_prefix)
+
+
+def _prefixed(name, prefix):
+    return bool(name) and name.startswith(prefix) and len(name) > len(prefix)
+
+
+@dataclass(frozen=True)
+class Linear:
+    """Where the project's tickets are shown in Linear."""
+    team: str
+    workspace: str | None  # the id; None: whichever one Orca has selected
+    states: dict  # step -> the team's name for it
+
+
+@dataclass(frozen=True)
+class Profile:
+    project: str
+    paused: bool
+    crews: dict
+    plan_usage_cap_percent: dict  # provider -> Decimal
+    stale_after_seconds: int
+    max_builders: int
+    max_open_prs: int
+    max_review_rounds: int
+    max_ci_attempts: int
+    max_heavy_runs: int  # used by scripts/heavy_run.py, not by a decision here
+    models: dict  # role -> Model
+    builder_workers: dict  # size -> Model
+    who_merges: str
+    branches: Branches = field(default_factory=Branches)
+    releases_paused: bool = False
+    hotfix_needs_owner: bool = True
+    watch_minutes: int = 30
+    live_check_minutes: int = 15
+    environments: dict = field(default_factory=dict)  # "staging"/"production" -> Environment
+    repository: str | None = None
+    stall_minutes: int = DEFAULT_STALL_MINUTES  # used by scripts/roll_call.py, not by a decision here
+    linear: Linear | None = None  # None: tickets aren't shown in Linear
+
+    def model_for(self, role, size="regular"):
+        return self.builder_workers[size] if role == WORKER else self.models[role]
+
+    def model_table(self):
+        table = dict(self.models)
+        table |= {f"{WORKER}_{size}": model for size, model in self.builder_workers.items()}
+        return table
+
+
+def _table(data, name):
+    if not isinstance(data, dict):
+        raise PolicyError(f"[{name}] must be a section")
+    unknown = sorted(set(data) - PROFILE_KEYS[name])
+    if unknown:
+        where = f" in [{name}]" if name else ""
+        raise PolicyError(f"Unknown setting '{unknown[0]}'{where}")
+    return data
+
+
+def _text(value, where):
+    if not isinstance(value, str) or not value.strip():
+        raise PolicyError(f"{where} must be non-empty text")
+    return value.strip()
+
+
+def _switch(value, where):
+    if type(value) is not bool:
+        raise PolicyError(f"{where} must be true or false (no quotes)")
+    return value
+
+
+def _whole(value, where, minimum):
+    if type(value) is not int or value < minimum:
+        raise PolicyError(f"{where} must be a whole number of at least {minimum}")
+    return value
+
+
+def _percent(value, where):
+    if type(value) not in (int, float) or not 0 <= value <= 100:
+        raise PolicyError(f"{where} must be a number from 0 to 100")
+    return Decimal(str(value))
+
+
+def _money(value, where):
+    try:
+        amount = Decimal(value)
+    except (InvalidOperation, TypeError, ValueError):
+        raise PolicyError(f"{where} must be a dollar amount like \"412.50\"") from None
+    if not amount.is_finite() or amount < 0:
+        raise PolicyError(f"{where} must be a dollar amount of zero or more")
+    return amount
+
+
+def _https(value, where):
+    text = _text(value, where)
+    if not text.startswith("https://") or len(text) == len("https://") or any(c.isspace() for c in text):
+        raise PolicyError(f"{where} must be a web address starting with https://")
+    return text
+
+
+def _branch(value, where):
+    text = _text(value, where)
+    if any(c.isspace() for c in text):
+        raise PolicyError(f"{where} must be a branch name without spaces")
+    return text
+
+
+def parse_model(value, where):
+    """Parse "<agent> <model> <effort>", for example "claude opus high"."""
+    hint = f'{where} must look like "claude opus high" (agent, model, effort)'
+    if not isinstance(value, str) or len(value.split()) != 3:
+        raise PolicyError(hint)
+    agent, name, effort = value.split()
+    if agent not in AGENTS:
+        raise PolicyError(f"{where}: agent must be one of {', '.join(AGENTS)}, not '{agent}'")
+    if effort not in EFFORTS:
+        raise PolicyError(f"{where}: effort must be one of {', '.join(EFFORTS)}, not '{effort}'")
+    return Model(agent, name, effort)
+
+
+def parse_profile(data):
+    """Validate a profile dict (from TOML) and return a Profile. Raises PolicyError."""
+    _table(data, "")
+    for key in ("project", "paused", "crews", "spend", "limits"):
+        if key not in data:
+            raise PolicyError(f"Missing setting '{key}'")
+
+    crews = _table(data["crews"], "crews")
+    missing = [crew for crew in CREWS if crew not in crews]
+    extra = sorted(set(crews) - set(CREWS))
+    if missing or extra:
+        raise PolicyError(f"[crews] must list exactly {', '.join(CREWS)}")
+    crews = {crew: _switch(crews[crew], f"crews.{crew}") for crew in CREWS}
+
+    models_in = _table(data.get("models", {}), "models")
+    workers_in = _table(models_in.get("builder_workers", {}), "models.builder_workers")
+    models = {role: parse_model(models_in.get(role, default), f"models.{role}")
+              for role, default in DEFAULT_MODELS.items()}
+    workers = {size: parse_model(workers_in.get(size, DEFAULT_WORKERS[size]),
+                                 f"models.builder_workers.{size}") for size in SIZES}
+
+    if isinstance(data["spend"], dict) and "monthly_cap_usd" in data["spend"]:
+        raise PolicyError("The monthly dollar limit was dropped: delete monthly_cap_usd from [spend]")
+    spend = _table(data["spend"], "spend")
+    caps_in = spend.get("plan_usage_cap_percent")
+    if caps_in is None:
+        raise PolicyError("Missing setting 'plan_usage_cap_percent' in [spend]")
+    if isinstance(caps_in, dict):
+        unknown = sorted(set(caps_in) - set(AGENTS))
+        if unknown:
+            raise PolicyError(f"Unknown agent '{unknown[0]}' in [spend.plan_usage_cap_percent]")
+        caps = {agent: _percent(v, f"spend.plan_usage_cap_percent.{agent}")
+                for agent, v in caps_in.items()}
+    else:
+        caps = {agent: _percent(caps_in, "spend.plan_usage_cap_percent") for agent in AGENTS}
+    for role, model in {**models, **{f"builder_workers.{s}": m for s, m in workers.items()}}.items():
+        if model.agent not in caps:
+            raise PolicyError(f"spend.plan_usage_cap_percent needs a {model.agent} limit "
+                              f"(models.{role} uses {model.agent})")
+
+    limits = _table(data["limits"], "limits")
+    for key in ("max_builders", "max_open_prs"):
+        if key not in limits:
+            raise PolicyError(f"Missing setting '{key}' in [limits]")
+
+    merge_in = data.get("merge", {})
+    if isinstance(merge_in, dict) and "main_branch" in merge_in:
+        raise PolicyError("merge.main_branch has moved: set production = \"...\" under [branches]")
+    merge = _table(merge_in, "merge")
+    who = merge.get("who_merges", "crew")
+    if who == "project_manager":
+        raise PolicyError('merge.who_merges "project_manager" is now called "crew"')
+    if who not in MERGERS:
+        raise PolicyError(f"merge.who_merges must be one of {', '.join(MERGERS)}")
+
+    branches_in = _table(data.get("branches", {}), "branches")
+    branches = Branches(**{key: _branch(branches_in.get(key, default), f"branches.{key}")
+                           for key, default in DEFAULT_BRANCHES.items()})
+    if branches.production == branches.staging:
+        raise PolicyError("branches.production and branches.staging must be different branches")
+    if branches.feature_prefix == branches.hotfix_prefix:
+        raise PolicyError("branches.feature_prefix and branches.hotfix_prefix must be different")
+    for key in ("production", "staging"):
+        name = getattr(branches, key)
+        if branches.is_feature(name) or branches.is_hotfix(name):
+            raise PolicyError(f"branches.{key} can't start with the feature or hotfix prefix")
+
+    release = _table(data.get("release", {}), "release")
+    settings = {key: release.get(key, default) for key, default in DEFAULT_RELEASE.items()}
+    for key in ("releases_paused", "hotfix_needs_owner"):
+        _switch(settings[key], f"release.{key}")
+    for key in ("watch_minutes", "live_check_minutes"):
+        _whole(settings[key], f"release.{key}", 1)
+
+    environments = {}
+    for env, entry in _table(data.get("environments", {}), "environments").items():
+        _table(entry, f"environments.{env}")
+        if "url" not in entry:
+            raise PolicyError(f"Missing setting 'url' in [environments.{env}]")
+        health = entry.get("health_url")
+        environments[env] = Environment(
+            url=_https(entry["url"], f"environments.{env}.url"),
+            health_url=None if health is None else _https(health, f"environments.{env}.health_url"))
+
+    linear = None
+    if "linear" in data:
+        if isinstance(data["linear"], dict) and "project" in data["linear"]:
+            raise PolicyError("Linear projects aren't used any more: each app has its own Linear workspace. In [linear], "
+                              "delete project, and set team and workspace to what "
+                              "`orca linear team list --workspace all --json` shows for this app")
+        linear_in = _table(data["linear"], "linear")
+        if "team" not in linear_in:
+            raise PolicyError("Missing setting 'team' in [linear]")
+        workspace = linear_in.get("workspace")
+        states = _table(linear_in.get("states", {}), "linear.states")
+        linear = Linear(
+            team=_text(linear_in["team"], "linear.team"),
+            workspace=None if workspace is None else _text(workspace, "linear.workspace"),
+            states={step: _text(states.get(step, default), f"linear.states.{step}")
+                    for step, default in DEFAULT_LINEAR_STATES.items()})
+
+    repository = data.get("repository")
+    return Profile(
+        project=_text(data["project"], "project"),
+        paused=_switch(data["paused"], "paused"),
+        crews=crews,
+        plan_usage_cap_percent=caps,
+        stale_after_seconds=_whole(spend.get("stale_after_seconds", DEFAULT_STALE_SECONDS),
+                                   "spend.stale_after_seconds", 1),
+        max_builders=_whole(limits["max_builders"], "limits.max_builders", 1),
+        max_open_prs=_whole(limits["max_open_prs"], "limits.max_open_prs", 1),
+        max_review_rounds=_whole(limits.get("max_review_rounds", DEFAULT_REVIEW_ROUNDS),
+                                 "limits.max_review_rounds", 1),
+        max_ci_attempts=_whole(limits.get("max_ci_attempts", DEFAULT_CI_ATTEMPTS),
+                               "limits.max_ci_attempts", 1),
+        max_heavy_runs=_whole(limits.get("max_heavy_runs", DEFAULT_HEAVY_RUNS),
+                              "limits.max_heavy_runs", 1),
+        stall_minutes=_whole(limits.get("stall_minutes", DEFAULT_STALL_MINUTES),
+                             "limits.stall_minutes", 1),
+        linear=linear,
+        models=models,
+        builder_workers=workers,
+        who_merges=who,
+        branches=branches,
+        environments=environments,
+        **settings,
+        repository=None if repository is None else _text(repository, "repository"),
+    )
+
+
+def load_profile(path):
+    try:
+        with open(path, "rb") as source:
+            return parse_profile(tomllib.load(source))
+    except tomllib.TOMLDecodeError as error:
+        raise PolicyError(f"Profile is not valid TOML ({error})") from None
+    except OSError as error:
+        raise PolicyError(f"Can't read profile {path} ({error.strerror})") from None
+
+
+# ---------------------------------------------------------------- snapshot
+
+
+@dataclass(frozen=True)
+class Ticket:
+    review_rounds: int | None
+    ci_attempts: int | None
+    architect_call_recorded: bool
+    cancelled: bool = False
+    quick_fix: bool = False  # fixes a serious incident in the live app
+
+
+@dataclass(frozen=True)
+class PullRequest:
+    number: int
+    base: str | None
+    head_sha: str | None
+    verdict: str | None
+    verdict_sha: str | None
+    checks: str | None
+    ticket: str | None = None
+    design: str | None = None
+    head_branch: str | None = None
+    base_sha: str | None = None         # newest commit on the target branch
+    tested_base_sha: str | None = None  # target-branch commit it was last tested with
+    takes_out: bool = False             # takes its design back out of staging
+
+
+@dataclass(frozen=True)
+class Design:
+    g3_approved: bool | None = None      # the owner's "Ship it"
+    on_staging: bool | None = None       # merged into staging, not yet released
+    hotfix_approved: bool | None = None  # the owner's one-tap thumbs-up for a quick fix
+    cancelled: bool | None = None        # the owner cancelled it; only taking it out may still merge
+    undone: bool | None = None           # its release was undone; it needs a fix on staging first
+
+
+@dataclass(frozen=True)
+class Staging:
+    sha: str | None = None          # commit staging is running
+    live_checks: str | None = None  # "pass", "fail", "pending" for that commit
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    taken_at: datetime | None
+    spend_usd: Decimal | None  # shown to the owner; no decision uses it
+    plan_usage_percent: dict  # provider -> Decimal | None
+    builders_without_pr: int | None
+    open_prs: int | None
+    tickets: dict = field(default_factory=dict)  # key -> Ticket
+    prs: dict = field(default_factory=dict)  # number -> PullRequest
+    designs: dict = field(default_factory=dict)  # slug -> Design
+    staging: Staging = field(default_factory=Staging)
+    incident_open: str | None = None  # highest open severity; None = none open, or unknown
+    incident_known: bool = False      # False when the snapshot has no incident_open key
+    crew_state: str | None = None     # one of CREW_STATES; None = unknown, which blocks
+
+
+def parse_time(value, where):
+    """Parse an ISO 8601 timestamp that includes a time zone."""
+    try:
+        moment = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise PolicyError(f"{where} must be an ISO 8601 time like 2026-12-18T15:00:00Z") from None
+    if moment.tzinfo is None:
+        raise PolicyError(f"{where} must include a time zone, for example a trailing Z")
+    return moment
+
+
+def _maybe(obj, key, check, where):
+    """Missing or null means unknown (None); anything else must pass check."""
+    value = obj.get(key)
+    return None if value is None else check(value, where)
+
+
+def _number(value, where):
+    if type(value) not in (int, float, Decimal):
+        raise PolicyError(f"{where} must be a number of zero or more, or null")
+    number = Decimal(str(value))  # str() keeps 12.5 from becoming 12.4999...
+    if not number.is_finite() or number < 0:
+        raise PolicyError(f"{where} must be a number of zero or more, or null")
+    return number
+
+
+def _choice(options):
+    def check(value, where):
+        if value not in options:
+            raise PolicyError(f"{where} must be one of {', '.join(options)}, or null")
+        return value
+    return check
+
+
+def _sha(value, where):
+    if not isinstance(value, str) or not SHA.fullmatch(value.lower()):
+        raise PolicyError(f"{where} must be a full commit SHA, or null")
+    return value.lower()
+
+
+def _object(value, where):
+    if not isinstance(value, dict):
+        raise PolicyError(f"{where} must be a JSON object")
+    return value
+
+
+def parse_snapshot(data):
+    """Validate a snapshot dict (from JSON) and return a Snapshot. Raises PolicyError.
+
+    Missing or null readings become None, which the policy treats as blocked.
+    The one exception is incident_open, where null means no open incident and
+    only a missing key means unknown.
+    Wrongly typed values are invalid input. Unknown keys are ignored.
+    """
+    _object(data, "The snapshot")
+    if "spend_usd" in data and isinstance(data["spend_usd"], str):
+        spend = _money(data["spend_usd"], "spend_usd")
+    else:
+        spend = _maybe(data, "spend_usd", _number, "spend_usd")
+    usage = _object(data.get("plan_usage_percent") or {}, "plan_usage_percent")
+    usage = {agent: _maybe(usage, agent, _number, f"plan_usage_percent.{agent}") for agent in AGENTS}
+
+    tickets = {}
+    for key, entry in _object(data.get("tickets") or {}, "tickets").items():
+        where = f"tickets.{key}"
+        _object(entry, where)
+        tickets[key] = Ticket(
+            review_rounds=_maybe(entry, "review_rounds", lambda v, w: _whole(v, w, 0), f"{where}.review_rounds"),
+            ci_attempts=_maybe(entry, "ci_attempts", lambda v, w: _whole(v, w, 0), f"{where}.ci_attempts"),
+            architect_call_recorded=bool(_maybe(entry, "architect_call_recorded", _switch,
+                                                f"{where}.architect_call_recorded")),
+            cancelled=bool(_maybe(entry, "cancelled", _switch, f"{where}.cancelled")),
+            quick_fix=bool(_maybe(entry, "quick_fix", _switch, f"{where}.quick_fix")),
+        )
+
+    prs = {}
+    pr_list = data.get("prs") or []
+    if not isinstance(pr_list, list):
+        raise PolicyError("prs must be a JSON list")
+    for index, entry in enumerate(pr_list):
+        where = f"prs[{index}]"
+        _object(entry, where)
+        number = _whole(entry.get("number"), f"{where}.number", 1)
+        if number in prs:
+            raise PolicyError(f"Pull request #{number} appears twice in prs")
+        prs[number] = PullRequest(
+            number=number,
+            base=_maybe(entry, "base", _text, f"{where}.base"),
+            head_sha=_maybe(entry, "head_sha", _sha, f"{where}.head_sha"),
+            verdict=_maybe(entry, "verdict", _choice(VERDICTS), f"{where}.verdict"),
+            verdict_sha=_maybe(entry, "verdict_sha", _sha, f"{where}.verdict_sha"),
+            checks=_maybe(entry, "checks", _choice(CHECK_STATES), f"{where}.checks"),
+            ticket=_maybe(entry, "ticket", _text, f"{where}.ticket"),
+            design=_maybe(entry, "design", _text, f"{where}.design"),
+            head_branch=_maybe(entry, "head_branch", _text, f"{where}.head_branch"),
+            base_sha=_maybe(entry, "base_sha", _sha, f"{where}.base_sha"),
+            tested_base_sha=_maybe(entry, "tested_base_sha", _sha, f"{where}.tested_base_sha"),
+            takes_out=bool(_maybe(entry, "takes_out", _switch, f"{where}.takes_out")),
+        )
+
+    designs = {}
+    for slug, entry in _object(data.get("designs") or {}, "designs").items():
+        _object(entry, f"designs.{slug}")
+        designs[slug] = Design(**{key: _maybe(entry, key, _switch, f"designs.{slug}.{key}")
+                                  for key in ("g3_approved", "on_staging", "hotfix_approved", "cancelled",
+                                              "undone")})
+
+    staging = data.get("staging")
+    staging = {} if staging is None else _object(staging, "staging")
+    staging = Staging(sha=_maybe(staging, "sha", _sha, "staging.sha"),
+                      live_checks=_maybe(staging, "live_checks", _choice(LIVE_CHECK_STATES),
+                                         "staging.live_checks"))
+
+    return Snapshot(
+        taken_at=_maybe(data, "taken_at", parse_time, "taken_at"),
+        spend_usd=spend,
+        plan_usage_percent=usage,
+        builders_without_pr=_maybe(data, "builders_without_pr", lambda v, w: _whole(v, w, 0),
+                                   "builders_without_pr"),
+        open_prs=_maybe(data, "open_prs", lambda v, w: _whole(v, w, 0), "open_prs"),
+        tickets=tickets,
+        prs=prs,
+        designs=designs,
+        staging=staging,
+        # Here null has a meaning: no open incident. Only a missing key is unknown.
+        incident_open=_maybe(data, "incident_open", _choice(SEVERITIES), "incident_open"),
+        incident_known="incident_open" in data,
+        crew_state=_maybe(data, "crew_state", _choice(CREW_STATES), "crew_state"),
+    )
+
+
+def load_snapshot(path):
+    """Read a snapshot from a file path, or from stdin when path is "-"."""
+    try:
+        if str(path) == "-":
+            text = sys.stdin.read()
+        else:
+            text = Path(path).read_text()
+    except OSError as error:
+        raise PolicyError(f"Can't read snapshot {path} ({error.strerror})") from None
+    try:
+        data = json.loads(text, parse_float=Decimal)
+    except json.JSONDecodeError as error:
+        raise PolicyError(f"Snapshot is not valid JSON ({error})") from None
+    return parse_snapshot(data)
+
+
+# ---------------------------------------------------------------- decisions
+
+
+@dataclass(frozen=True)
+class StartRequest:
+    crew: str
+    role: str | None = None  # defaults to the crew's main role
+    size: str = "regular"
+    ticket: str | None = None
+
+
+@dataclass(frozen=True)
+class MergeRequest:
+    pr: int
+
+
+@dataclass(frozen=True)
+class RollbackRequest:
+    env: str  # "staging" or "production"
+
+
+@dataclass(frozen=True)
+class Decision:
+    eligible: bool
+    reasons: tuple
+    details: dict = field(default_factory=dict)
+
+    def to_dict(self):
+        return {"eligible": self.eligible, "reasons": list(self.reasons), **self.details}
+
+
+PAUSED = "Paused by the owner"
+STOPPED = "The crew is stopped. Nothing starts or merges until the owner starts it up again"
+STATE_UNKNOWN = "Whether the crew is working, wrapping up or stopped is unknown"
+
+
+def _halted(snapshot):
+    """The reason nothing at all may start or merge, or None."""
+    return {"stopped": STOPPED, None: STATE_UNKNOWN}.get(snapshot.crew_state)
+
+
+def _percent_text(value):
+    return f"{value.normalize():f}%"
+
+
+def _duration(seconds):
+    seconds = int(seconds)
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            count = seconds // size
+            return f"{count} {unit}{'s' if count != 1 else ''}"
+    return f"{seconds} second{'s' if seconds != 1 else ''}"
+
+
+def staleness(profile, snapshot, now):
+    """Return a reason if the snapshot is missing a time, too old or from the future."""
+    if snapshot.taken_at is None:
+        return "The latest status reading has no time on it, so it can't be trusted"
+    age = (now - snapshot.taken_at).total_seconds()
+    if age < -CLOCK_SKEW_SECONDS:
+        return "The latest status reading is dated in the future, so it can't be trusted"
+    if age > profile.stale_after_seconds:
+        return (f"The latest status reading is {_duration(age)} old "
+                f"(limit {_duration(profile.stale_after_seconds)}), so it's out of date")
+    return None
+
+
+def _plan_reasons(profile, snapshot, agent):
+    reasons = []
+    used, limit = snapshot.plan_usage_percent.get(agent), profile.plan_usage_cap_percent[agent]
+    name = PROVIDER_NAMES[agent]
+    if used is None:
+        reasons.append(f"{name} plan usage is unknown")
+    elif used >= limit:
+        reasons.append(f"{name} plan usage ({_percent_text(used)}) has reached its limit "
+                       f"({_percent_text(limit)})")
+    return reasons
+
+
+def _capacity_reasons(profile, snapshot, quick_fix):
+    """One quick fix may start beyond both limits: the live app can't wait for ordinary work."""
+    reasons = []
+    builders, prs = snapshot.builders_without_pr, snapshot.open_prs
+    if builders is None:
+        reasons.append("The number of builders at work is unknown")
+    elif builders >= profile.max_builders + quick_fix:
+        reasons.append(f"All builder slots are in use ({builders} of {profile.max_builders})")
+    if prs is None:
+        reasons.append("The number of finished pieces waiting for review or merge is unknown")
+    elif not quick_fix and builders is not None and prs + builders >= profile.max_open_prs:
+        reasons.append(f"Too much work is waiting for review or merge ({prs} waiting plus "
+                       f"{builders} being built, limit {profile.max_open_prs})")
+    return reasons
+
+
+def _round_reasons(profile, snapshot, key):
+    ticket = snapshot.tickets.get(key)
+    if ticket is None:
+        return [f"There's no record of ticket {key} in the latest status reading"]
+    if ticket.cancelled:
+        return [f"Ticket {key} was cancelled"]
+    reasons = []
+    called = ticket.architect_call_recorded
+    for used, limit, what in ((ticket.review_rounds, profile.max_review_rounds, "review rounds"),
+                              (ticket.ci_attempts, profile.max_ci_attempts, "automated check attempts")):
+        if used is None:
+            reasons.append(f"The number of {what} for ticket {key} is unknown")
+        elif called and used >= limit + 1:
+            reasons.append(f"Ticket {key} still isn't passing after the Architect's decision "
+                           f"({used} {what}), so it needs the owner")
+        elif not called and used >= limit:
+            reasons.append(f"Ticket {key} has used all {limit} {what}, "
+                           "so it's waiting for the Architect's decision")
+    blocked = any(pr.ticket == key and pr.verdict == "BLOCK" for pr in snapshot.prs.values())
+    if blocked and not called:
+        reasons.append(f"The reviewer found a design-level problem with ticket {key}, "
+                       "so it's waiting for the Architect's decision")
+    return reasons
+
+
+def resolve_role(request):
+    roles = CREW_ROLES.get(request.crew)
+    if roles is None:
+        raise PolicyError(f"Unknown crew '{request.crew}'. Choose from {', '.join(CREWS)}")
+    role = request.role or roles[0]
+    if role not in roles:
+        raise PolicyError(f"The {request.crew} crew can start {', '.join(roles)}, not '{role}'")
+    if request.size not in SIZES:
+        raise PolicyError(f"Size must be one of {', '.join(SIZES)}")
+    return role
+
+
+def _serious_incident(snapshot, stale):
+    """The open P0 or P1 severity, if a fresh snapshot reports one."""
+    if stale is None and snapshot.incident_open in SERIOUS:
+        return snapshot.incident_open
+    return None
+
+
+def evaluate_start(profile, snapshot, request, now):
+    """May this worker start? Pure: same inputs, same answer."""
+    role = resolve_role(request)
+    model = profile.model_for(role, request.size)
+    details = {"project": profile.project, "crew": request.crew, "role": role, "model": str(model)}
+    if role == WORKER:
+        details["size"] = request.size
+    if request.ticket:
+        details["ticket"] = request.ticket
+
+    stale = staleness(profile, snapshot, now)
+    # Watching and undoing an incident must never be blocked by a pause, a stop or plan limits.
+    incident = _serious_incident(snapshot, stale) if role in INCIDENT_ROLES else None
+    if incident:
+        details["incident"] = incident
+        details["note"] = (f"Open {incident} incident: a pause, a stopped crew and plan limits "
+                           "don't apply to watching or undoing")
+    if profile.paused and not incident:
+        return Decision(False, (PAUSED,), details)
+
+    reasons = []
+    if not profile.crews[request.crew]:
+        reasons.append(f"{CREW_NAMES[request.crew]} is switched off")
+    if request.crew == "build" and not profile.crews["review"]:
+        reasons.append("Building can't start while reviewing is switched off")
+    if stale:
+        return Decision(False, (*reasons, stale), details)
+    halted = None if incident else _halted(snapshot)
+    if halted:
+        return Decision(False, (halted,), details)
+
+    wrapping_up = snapshot.crew_state == "wrapping_up"
+    if wrapping_up and request.crew in NEW_WORK_CREWS:
+        reasons.append("The crew is wrapping up, so nothing new starts")
+    if not incident:
+        reasons += _plan_reasons(profile, snapshot, model.agent)
+    if role == WORKER:
+        # A worker fixing a ticket that already has an open pull request adds
+        # neither a builder without a PR nor a new PR, so capacity doesn't apply.
+        fixing = request.ticket and any(pr.ticket == request.ticket for pr in snapshot.prs.values())
+        if wrapping_up and not fixing:
+            reasons.append("The crew is wrapping up, so only a ticket with an open pull request may continue")
+        if not fixing:
+            ticket = snapshot.tickets.get(request.ticket)
+            reasons += _capacity_reasons(profile, snapshot, bool(ticket and ticket.quick_fix))
+        if request.ticket:
+            reasons += _round_reasons(profile, snapshot, request.ticket)
+    return Decision(not reasons, tuple(reasons), details)
+
+
+def _review_reasons(pr):
+    """A PASS verdict on the current head, tested with the latest target branch, and passing checks."""
+    reasons = []
+    if pr.verdict != "PASS":
+        latest = f" (latest verdict: {pr.verdict})" if pr.verdict else ""
+        reasons.append(f"This change hasn't passed review{latest}")
+    elif pr.head_sha is None or pr.verdict_sha != pr.head_sha:
+        reasons.append("Review passed an earlier version of this change; "
+                       "the latest version hasn't been reviewed")
+    if pr.base_sha is None or pr.tested_base_sha is None:
+        reasons.append("It's unknown whether this was tested together with the latest finished work")
+    elif pr.base_sha != pr.tested_base_sha:
+        reasons.append("Other work has landed since this was tested; "
+                       "it needs testing again with the latest version")
+    return reasons + _checks_reasons(pr)
+
+
+def _checks_reasons(pr):
+    if pr.checks != "passing":
+        return [f"Automated checks aren't passing ({pr.checks or 'unknown'})"]
+    return []
+
+
+def _from(pr):
+    return f"'{pr.head_branch}'" if pr.head_branch else "an unknown branch"
+
+
+def _staging_slot_reasons(snapshot, pr, staging):
+    """Only one design waits on staging for the owner's thumbs-up at a time."""
+    if pr.design is None:
+        return ["This change isn't linked to a design, so the staging slot can't be checked"]
+    waiting, leaving, undone, unknown = [], [], [], []
+    for slug, design in sorted(snapshot.designs.items()):
+        if slug == pr.design:
+            continue
+        if design.on_staging is None:
+            unknown.append(slug)
+        elif design.on_staging and design.cancelled:
+            leaving.append(slug)
+        elif design.on_staging and design.undone:
+            undone.append(slug)
+        elif design.on_staging and design.g3_approved is not True:
+            waiting.append(slug)
+    reasons = []
+    if waiting:
+        reasons.append(f"Another feature is waiting on {staging} for your thumbs-up "
+                       f"({', '.join(waiting)})")
+    if leaving:
+        reasons.append(f"A cancelled feature has to be taken out of {staging} first ({', '.join(leaving)})")
+    # Work already there beside an undone design can't wait for it, or the two would block each other.
+    if undone and snapshot.designs.get(pr.design, Design()).on_staging is not True:
+        reasons.append(f"A feature whose release was undone is on {staging}, waiting for its fix "
+                       f"({', '.join(undone)})")
+    if unknown:
+        reasons.append(f"It's unknown whether these designs are on {staging}, so the staging "
+                       f"slot can't be checked ({', '.join(unknown)})")
+    return reasons
+
+
+def _release_reasons(profile, snapshot, pr):
+    """Staging into production: the Release bot ships what the owner approved."""
+    production, staging = profile.branches.production, profile.branches.staging
+    reasons = []
+    if profile.who_merges == "owner":
+        reasons.append(f"The owner merges releases into {production} personally (set in the profile)")
+    if profile.releases_paused:
+        reasons.append("Releases are paused by the owner (set in the profile)")
+    if snapshot.crew_state == "wrapping_up":
+        reasons.append("The crew is wrapping up, and a release needs the crew to stay and watch it "
+                       f"for {profile.watch_minutes} minutes")
+    if not snapshot.incident_known:
+        reasons.append("Whether there's an open incident is unknown")
+    elif snapshot.incident_open in SERIOUS:
+        reasons.append(f"There's an open serious incident ({snapshot.incident_open}); "
+                       "only a quick fix can ship")
+    for slug, design in sorted(snapshot.designs.items()):
+        if design.on_staging is None:
+            reasons.append(f"It's unknown whether the {slug} design is on {staging}")
+        elif design.on_staging and design.cancelled:
+            reasons.append(f"The {slug} design was cancelled and has to be taken out of {staging} first")
+        elif design.on_staging and design.undone:
+            reasons.append(f"The {slug} design's release was undone, so its fix has to be on {staging} first")
+        elif design.on_staging and design.g3_approved is not True:
+            reasons.append(f"The owner hasn't given the final thumbs-up (\"Ship it\") "
+                           f"for the {slug} design, which is on {staging}")
+    live = snapshot.staging
+    if pr.head_sha is None or live.sha != pr.head_sha:
+        where = "staging's version is unknown" if live.sha is None else "staging runs a different version"
+        reasons.append(f"Staging's live checks haven't passed on this exact version yet ({where})")
+    elif live.live_checks != "pass":
+        state = {"fail": "they failed", "pending": "they're still running"}.get(
+            live.live_checks, "their result is unknown")
+        reasons.append(f"Staging's live checks haven't passed on this exact version yet ({state})")
+    return reasons + _checks_reasons(pr)
+
+
+def _hotfix_reasons(profile, snapshot, pr):
+    """A quick fix straight into production, outside the normal release."""
+    reasons = _review_reasons(pr)
+    if profile.hotfix_needs_owner:
+        if pr.design is None:
+            reasons.append("This quick fix isn't linked to a design, so there's no thumbs-up to check")
+        elif snapshot.designs.get(pr.design, Design()).hotfix_approved is not True:
+            reasons.append(f"The owner hasn't given the one-tap thumbs-up for the {pr.design} quick fix")
+    return reasons
+
+
+def evaluate_merge(profile, snapshot, request, now):
+    """May this pull request merge? Pure. Follows the branch flow in docs/design.md."""
+    pr = snapshot.prs.get(request.pr)
+    details = {"project": profile.project, "pr": request.pr}
+    if pr is not None:
+        details["base"] = pr.base
+        details["head_branch"] = pr.head_branch
+    if profile.paused:
+        return Decision(False, (PAUSED,), details)
+    stale = staleness(profile, snapshot, now)
+    if stale:
+        return Decision(False, (stale,), details)
+    halted = _halted(snapshot)
+    if halted:
+        return Decision(False, (halted,), details)
+    if pr is None:
+        return Decision(False, (f"There's no record of pull request #{request.pr} "
+                                "in the latest status reading",), details)
+
+    branches = profile.branches
+    production, staging = branches.production, branches.staging
+    design = snapshot.designs.get(pr.design, Design())
+    # Taking a feature back out of staging frees the slot, so it never waits for it.
+    takes_out = pr.takes_out and pr.base == staging and design.on_staging is True and design.cancelled is True
+    ticket = snapshot.tickets.get(pr.ticket)
+    # The live app's quick fix, and bringing it back into staging, go on when the design is cancelled.
+    quick_fix = pr.base == production and branches.is_hotfix(pr.head_branch) and ticket and ticket.quick_fix
+    brings_back = pr.base == staging and pr.head_branch == production
+    if design.cancelled and not (takes_out or quick_fix or brings_back):
+        return Decision(False, (f"The {pr.design} design was cancelled",), details)
+    if ticket and ticket.cancelled:
+        return Decision(False, (f"Ticket {pr.ticket} was cancelled",), details)
+    if branches.is_feature(pr.base):
+        reasons = _review_reasons(pr)
+    elif pr.base == staging:
+        if pr.head_branch == production:
+            reasons = _checks_reasons(pr)  # bringing a quick fix back after it shipped
+        elif pr.head_branch is None:
+            reasons = [f"The branch this change comes from is unknown, so it can't go into {staging}"]
+        elif pr.head_branch == staging or branches.is_hotfix(pr.head_branch):
+            reasons = [f"Merges into {staging} may come from a feature branch, a tweak or "
+                       f"{production}; this one comes from {_from(pr)}"]
+        else:
+            reasons = _review_reasons(pr)
+            if not takes_out:
+                reasons += _staging_slot_reasons(snapshot, pr, staging)
+    elif pr.base == production:
+        if pr.head_branch == staging:
+            reasons = _release_reasons(profile, snapshot, pr)
+        elif branches.is_hotfix(pr.head_branch):
+            reasons = _hotfix_reasons(profile, snapshot, pr)
+        else:
+            reasons = [f"Only a release from {staging} or a quick fix from "
+                       f"{branches.hotfix_prefix}… can go into {production}; "
+                       f"this one comes from {_from(pr)}"]
+    else:
+        target = f"'{pr.base}'" if pr.base else "an unknown branch"
+        reasons = [f"Merges may only go into a feature branch, {staging} or {production}; "
+                   f"this one targets {target}"]
+    return Decision(not reasons, tuple(reasons), details)
+
+
+UNDO = "Undo is always allowed"
+NO_READING = "There's no status reading; undo goes ahead anyway"
+
+
+def evaluate_rollback(profile, snapshot, request, now):
+    """Undo is always allowed, even when paused or stopped, or the readings are stale or missing.
+
+    Pure. profile and snapshot may be None when they couldn't be read. The
+    reasons carry context only; the decision is always eligible.
+    """
+    if request.env not in ENVIRONMENTS:
+        raise PolicyError(f"Environment must be one of {', '.join(ENVIRONMENTS)}")
+    details = {"env": request.env}
+    notes = [UNDO]
+    if profile is not None:
+        details["project"] = profile.project
+        env = profile.environments.get(request.env)
+        if env is not None:
+            details["url"] = env.url
+        if profile.paused:
+            notes.append("The project is paused; undo goes ahead anyway")
+        if profile.releases_paused:
+            notes.append("Releases are paused; undo goes ahead anyway")
+    if snapshot is None:
+        notes.append(NO_READING)
+    else:
+        stale = staleness(profile, snapshot, now) if profile is not None else None
+        if stale:
+            notes.append(f"{stale}; undo goes ahead anyway")
+        if snapshot.crew_state == "stopped":
+            notes.append("The crew is stopped; undo goes ahead anyway")
+        if snapshot.incident_open:
+            notes.append(f"Open incident: {snapshot.incident_open}")
+    return Decision(True, tuple(notes), details)
+
+
+def evaluate(profile, snapshot, request, now=None):
+    """Single decision function. now defaults to the current time (UTC)."""
+    now = now or datetime.now(timezone.utc)
+    if isinstance(request, StartRequest):
+        return evaluate_start(profile, snapshot, request, now)
+    if isinstance(request, MergeRequest):
+        return evaluate_merge(profile, snapshot, request, now)
+    if isinstance(request, RollbackRequest):
+        return evaluate_rollback(profile, snapshot, request, now)
+    raise PolicyError(f"Unknown request {request!r}")
+
+
+# ---------------------------------------------------------------- command line
+
+COMMANDS = ("check", "merge", "rollback", "models")
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog="crewcontrol.py", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True,
+                                metavar="{check,merge,rollback,models}")
+
+    output = argparse.ArgumentParser(add_help=False)
+    output.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    reading = argparse.ArgumentParser(add_help=False)
+    reading.add_argument("--snapshot", required=True, help="snapshot JSON file, or - for stdin")
+    reading.add_argument("--now", help="ISO 8601 time to judge staleness against (default: now)")
+
+    check = sub.add_parser("check", parents=[reading, output], help="may this worker start?")
+    check.add_argument("profile")
+    check.add_argument("crew", choices=CREWS)
+    check.add_argument("--role", help="role to start (default: the crew's main role)")
+    check.add_argument("--size", choices=SIZES, default="regular", help="ticket size (build)")
+    check.add_argument("--ticket", help="ticket key, to apply review-round limits (build)")
+
+    merge = sub.add_parser("merge", parents=[reading, output], help="may this pull request merge?")
+    merge.add_argument("profile")
+    merge.add_argument("--pr", type=int, required=True, help="pull request number")
+
+    rollback = sub.add_parser("rollback", parents=[output],
+                              help="may this copy of the app be undone? (always yes)")
+    rollback.add_argument("profile")
+    rollback.add_argument("--env", required=True, choices=ENVIRONMENTS, help="which copy to undo")
+    rollback.add_argument("--snapshot", help="snapshot JSON file, or - for stdin (optional)")
+    rollback.add_argument("--now", help="ISO 8601 time to judge staleness against (default: now)")
+
+    models = sub.add_parser("models", parents=[output], help="print the role to model table")
+    models.add_argument("profile")
+    return parser
+
+
+def _print_decision(decision, headline, always_list=False):
+    print(f"{'Allowed' if decision.eligible else 'Refused'}: {headline}")
+    lines = decision.reasons if always_list or not decision.eligible else ()
+    if decision.eligible and "note" in decision.details:
+        lines = (decision.details["note"], *lines)
+    for line in lines:
+        print(f"  - {line}")
+
+
+def _run_rollback(args):
+    """Undo never fails: unreadable inputs become notes, never refusals."""
+    problems, profile, snapshot = [], None, None
+    try:
+        profile = load_profile(args.profile)
+    except PolicyError as error:
+        problems.append(f"The profile couldn't be read ({error}); undo goes ahead anyway")
+    if args.snapshot:
+        try:
+            snapshot = load_snapshot(args.snapshot)
+        except PolicyError as error:
+            problems.append(f"The status reading couldn't be read ({error}); undo goes ahead anyway")
+    try:
+        now = parse_time(args.now, "--now") if args.now else datetime.now(timezone.utc)
+    except PolicyError:
+        now = datetime.now(timezone.utc)
+    decision = evaluate(profile, snapshot, RollbackRequest(args.env), now)
+    unread = args.snapshot and snapshot is None  # already explained in problems
+    notes = [note for note in decision.reasons[1:] if not (unread and note == NO_READING)]
+    decision = Decision(True, (UNDO, *problems, *notes), decision.details)
+    if args.json:
+        print(json.dumps(decision.to_dict(), indent=2))
+    else:
+        name = f"{profile.project} " if profile else ""
+        url = f" ({decision.details['url']})" if "url" in decision.details else ""
+        _print_decision(decision, f"{name}undo on {args.env}{url}", always_list=True)
+    return 0
+
+
+def _run(args):
+    if args.command == "rollback":
+        return _run_rollback(args)
+    profile = load_profile(args.profile)
+    if args.command == "models":
+        table = profile.model_table()
+        if args.json:
+            print(json.dumps({role: str(model) for role, model in table.items()}, indent=2))
+        else:
+            width = max(map(len, table))
+            print(f"{'Role':<{width}}  {'Agent':<6}  {'Model':<18}  Effort")
+            for role, model in table.items():
+                print(f"{role:<{width}}  {model.agent:<6}  {model.name:<18}  {model.effort}")
+        return 0
+
+    now = parse_time(args.now, "--now") if args.now else datetime.now(timezone.utc)
+    snapshot = load_snapshot(args.snapshot)
+    if args.command == "check":
+        request = StartRequest(args.crew, args.role, args.size, args.ticket)
+        decision = evaluate(profile, snapshot, request, now)
+        d = decision.details
+        size = f", {d['size']}" if "size" in d else ""
+        ticket = f" for {d['ticket']}" if "ticket" in d else ""
+        headline = f"{profile.project} {args.crew} crew, {d['role']}{size}{ticket} ({d['model']})"
+    else:
+        decision = evaluate(profile, snapshot, MergeRequest(args.pr), now)
+        d = decision.details
+        source = f" from {d['head_branch']}" if d.get("head_branch") else ""
+        into = f" into {d['base']}" if d.get("base") else ""
+        headline = f"{profile.project} pull request #{args.pr}{source}{into}"
+    if args.json:
+        print(json.dumps(decision.to_dict(), indent=2))
+    else:
+        _print_decision(decision, headline)
+    return 0 if decision.eligible else 1
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] not in COMMANDS and not argv[0].startswith("-"):
+        print("crewcontrol.py: the v1 form '<profile> <crew> --spent ...' was removed. Use\n"
+              "  crewcontrol.py check <profile> <crew> --snapshot <file>\n"
+              "See docs/snapshot.md.", file=sys.stderr)
+        return 2
+    args = build_parser().parse_args(argv)
+    try:
+        return _run(args)
+    except PolicyError as error:
+        if args.json:
+            print(json.dumps({"eligible": False, "reasons": [], "error": str(error)}, indent=2))
+        print(f"crewcontrol.py: invalid input: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

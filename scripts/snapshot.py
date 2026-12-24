@@ -1,0 +1,935 @@
+#!/usr/bin/env python3
+"""Read what the crew is doing right now and write it as a policy snapshot. Uses no AI.
+
+    python3 scripts/snapshot.py <profile> <ledger.jsonl> [--out FILE]
+
+Reads GitHub, Orca, Codeburn and the project's ledger, plans and specs, writes
+snapshot.json next to the ledger (or to --out), and prints the same status in
+plain words. It only reads; the file is the one thing it changes. See
+docs/snapshot.md.
+
+A reading that fails is written as unknown, which the policy treats as blocked.
+Exits 0 when everything was read, 1 when something is unknown, 2 on bad input.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+import crewcontrol as cc  # noqa: E402
+import projects  # noqa: E402
+from ledger import Board  # noqa: E402
+
+TIMEOUT = 45                # seconds for one command
+STAGING_CONTEXT = "crewcontrol/staging-live-checks"     # set by templates/ci/deploy-staging.yml
+KEY = r"[A-Z][A-Z0-9]*-\d+"
+ANY_CASE = r"[A-Za-z][A-Za-z0-9]*-\d+"
+BODY_KEY = re.compile(rf"^\W*ticket:\W*(?:https?://\S*?/issue/)?({ANY_CASE})\b", re.IGNORECASE | re.MULTILINE)
+TITLE_KEY = re.compile(rf"\W*({KEY})\b")
+BRANCH_KEY = re.compile(rf"(?:^|/)({ANY_CASE})(?=-|$)")
+TAKE_OUT = re.compile(r"\s*Take out (`?)([A-Za-z0-9][\w-]*)\1\s*")      # the title set in bots/release/SOUL.md
+KIND = re.compile(r'"event"\s*:\s*"([a-z0-9_]*)')
+ABOUT_AN_IDEA = re.compile(r'"design"\s*:\s*"[a-z0-9]')
+WINDOWS = ("session", "weekly", "monthly")
+READERS = re.compile(r"review-\d+-second|critic-.+-\d+", re.IGNORECASE)     # workspaces of second opinions and critics
+BUILDER_BOTS = (None, "Builder")    # who owns a workspace a builder works in
+DETAIL_BATCH = 20           # pull requests per GitHub request
+
+
+class SourceError(Exception):
+    """A source couldn't be read. The message is for people."""
+
+
+def run_json(command, name):
+    # Without these, Orca lists only the caller's own workers instead of all of them.
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("ORCA_TERMINAL_HANDLE", "ORCA_AGENT_SESSION_ID")}
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT, env=env)
+    except FileNotFoundError:
+        raise SourceError(f"{name} isn't installed or can't be found") from None
+    except subprocess.TimeoutExpired:
+        raise SourceError(f"{name} didn't answer within {TIMEOUT} seconds") from None
+    except OSError as error:
+        raise SourceError(f"{name} couldn't be run ({error.strerror})") from None
+    if done.returncode:
+        detail = " ".join((done.stderr or done.stdout).split())[:200]
+        raise SourceError(f"{name} reported an error: {detail or 'no details'}")
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        raise SourceError(f"{name} gave an answer that couldn't be understood") from None
+
+
+def full_sha(value):
+    """A full commit SHA in lower case, or None. Bots type these by hand."""
+    text = value.strip().lower() if isinstance(value, str) else ""
+    return text if cc.SHA.fullmatch(text) else None
+
+
+def whole(value):
+    if isinstance(value, str) and value.strip().lstrip("#").isdigit():
+        value = int(value.strip().lstrip("#"))
+    return value if type(value) is int and value > 0 else None
+
+
+def moment(value):
+    try:
+        return cc.parse_time(value, "time")
+    except cc.PolicyError:
+        return None
+
+
+# ---------------------------------------------------------------- Codeburn
+
+
+def read_spend():
+    data = run_json(["codeburn", "status", "--format", "json"], "Codeburn")
+    try:
+        if data["currency"] != "USD":
+            raise SourceError(f"Codeburn reports {data['currency']}, not US dollars")
+        cost = data["month"]["cost"]
+    except (KeyError, TypeError):
+        raise SourceError("Codeburn's answer has no monthly spend") from None
+    if type(cost) not in (int, float) or not 0 <= cost < float("inf"):
+        raise SourceError("Codeburn's monthly spend isn't a number")
+    return str(cost)
+
+
+# ---------------------------------------------------------------- Orca
+
+
+def orca(*command):
+    answer = run_json(["orca", *command, "--json"], "Orca")
+    if not isinstance(answer, dict) or answer.get("ok") is not True or not isinstance(answer.get("result"), dict):
+        raise SourceError("Orca gave an answer that couldn't be understood")
+    return answer["result"]
+
+
+def plan_usage(limits, now, stale_after, agents=cc.AGENTS):
+    """The fullest window of each subscription in use, or None when unknown or old."""
+    usage, problems = dict.fromkeys(cc.AGENTS), []
+    for agent in agents:
+        entry = (limits or {}).get(agent) or {}
+        used = [window["usedPercent"] for window in (entry.get(name) for name in WINDOWS)
+                if isinstance(window, dict) and type(window.get("usedPercent")) in (int, float)]
+        updated = entry.get("updatedAt")
+        age = now.timestamp() - updated / 1000 if type(updated) in (int, float) else None
+        if entry.get("status") != "ok" or not used:
+            problems.append(f"Orca doesn't know the {cc.PROVIDER_NAMES[agent]} plan usage")
+        elif age is None or age > stale_after:
+            problems.append(f"Orca's {cc.PROVIDER_NAMES[agent]} plan usage is out of date")
+        else:
+            usage[agent] = max(used)
+    return usage, problems
+
+
+def agents_of(profile):
+    """The subscriptions this profile's bots run on. A project can use Claude alone."""
+    used = {model.agent for model in profile.model_table().values()}
+    return tuple(agent for agent in cc.AGENTS if agent in used)
+
+
+def running_workers():
+    """Every worker with an unfinished job, on this Mac and connected servers."""
+    found = {}
+    for state in ("active", "retained"):    # a worker someone kept open is "retained" while it works
+        cursor, seen = None, set()
+        while True:
+            more = ("--cursor", cursor) if cursor else ()
+            result = orca("orchestration", "worker-list", "--full", "--include-remote", "--limit", "100",
+                          "--terminal-state", state, *more)
+            if (result.get("scope") or {}).get("source") != "all" or not isinstance(result.get("workers"), list):
+                raise SourceError("Orca didn't list every worker")
+            for worker in result["workers"]:
+                if worker.get("dispatchStatus") not in ("completed", "failed"):
+                    found[worker.get("dispatchId")] = worker
+            page = result.get("page") or {}
+            cursor = page.get("nextCursor")
+            if not cursor:
+                if page.get("hasMore"):
+                    raise SourceError("Orca didn't list every worker")
+                break
+            if cursor in seen:
+                raise SourceError("Orca kept repeating its list of workers")
+            seen.add(cursor)
+    return list(found.values())
+
+
+def builder_workspaces(workspaces, workers, project, agent):
+    """The project's workspaces where a builder is at work now, one entry each."""
+    main = [w for w in workspaces if w.get("isMainWorktree") and w.get("path")
+            and Path(w["path"]).resolve() == project]
+    if not main:
+        raise SourceError(f"Orca doesn't know the project folder {project}")
+    repo = main[0].get("repoId")
+    by_id = {w.get("worktreeId"): w for w in workspaces}
+    building = {}
+    for worker in workers:
+        runs_on = ((worker.get("projection") or {}).get("provider") or {}).get("id")
+        if runs_on and runs_on != agent:
+            continue        # the second-opinion reviewer and the critic run on the other one
+        place = ((worker.get("projection") or {}).get("workspace") or {}).get("id") \
+            or (worker.get("resource") or {}).get("worktreeId")
+        workspace = by_id.get(place)
+        names = (str(place).split("/")[-1], (workspace or {}).get("displayName"))
+        if any(READERS.fullmatch(name or "") for name in names):
+            continue        # in a project that uses Claude alone it runs on the same one
+        if workspace is None:
+            # Another computer's workspace, or one just made. Its id starts with the project's.
+            if place and str(place).split("::")[0] == repo:
+                building[place] = {"worktreeId": place}
+            continue
+        # Nobody builds in the main folder; other bots' workspaces are reviews and checks.
+        if workspace.get("repoId") == repo and not workspace.get("isMainWorktree") \
+                and workspace.get("bot") in BUILDER_BOTS:
+            building[place] = workspace
+    return list(building.values())
+
+
+def read_workspaces():
+    result = orca("worktree", "ps", "--limit", "1000")
+    if result.get("truncated") or not isinstance(result.get("worktrees"), list):
+        raise SourceError("Orca didn't list every workspace")
+    return result["worktrees"]
+
+
+# ---------------------------------------------------------------- GitHub
+
+
+LIST = """query($owner:String!,$name:String!,$staging:String!,$ref:String!,$after:String){
+ repository(owner:$owner,name:$name){
+  open:pullRequests(states:OPEN,first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{number}}
+  closed:pullRequests(states:CLOSED,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){
+   nodes{number title headRefName isCrossRepository}}
+  staged:pullRequests(states:MERGED,baseRefName:$staging,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){
+   nodes{number title headRefName isCrossRepository mergedAt}}
+  staging:object(expression:$ref){... on Commit{oid status{context(name:"%s"){state}}}}
+ }}""" % STAGING_CONTEXT
+
+DETAIL = """number title body state headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner{login}
+ baseRef{target{oid}}
+ commits(last:40){pageInfo{hasPreviousPage} nodes{commit{oid statusCheckRollup{contexts(first:50){
+  pageInfo{hasNextPage} nodes{__typename
+   ... on StatusContext{context state isRequired(pullRequestNumber:%d)}
+   ... on CheckRun{name status conclusion startedAt isRequired(pullRequestNumber:%d)
+    checkSuite{workflowRun{event workflow{name}}}}}}}}}}"""
+
+
+def graphql(query, **variables):
+    command = ["gh", "api", "graphql", "-f", f"query={query}"]
+    for name, value in variables.items():
+        command += ["-f", f"{name}={value}"]
+    data = run_json(command, "GitHub")
+    repository = (data.get("data") or {}).get("repository") if isinstance(data, dict) else None
+    if not repository or data.get("errors"):
+        raise SourceError("GitHub didn't return the project's repository")
+    return repository
+
+
+def branch_name(pr):
+    """A fork's branch keeps its owner's name, so it can't pass for one of ours."""
+    if not pr["isCrossRepository"]:
+        return pr["headRefName"]
+    owner = (pr.get("headRepositoryOwner") or {}).get("login") or "unknown"
+    return f"{owner}:{pr['headRefName']}"
+
+
+def check_state(commit):
+    """passing, failing, pending, or None when there are no checks. Required checks
+    decide when the repository has any; otherwise every check does."""
+    contexts = (commit.get("statusCheckRollup") or {}).get("contexts")
+    if not contexts:
+        return None
+    latest = {}
+    for node in contexts["nodes"]:
+        if node["__typename"] == "StatusContext":
+            state = {"SUCCESS": "passing", "PENDING": "pending", "EXPECTED": "pending"}.get(node["state"], "failing")
+            latest[("status", node["context"])] = ("", state, node["isRequired"])
+            continue
+        if node["status"] != "COMPLETED":
+            state = "pending"
+        else:
+            state = "passing" if node["conclusion"] in ("SUCCESS", "NEUTRAL", "SKIPPED") else "failing"
+        run = (node.get("checkSuite") or {}).get("workflowRun") or {}
+        key = (node["name"], (run.get("workflow") or {}).get("name"), run.get("event"))
+        started = node.get("startedAt") or "~"      # not started yet is the newest
+        if key not in latest or started >= latest[key][0]:
+            latest[key] = (started, state, node["isRequired"])
+    checks = list(latest.values())
+    states = {state for _, state, required in checks if required} or {state for _, state, _ in checks}
+    if "failing" in states:
+        return "failing"
+    if contexts["pageInfo"]["hasNextPage"]:
+        return None     # some weren't read
+    return next((state for state in ("pending", "passing") if state in states), None)
+
+
+def read_pull_request(node):
+    commits = node["commits"]["nodes"]
+    states = [check_state(commit["commit"]) for commit in commits]
+    current = commits and commits[-1]["commit"]["oid"] == node["headRefOid"]
+    return {
+        "number": node["number"], "title": node["title"], "body": node.get("body"), "open": node["state"] == "OPEN",
+        "base": node["baseRefName"], "head_branch": branch_name(node), "head_sha": full_sha(node["headRefOid"]),
+        # baseRefOid is where the pull request was last updated, not the branch's newest commit.
+        "base_sha": full_sha(((node.get("baseRef") or {}).get("target") or {}).get("oid")),
+        "checks": states[-1] if current else None,
+        # One failed version is one attempt. Unknown if older versions weren't read.
+        "failed_versions": None if node["commits"]["pageInfo"]["hasPreviousPage"] else states.count("failing"),
+    }
+
+
+def read_github(repository, staging):
+    if not repository or repository.count("/") != 1:
+        raise SourceError("The profile has no GitHub repository, so GitHub wasn't read")
+    owner, name = repository.split("/")
+    numbers, after, first = [], {}, None
+    try:
+        while True:
+            page = graphql(LIST, owner=owner, name=name, staging=staging, ref=f"refs/heads/{staging}", **after)
+            first = first or page
+            numbers += [node["number"] for node in page["open"]["nodes"]]
+            if not page["open"]["pageInfo"]["hasNextPage"]:
+                break
+            after = {"after": page["open"]["pageInfo"]["endCursor"]}
+        numbers += [node["number"] for node in first["closed"]["nodes"]]
+        batches = [numbers[i:i + DETAIL_BATCH] for i in range(0, len(numbers), DETAIL_BATCH)]
+
+        def details(batch):
+            fields = " ".join(f"p{n}:pullRequest(number:{n}){{{DETAIL % (n, n)}}}" for n in batch)
+            answer = graphql("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
+                             + fields + "}}", owner=owner, name=name)
+            return [read_pull_request(answer[f"p{n}"]) for n in batch]
+
+        with ThreadPoolExecutor(4) as pool:
+            prs = [pr for batch in pool.map(details, batches) for pr in batch]
+        merged = [{"number": node["number"], "title": node["title"], "head_branch": branch_name(node),
+                   "merged_at": node["mergedAt"]} for node in first["staged"]["nodes"]]
+        tip = first["staging"] or {}
+        context = (tip.get("status") or {}).get("context") or {}
+    except (KeyError, TypeError, IndexError):
+        raise SourceError("GitHub gave an answer that couldn't be understood") from None
+    # A pull request can close between the two requests; "open" is what it was last.
+    return {"prs": prs, "into_staging": merged, "staging_sha": full_sha(tip.get("oid")),
+            "staging_checks": {"SUCCESS": "pass", "PENDING": "pending", "EXPECTED": "pending", "FAILURE": "fail",
+                               "ERROR": "fail"}.get(context.get("state"))}
+
+
+# ---------------------------------------------------------------- the project's own files
+
+
+def read_ledger(path):
+    """Every event, in the order written. One unreadable line makes the whole ledger
+    unknown: it could be the incident or failed review that should stop the work."""
+    for attempt in range(3):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            raise SourceError("The project has no ledger yet") from None
+        except (OSError, UnicodeDecodeError):
+            raise SourceError("The ledger couldn't be read") from None
+        events, bad = [], None
+        for number, line in enumerate(text.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                event = json.loads(line)
+            except ValueError:
+                event = None
+            if not isinstance(event, dict) or not isinstance(event.get("event"), str):
+                bad = number
+                break
+            events.append(event)
+        if bad is None:
+            return events
+        time.sleep(0.2)     # a bot may be halfway through writing it
+    raise SourceError(f"Line {bad} of the ledger can't be read")
+
+
+def read_plans(project):
+    """Ticket key -> design, from the ticket tables, and the slugs of every design."""
+    tickets, slugs = {}, set()
+    for path in sorted((project / "plans").glob("*.md")):
+        if path.stem.endswith("-brief"):
+            continue
+        slugs.add(path.stem)
+        in_tickets = False
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("## "):
+                in_tickets = line.strip().lower() == "## tickets"
+            elif in_tickets and line.lstrip().startswith("|"):
+                key = re.search(rf"\b{KEY}\b", line.split("|")[1])
+                if key:
+                    tickets[key.group()] = path.stem
+    slugs |= {path.stem for path in (project / "specs").glob("*.md")}
+    return tickets, slugs
+
+
+# ---------------------------------------------------------------- putting it together
+
+
+def shipped_designs(released):
+    """The designs a `released` line put live."""
+    listed, slug = released.get("designs"), released.get("design")
+    shipped = [s for s in listed if isinstance(s, str)] if isinstance(listed, list) else []
+    return shipped or [slug] * (isinstance(slug, str) and bool(slug.strip()))
+
+
+def record_release(event, releases):
+    """Remember what each version put live, and return the designs an undo of production sends
+    back to staging: those of the version undone, else only the line's own, never any other.
+    A quick fix never waited on staging, so undoing one sends nothing back. releases starts as {}."""
+    kind, sha, slug = event["event"], full_sha(event.get("sha")), event.get("design")
+    if kind == "released":
+        releases[sha] = shipped_designs(event)
+    elif kind == "hotfix_approved":
+        releases["approved", whole(event.get("pr"))] = slug
+    elif kind == "merged" and isinstance(slug, str) and releases.get(("approved", whole(event.get("pr")))) == slug:
+        releases["quick fix", slug] = []        # shipped: until it's released, an undo is about this
+    elif kind == "staged" and isinstance(slug, str):
+        releases.pop(("quick fix", slug), None)     # an old one says nothing about a later undo
+    elif kind == "hotfix_released":
+        releases[sha] = releases.pop(("quick fix", slug if isinstance(slug, str) else None), [])
+    elif kind == "rolled_back" and event.get("env") == "production":
+        sha = full_sha(event.get("from"))
+        if sha is not None and sha in releases:
+            return releases[sha]
+        if isinstance(slug, str) and slug.strip():      # its deploy failed, so there's no `released`
+            return releases.pop(("quick fix", slug), [slug])
+    return []
+
+
+NEW_DESIGN = {"g3_approved": False, "on_staging": False, "hotfix_approved": False, "cancelled": False,
+              "undone": False}
+
+
+def design_states(events):
+    """Slug -> the thumbs-up, staging, cancelled and undone facts, replayed from the ledger."""
+    designs, releases, staged, unplanned = {}, {}, set(), set()     # unplanned: waiting for its plan's approval
+
+    def of(slug):
+        return designs.setdefault(slug, dict(NEW_DESIGN))
+
+    for event in events:
+        slug, kind = event.get("design"), event["event"]
+        slug = slug if isinstance(slug, str) and slug.strip() else None
+        for one in record_release(event, releases):
+            # Still on staging, but broken until its fix is there too.
+            if one in staged:
+                of(one).update(on_staging=True, g3_approved=False, undone=True)
+        if kind == "released":
+            for one in shipped_designs(event):
+                of(one).update(on_staging=False, undone=False)
+        if not slug:
+            continue
+        design = of(slug)
+        if kind == "staged":        # new work on staging needs a new thumbs-up
+            staged.add(slug)
+            design.update(on_staging=True, g3_approved=False, undone=False)
+        elif kind == "g3_approved":
+            design["g3_approved"] = True
+        elif kind in ("design_reopened", "next_milestone"):     # what's on staging stays there
+            design["g3_approved"] = False
+            unplanned.add(slug)
+        elif kind == "dropped":     # nothing the owner approved for it counts any more
+            design.update(g3_approved=False, hotfix_approved=False, cancelled=True)
+            if takes_effect(event, events):
+                staged.discard(slug)
+                design.update(on_staging=False, undone=False)
+        elif kind == "cancel_requested":
+            design.update(g3_approved=False, hotfix_approved=False, cancelled=True)
+        elif kind == "g1_approved":
+            unplanned.add(slug)
+        elif kind == "bug_accepted":
+            unplanned.discard(slug)
+        elif kind == "g2_approved" or kind == "tickets_created" and slug not in unplanned \
+                and event.get("quick_fix") is not True:
+            unplanned.discard(slug)
+            design["cancelled"] = False     # the owner wants it after all
+        elif kind in ("hotfix_approved", "hotfix_released"):
+            design["hotfix_approved"] = kind == "hotfix_approved"
+        elif kind == "rolled_back" and event.get("env") == "production":
+            design["hotfix_approved"] = False
+    return designs
+
+
+def titled_take_out(pr, events, branches):
+    """The design a pull request says it takes out of staging, open or merged, or None. Being
+    titled "Take out `<slug>`" isn't enough: ticket and feature work never counts."""
+    title, head = TAKE_OUT.fullmatch(pr.get("title") or ""), pr.get("head_branch") or ""
+    if not title or pr.get("base", branches.staging) != branches.staging or branches.is_feature(head) \
+            or head == branches.production or BODY_KEY.search(pr.get("body") or ""):
+        return None
+    tickets = set()
+    for event in events:
+        if isinstance(event.get("ticket"), str):
+            if whole(event.get("pr")) == pr["number"] or head and event.get("branch") == head:
+                return None
+            tickets.add(event["ticket"].upper())
+        if event["event"] == "tickets_created" and isinstance(event.get("tickets"), list):
+            tickets |= {key.upper() for key in event["tickets"] if isinstance(key, str)}
+    named = BRANCH_KEY.search(head)     # finds revert-8 in GitHub's own revert-8-me/t-1-button, which is no ticket
+    return None if named and named.group(1).upper() in tickets else title.group(2)
+
+
+def take_out_of(pr, events, merged_prs, branches):
+    """The cancelled design this pull request takes back out of staging, or None when it's
+    an ordinary pull request. Pure; arguments as for in_staging."""
+    slug = titled_take_out(pr, events, branches)
+    if slug and design_states(events).get(slug, NEW_DESIGN)["cancelled"] \
+            and in_staging(events, merged_prs, slug, branches):
+        return slug
+    return None
+
+
+def takes_effect(dropped, events):
+    """Did this `dropped` line take code out of staging? Only the Release bot's does: it names
+    the take-out's own pull request, never one that brought work in."""
+    number = whole(dropped.get("pr"))
+    return number is not None and dropped.get("stage", "staging") == "staging" and not any(
+        whole(e.get("pr")) == number and (e["event"] == "staged" or isinstance(e.get("ticket"), str)) for e in events)
+
+
+def in_staging(events, merged_prs, slug, branches):
+    """Is this design's code in the staging branch, not live and not taken out again? True or False.
+
+    It's there when the ledger or GitHub shows any of its merges, whether or not `staged` was
+    recorded. A `dropped` line alone doesn't take it out. merged_prs: pull requests merged into
+    staging, as read_github's "into_staging" gives them, or None when GitHub wasn't read.
+    """
+    github = {pr["number"]: pr for pr in merged_prs or ()
+              if pr.get("base", branches.staging) == branches.staging and pr["head_branch"] != branches.production}
+    taken_out = {number for number, pr in github.items() if titled_take_out(pr, events, branches) == slug}
+    taken_out |= {whole(e.get("pr")) for e in events if e["event"] == "dropped" and e.get("design") == slug
+                  and takes_effect(e, events)
+                  and not branches.is_feature(github.get(whole(e.get("pr")), {}).get("head_branch"))}
+    first = clock = datetime.min.replace(tzinfo=timezone.utc)
+    changes, mine, seen, releases = [], set(), set(), {}     # changes: (when, line, is it there now)
+    for line, event in enumerate(events):
+        clock = moment(event.get("ts")) or clock
+        first = first if line else clock
+        kind, number = event["event"], whole(event.get("pr"))
+        if kind == "tickets_created" and event.get("design") == slug and isinstance(event.get("tickets"), list):
+            mine |= {key.upper() for key in event["tickets"] if isinstance(key, str)}
+        undone = record_release(event, releases)
+        if kind == "released" and slug in shipped_designs(event):
+            changes.append((clock, line, False))
+        elif slug in undone and any(there for _, _, there in changes):
+            changes.append((clock, line, True))
+        elif kind == "dropped" and event.get("design") == slug and number in taken_out:
+            changes.append((clock, line, False))
+        elif event.get("design") == slug and number not in taken_out and not event.get("merge_back") and (
+                kind == "staged" or kind == "merged" and event.get("into") in (branches.staging, "staging")):
+            when = moment(github[number]["merged_at"]) if number in github else None
+            changes.append((min(when or clock, clock), line, True))     # it can be recorded late, never early
+            seen.add(number)
+    owner = {whole(e.get("pr")): e["design"] for e in events
+             if whole(e.get("pr")) and isinstance(e.get("design"), str) and e["event"] not in ("released", "dropped")}
+    for number, pr in github.items():
+        when, key = moment(pr["merged_at"]) or clock, find_ticket([pr["head_branch"]], mine, pr["title"])
+        if number in taken_out:
+            changes.append((when, len(events), False))
+        elif number not in seen and when > first and not titled_take_out(pr, events, branches) and slug == (
+                branch_design(branches, pr["head_branch"]) or owner.get(number) or (slug if key in mine else None)):
+            changes.append((when, len(events), True))
+    return max(changes, default=(None, None, False), key=lambda change: change[:2])[2]
+
+
+def cancelled_tickets(events):
+    """Tickets cancelled one by one or by the Architect. Creating one again brings it back."""
+    tickets = set()
+    for event in events:
+        kind, ticket = event["event"], event.get("ticket")
+        if kind == "ticket_cancelled" or (kind, event.get("call")) == ("architect_call", "drop"):
+            tickets |= {ticket} if isinstance(ticket, str) else set()
+        elif kind == "tickets_created" and isinstance(event.get("tickets"), list):
+            tickets -= {key for key in event["tickets"] if isinstance(key, str)}
+    return tickets
+
+
+def maybe_crew_state(line):
+    """Was this damaged line a crew_state line, or could it have been? It can be cut off halfway through a word."""
+    if '"crew_state' in line:
+        return True
+    kinds = KIND.findall(line)
+    if kinds:
+        return any("crew_state".startswith(kind) for kind in kinds)
+    return not ABOUT_AN_IDEA.search(line)       # a crew_state line belongs to no idea
+
+
+def crew_state(events):
+    """working, wrapping_up or stopped, from the latest crew_state line. Without one the
+    crew is working. None when the latest one can't be understood, or a repair moved
+    out a damaged line that was one or could have been, which blocks work until the state is set again."""
+    for event in reversed(events):
+        if event["event"] == "ledger_repaired" and isinstance(event.get("lines"), list) \
+                and any(maybe_crew_state(str(line)) for line in event["lines"]):
+            return None
+        if event["event"] == "crew_state":
+            return event.get("state") if event.get("state") in cc.CREW_STATES else None
+    return "working"
+
+
+def incident_state(events):
+    """Highest severity still open, or None. An odd one counts as the worst: releases stop, the Monitor can work."""
+    still_open = {}
+    for event in events:
+        if event["event"] == "incident_opened":
+            still_open[event.get("incident")] = event.get("severity")
+        elif event["event"] == "incident_closed":
+            still_open.pop(event.get("incident"), None)
+    return min((s if s in cc.SEVERITIES else "P0" for s in still_open.values()), default=None)
+
+
+def staging_state(github, events):
+    sha, checks = github["staging_sha"], github["staging_checks"]
+    if sha is None:
+        return {"sha": None, "live_checks": None}
+    for event in reversed(events or []):
+        if event["event"] == "rolled_back" and event.get("env") == "staging":
+            if full_sha(event.get("from")) == sha:      # undone by hand: it runs the older version
+                sha, checks = full_sha(event.get("to")), None
+            break
+    said = None
+    for event in events or []:
+        if event["event"] == "live_checks" and event.get("env") == "staging" and sha \
+                and full_sha(event.get("sha")) == sha:
+            said = {"pass": "pass", "fail": "fail"}.get(event.get("result"))
+    if "fail" in (checks, said):
+        return {"sha": sha, "live_checks": "fail"}      # the pipeline and the Monitor must agree
+    return {"sha": sha, "live_checks": checks or said}
+
+
+def find_ticket(texts, known, title="", body=""):
+    """The ticket a pull request or workspace belongs to."""
+    match = BODY_KEY.search(body or "") or TITLE_KEY.match(title or "")
+    if match:
+        return match.group(1).upper()
+    for text in texts:
+        for key in known:
+            if re.search(rf"(?<![A-Za-z0-9]){re.escape(key)}(?![A-Za-z0-9])", text or "", re.IGNORECASE):
+                return key
+    for text in texts:
+        match = BRANCH_KEY.search(text or "")
+        if match:
+            return match.group(1).upper()
+    return None
+
+
+def branch_design(branches, *names):
+    for name in names:
+        for prefix in (branches.feature_prefix, branches.hotfix_prefix, "tweak/"):
+            if name and name.startswith(prefix) and len(name) > len(prefix):
+                return name[len(prefix):]
+    return None
+
+
+def assemble(profile, readings, now):
+    """Turn raw readings into a snapshot. Pure. A reading that failed is None."""
+    branches, problems = profile.branches, []
+    github, events = readings["github"], readings["ledger"]
+    planned, slugs = readings["plans"] or ({}, set())
+    # An idea's main ticket only groups the others, so nothing here may take it for work.
+    mains = set(Board(e for e in events or () if e["event"] == "tickets_created").mains)
+    known = dict(planned)
+    pr_ticket, pr_design = {}, {}
+    for event in events or []:
+        ticket, number = event.get("ticket"), whole(event.get("pr"))
+        design = event.get("design") if isinstance(event.get("design"), str) else None
+        if event["event"] == "tickets_created" and isinstance(event.get("tickets"), list):
+            known |= {key: known.get(key) or design for key in event["tickets"] if isinstance(key, str)}
+        if isinstance(ticket, str) and ticket.strip():
+            known[ticket] = known.get(ticket) or design
+            if number and ticket not in mains:
+                pr_ticket[number] = ticket
+        if number and design and event["event"] != "released":
+            pr_design[number] = design
+
+    known = {key: design for key, design in known.items() if key not in mains}
+
+    workspaces = readings["workspaces"] or []
+    linked = {}
+    for workspace in workspaces:
+        number, key = (workspace.get("linkedPR") or {}).get("number"), workspace.get("linkedLinearIssue")
+        if number and isinstance(key, str) and key not in mains and workspace.get("repoId") == readings.get("repo_id"):
+            linked[number] = key
+
+    designs = design_states(events or [])
+    merged_prs = github["into_staging"] if github else None
+    for slug, design in designs.items():        # a `dropped` line doesn't take the code out
+        if design["cancelled"]:
+            design["on_staging"] = in_staging(events, merged_prs, slug, branches)
+
+    # Pull requests
+    prs, open_prs, open_tickets, open_branches, attempts = [], 0, set(), set(), {}
+    for pr in (github or {}).get("prs", ()):
+        base, head = pr["base"], pr["head_branch"]
+        route = {base, head} == {branches.production, branches.staging}
+        whole_feature = base == branches.staging and branches.is_feature(head)
+        # The Release bot taking a cancelled feature back out of staging. Not builder work either.
+        removed = take_out_of(pr, events or [], merged_prs, branches)
+        ticket = None
+        if not (route or whole_feature or removed):
+            ticket = pr_ticket.get(pr["number"]) or linked.get(pr["number"]) \
+                or find_ticket([head], known, pr["title"], pr.get("body"))
+        ticket = None if ticket in mains else ticket
+        if ticket:
+            known.setdefault(ticket, None)
+            before = attempts.get(ticket, 0)
+            failed = pr["failed_versions"]
+            attempts[ticket] = None if before is None or failed is None else before + failed
+        if not pr["open"]:
+            continue
+        design = None if route else (removed or branch_design(branches, base, head) or pr_design.get(pr["number"])
+                                     or known.get(ticket))
+        if ticket and design and not known.get(ticket):
+            known[ticket] = design
+        if not (route or whole_feature or removed):
+            open_prs += 1
+        open_tickets.add(ticket)
+        open_branches.add(head)
+        entry = {key: pr[key] for key in ("number", "title", "base", "base_sha", "head_branch", "head_sha", "checks")}
+        entry |= {"ticket": ticket, "design": design, "verdict": None, "verdict_sha": None, "tested_base_sha": None,
+                  "takes_out": bool(removed)}
+        for event in events or []:
+            if whole(event.get("pr")) != pr["number"]:
+                continue
+            if event["event"] == "review_requested" and event.get("retest") is True \
+                    and full_sha(event.get("head")) in (pr["head_sha"], None):
+                entry["tested_base_sha"] = None     # the pass counts again once the retest is back
+            late = entry["verdict"] and entry["verdict_sha"] == pr["head_sha"] \
+                and full_sha(event.get("head")) not in (pr["head_sha"], None)
+            if event["event"] == "verdict" and not late:    # one on an older version changes nothing now
+                verdict = event.get("verdict") if event.get("verdict") in cc.VERDICTS else None
+                entry["verdict"], entry["verdict_sha"] = verdict, full_sha(event.get("head"))
+                if verdict is None or entry["verdict_sha"] is None:
+                    problems.append(f"The latest verdict on pull request #{pr['number']} is badly written")
+            if full_sha(event.get("head")) == pr["head_sha"] and (
+                    event["event"] == "retested" or (event["event"], event.get("verdict")) == ("verdict", "PASS")):
+                entry["tested_base_sha"] = full_sha(event.get("base_sha"))
+        prs.append(entry)
+    open_tickets.discard(None)
+
+    # Tickets
+    tickets, cancelled = {}, cancelled_tickets(events or [])
+    quick = {key for e in events or [] if e["event"] == "tickets_created" and e.get("quick_fix") is True
+             and isinstance(e.get("tickets"), list) for key in e["tickets"] if isinstance(key, str)}
+    for key in known:
+        failed = {(whole(e.get("pr")), e.get("head")) for e in events or []     # one version, one round
+                  if e["event"] == "verdict" and e.get("ticket") == key and e.get("verdict") != "PASS"}
+        tickets[key] = {
+            "review_rounds": None if events is None else len(failed),
+            "ci_attempts": None if github is None else attempts.get(key, 0),
+            "architect_call_recorded": any(e["event"] == "architect_call" and e.get("ticket") == key
+                                           for e in events or []),
+            # A quick fix mends the live app, so it goes on when its design is cancelled.
+            "cancelled": key in cancelled or key not in quick and designs.get(known[key], NEW_DESIGN)["cancelled"],
+            "quick_fix": key in quick,
+        }
+
+    # The crew
+    state = None if events is None else crew_state(events)
+    if events is not None and state is None:
+        problems.append("The latest crew_state line in the ledger can't be read, so the Product Owner has to set it again")
+
+    # Designs
+    versions = {(pr["number"], pr["head_sha"]) for pr in prs}
+    approved = {e.get("design") for e in events or [] if e["event"] == "hotfix_approved"
+                and (whole(e.get("pr")), full_sha(e.get("head"))) in versions}
+    for slug, design in designs.items():        # the owner approved one exact version
+        design["hotfix_approved"] = design["hotfix_approved"] and slug in approved
+    for slug in slugs | {d for d in known.values() if d} | {pr["design"] for pr in prs if pr["design"]}:
+        designs.setdefault(slug, dict(NEW_DESIGN))
+    if events is None:
+        designs = {slug: dict.fromkeys(NEW_DESIGN) for slug in designs}
+    elif github:
+        recorded = {whole(e.get("pr")) for e in events if e["event"] == "staged"
+                    or e["event"] == "dropped" and takes_effect(e, events)}
+        merges = {whole(e.get("pr")): (line, e.get("design")) for line, e in enumerate(events)
+                  if e["event"] == "merged" and e.get("into") == branches.staging}
+        staged = {e.get("design"): line for line, e in enumerate(events) if e["event"] == "staged"}
+        # One `staged` line covers everything of its idea that was merged and recorded before it.
+        recorded |= {number for number, (line, slug) in merges.items() if line < staged.get(slug, -1)}
+        since = [moment(e.get("ts")) for e in events if e["event"] == "released"][-1:] \
+            or [moment(e.get("ts")) for e in events][:1]
+        for pr in github["into_staging"]:
+            merged = moment(pr["merged_at"])
+            if pr["number"] in recorded or pr["head_branch"] == branches.production \
+                    or not since or (since[0] and merged and merged <= since[0]):
+                continue
+            slug = branch_design(branches, pr["head_branch"]) or pr_design.get(pr["number"]) \
+                or known.get(find_ticket([pr["head_branch"]], known, pr["title"])) or f"#{pr['number']}"
+            if designs.get(slug, NEW_DESIGN)["cancelled"] \
+                    or designs.get(titled_take_out(pr, events, branches), NEW_DESIGN)["cancelled"]:
+                continue        # already looked at, whatever the ledger says
+            designs.setdefault(slug, dict(NEW_DESIGN))["on_staging"] = None
+            problems.append(f"Pull request #{pr['number']} went into {branches.staging}, but the ledger has no "
+                            + ("`staged` line after it" if pr["number"] in merges else "`merged` and `staged` lines for it"))
+
+    # Builders
+    builders = None
+    if readings["building"] is not None and github is not None:
+        builders = 0
+        for workspace in readings["building"]:
+            branch = (workspace.get("branch") or "").removeprefix("refs/heads/")
+            names = [branch, workspace.get("displayName"), str(workspace.get("worktreeId")).split("/")[-1]]
+            ticket = workspace.get("linkedLinearIssue") or find_ticket(names, known)
+            number = (workspace.get("linkedPR") or {}).get("number")
+            builders += not (ticket in open_tickets or branch in open_branches
+                             or any(pr["number"] == number for pr in prs))
+
+    snapshot = {
+        "taken_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "crew_state": state,
+        "spend_usd": readings["spend"],
+        "plan_usage_percent": readings["usage"] or {agent: None for agent in cc.AGENTS},
+        "builders_without_pr": builders,
+        "open_prs": None if github is None else open_prs,
+        "staging": staging_state(github, events) if github else {"sha": None, "live_checks": None},
+        "designs": designs, "tickets": tickets, "prs": prs,
+    }
+    if events is not None:
+        snapshot["incident_open"] = incident_state(events)      # a missing key means unknown
+    return snapshot, problems
+
+
+def collect(profile, ledger, now=None):
+    """Read every source at once and return the snapshot."""
+    now = now or datetime.now(timezone.utc)     # before reading, so nothing is newer than it says
+    ledger = Path(ledger).expanduser().resolve()
+    project = ledger.parent.parent      # <project>/.crewcontrol/ledger.jsonl
+    if not ledger.parent.is_dir():
+        raise cc.PolicyError(f"There's no folder {ledger.parent}")
+    jobs = {
+        "spend": read_spend,
+        "limits": lambda: orca("account", "list").get("rateLimits"),
+        "workspaces": read_workspaces,
+        "workers": running_workers,
+        "github": lambda: read_github(profile.repository, profile.branches.staging),
+        "ledger": lambda: read_ledger(ledger),
+        "plans": lambda: read_plans(project),
+    }
+    readings, problems = {}, []
+    with ThreadPoolExecutor(len(jobs)) as pool:
+        waiting = {name: pool.submit(job) for name, job in jobs.items()}
+        for name, job in waiting.items():
+            try:
+                readings[name] = job.result()
+            except SourceError as error:
+                readings[name] = None
+                problems.append(str(error))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+                readings[name] = None
+                problems.append(f"The {name} reading couldn't be understood ({type(error).__name__})")
+
+    readings["usage"] = readings["building"] = readings["repo_id"] = None
+    if readings["limits"] is not None:
+        # Judge its age now: Orca refreshes it while we wait.
+        readings["usage"], unknown = plan_usage(readings["limits"], datetime.now(timezone.utc),
+                                                profile.stale_after_seconds, agents_of(profile))
+        problems += unknown
+    if readings["workspaces"] is not None:
+        readings["repo_id"] = next((w.get("repoId") for w in readings["workspaces"] if w.get("isMainWorktree")
+                                    and w.get("path") and Path(w["path"]).resolve() == project), None)
+        if readings["workers"] is not None:
+            try:
+                readings["building"] = builder_workspaces(readings["workspaces"], readings["workers"], project,
+                                                          profile.model_for(cc.WORKER).agent)
+            except SourceError as error:
+                problems.append(str(error))
+    snapshot, more = assemble(profile, readings, now)
+    snapshot["project"] = profile.project
+    snapshot["problems"] = list(dict.fromkeys(problems + more))
+    cc.parse_snapshot(snapshot)     # never hand the policy something it can't read
+    return snapshot
+
+
+def save(snapshot, path):
+    """Replace the file in one step, so a reader never sees half of it."""
+    path = Path(path)
+    text = json.dumps(snapshot, indent=2, ensure_ascii=False) + "\n"
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(text)
+        os.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise
+
+
+def describe(profile, snapshot):
+    """The status in plain words, for the owner."""
+    def share(value, limit):
+        return f"unknown (limit {limit})" if value is None else f"{value} of {limit}"
+
+    spent = snapshot["spend_usd"]
+    crew = {"working": "working", "wrapping_up": "wrapping up, nothing new starts",
+            "stopped": "stopped"}.get(snapshot["crew_state"], "unknown, so nothing starts or merges")
+    lines = [
+        f"{profile.project}{' (paused)' if profile.paused else ''}",
+        f"Crew: {'stopped, paused in the profile' if profile.paused else crew}",
+        f"Spent this month, whole computer: {'unknown' if spent is None else f'${Decimal(spent):,.2f}'}",
+    ]
+    for agent in cc.AGENTS:
+        used, limit = snapshot["plan_usage_percent"].get(agent), profile.plan_usage_cap_percent.get(agent)
+        if limit is None or agent not in agents_of(profile):
+            continue
+        full = " (limit reached)" if used is not None and used >= limit else ""
+        lines.append(f"{cc.PROVIDER_NAMES[agent]} plan used: {'unknown' if used is None else f'{used}%'} of {limit}%{full}")
+    lines.append(f"Being built, not submitted yet: {share(snapshot['builders_without_pr'], profile.max_builders)}")
+    lines.append(f"Open changes: {share(snapshot['open_prs'], profile.max_open_prs)}")
+    for pr in snapshot["prs"]:
+        current = pr["verdict_sha"] and pr["verdict_sha"] == pr["head_sha"]
+        review = {"PASS": "passed review", "FIX": "needs a fix", "BLOCK": "blocked in review"}.get(pr["verdict"])
+        review = review if review and current else "waiting for review"
+        if pr["verdict"] == "PASS" and current and pr["tested_base_sha"] != pr["base_sha"]:
+            review = "passed review, needs a retest"
+        checks = {"passing": "checks passing", "failing": "checks failing",
+                  "pending": "checks running"}.get(pr["checks"], "no automated checks")
+        lines.append(f"  #{pr['number']} {pr['title']}: {review}, {checks}")
+    for slug, design in snapshot["designs"].items():
+        if design["on_staging"]:
+            state = "cancelled, to be taken out" if design["cancelled"] \
+                else "undone, waiting for its fix" if design["undone"] \
+                else "approved" if design["g3_approved"] else "waiting for your thumbs-up"
+            lines.append(f"On staging: {slug}, {state}")
+    lines.append(f"Open incident: {(snapshot['incident_open'] or 'none') if 'incident_open' in snapshot else 'unknown'}")
+    return "\n".join(lines + [f"Unknown: {problem}" for problem in snapshot["problems"]])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("profile")
+    parser.add_argument("ledger")
+    parser.add_argument("--out", help="where to write it (default: snapshot.json next to the ledger)")
+    args = parser.parse_args(argv)
+    try:
+        profile = cc.load_profile(args.profile)
+        snapshot = collect(profile, args.ledger)
+        problem = None if profile.paused else projects.linear_problem(args.profile, profile)
+        if problem:     # the policy then starts and merges nothing, except for an incident
+            snapshot["crew_state"] = "stopped"
+        save(snapshot, args.out or Path(args.ledger).expanduser().parent / "snapshot.json")
+    except (cc.PolicyError, OSError) as error:
+        print(f"snapshot.py: {error}", file=sys.stderr)
+        return 2
+    print(describe(profile, snapshot) + (f"\nNothing starts: {problem}" if problem else ""))
+    return 1 if snapshot["problems"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

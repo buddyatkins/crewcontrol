@@ -1,0 +1,102 @@
+# CrewControl starting template: undo staging or production on demand.
+# Copy to .github/workflows/rollback.yml.
+#
+# Run by the Release bot when the Monitor asks for an undo:
+#   gh workflow run rollback.yml --repo <owner>/<name> --ref main -f env=production
+# Works only after the app's first release, for staging too: GitHub starts it
+# only once this file is on main.
+# Undo is always allowed, even when CrewControl is paused, and needs no owner
+# approval. Puts back the previous version that worked, then checks it is up.
+# It does not restore data (see "How undo works" in ops/environments.md).
+#
+# No deployment record is created (deployment: false): the deployment history
+# would otherwise show the current main commit as "deployed", which is the
+# opposite of what an undo does. The job summary records what happened.
+#
+# Needs: repo variables STAGING_URL and PRODUCTION_URL; each environment's host
+# secrets (names listed in ops/environments.md). The "production" environment
+# deploys from main only, so run this from main.
+
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Which copy to undo
+        type: choice
+        options:
+          - production
+          - staging
+        required: true
+      reason:
+        description: Why (incident link or one line)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+# Shares the deploy workflows' groups, so an undo never overlaps a deploy of
+# the same copy.
+concurrency:
+  group: deploy-${{ inputs.env }}
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: rollback-${{ inputs.env }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.env }}
+      deployment: false
+    env:
+      TARGET_ENV: ${{ inputs.env }}
+      TARGET_URL: ${{ inputs.env == 'production' && vars.PRODUCTION_URL || vars.STAGING_URL }}
+      REASON: ${{ inputs.reason }}
+      # Host credentials for scripts/rollback. One line per secret named in
+      # ops/environments.md, e.g.:
+      # HOST_API_KEY: ${{ secrets.HOST_API_KEY }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Check configuration
+        run: |
+          if [ -z "$TARGET_URL" ]; then
+            echo "::error::Repository variable for the $TARGET_ENV URL is not set."
+            exit 1
+          fi
+
+      - name: Undo ${{ inputs.env }}
+        id: rollback
+        timeout-minutes: 10
+        run: scripts/rollback "$TARGET_ENV"
+
+      - name: Is it up?
+        id: health
+        timeout-minutes: 5
+        run: scripts/health "$TARGET_URL"
+
+      - name: Summary
+        if: always()
+        env:
+          ROLLBACK: ${{ steps.rollback.outcome }}
+          HEALTH: ${{ steps.health.outcome }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          {
+            echo "## Rollback: $TARGET_ENV"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| URL | $TARGET_URL |"
+            echo "| Reason | ${REASON:-not given} |"
+            echo "| Requested by | $ACTOR |"
+            echo "| Rollback | $ROLLBACK |"
+            echo "| Health after | $HEALTH |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ROLLBACK" != "success" ] || [ "$HEALTH" != "success" ]; then
+            echo "::error::Rollback of $TARGET_ENV did not finish healthy. Release bot: act now."
+          fi

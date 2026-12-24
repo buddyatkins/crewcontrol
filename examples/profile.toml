@@ -1,0 +1,118 @@
+# CrewControl profile for Example app (format v2).
+# This file says what the crews may do. Edit the values, keep the names.
+# true/false and numbers have no quotes. Text does.
+
+project = "Example app"
+repository = "acme/example-app"
+
+# Pause beats everything: while true, nothing new starts and nothing merges.
+paused = true
+
+# Turn each crew on or off. Building needs reviewing on.
+# To finish what's in progress without starting new work, set build = false
+# and keep review = true.
+[crews]
+design = false  # Designer, turns your ideas into design docs
+plan = true     # Architect and its critic, write the plan and tickets
+manage = true   # Product Owner and Project Manager, talk to you and run the tickets
+build = true    # Builder and its workers, write the code
+review = true   # Reviewer and its second opinion, check every change
+release = true  # Release bot, puts approved work live and undoes bad releases
+monitor = true  # Monitor and its watchers, keep an eye on both copies of the app
+
+[spend]
+# Readings older than this many seconds count as out of date, which blocks
+# new work. Applies to every reading: plan usage, counts and reviews.
+stale_after_seconds = 300
+
+# Stop starting work once a subscription plan is this full (percent, 0 to 100).
+[spend.plan_usage_cap_percent]
+claude = 80
+codex = 80
+
+[limits]
+max_builders = 1        # builders working at once that haven't opened a pull request yet
+max_open_prs = 2        # pull requests open at once, counting builders still working
+max_review_rounds = 2   # failed reviews before the Architect steps in and a fresh builder takes over
+max_ci_attempts = 3     # failed automated-check attempts before the Architect steps in
+max_heavy_runs = 2      # full test runs at once on this computer, across all crews
+stall_minutes = 20      # minutes without progress before a step counts as stuck and a bot chases it
+
+# Who runs each role: "<agent> <model> <effort>".
+# Agent is claude or codex. Effort is low, medium, high, xhigh or max.
+# Leave a line out to use the default shown here. Without a Codex subscription,
+# use "claude opus high" on both codex lines.
+[models]
+product_owner = "claude opus high"           # your one contact
+designer = "claude opus high"
+architect = "claude fable high"
+architect_critic = "codex gpt-6.2-astra high"   # independent critic, read-only
+project_manager = "claude sonnet medium"
+builder = "claude sonnet medium"                # coordinator
+reviewer = "claude fable high"
+reviewer_second = "codex gpt-6.2-astra high"    # second opinion, read-only
+release = "claude opus high"
+monitor = "claude sonnet medium"
+monitor_watcher = "claude sonnet low"           # short-lived helpers, read-only
+
+# Builder workers, picked by ticket size.
+[models.builder_workers]
+small = "claude opus high"
+regular = "claude opus high"
+large = "claude opus high"
+
+[merge]
+# Who presses Merge after your final thumbs-up.
+# "crew" (recommended): the Project Manager puts finished features on staging,
+#   and the Release bot puts them live after you say "Ship it".
+# "owner": the crew still puts features on staging, but you press Merge in
+#   GitHub yourself to put a release live.
+who_merges = "crew"
+
+# The names of this repository's branches. Only change these if your
+# repository uses different names.
+[branches]
+production = "main"       # what your real users have
+staging = "develop"       # the private copy where you try new features
+feature_prefix = "feature/"  # work in progress on one feature
+hotfix_prefix = "hotfix/"    # an urgent fix for the live app
+
+[release]
+# true stops anything new going live. Quick fixes and undo still work.
+releases_paused = false
+# true means a quick fix to the live app waits for your one-tap thumbs-up.
+hotfix_needs_owner = true
+# After each release, the Monitor watches closely for this many minutes.
+watch_minutes = 30
+# How often the live app is checked automatically, in minutes.
+live_check_minutes = 15
+
+# Where each copy of the app lives. Fill these in once the Release bot has set
+# them up. Addresses must start with https://. health_url is optional: a page
+# that answers quickly when the app is up.
+# [environments.staging]
+# url = "https://staging.app.example"
+# health_url = "https://staging.app.example/health"
+#
+# [environments.production]
+# url = "https://app.example"
+# health_url = "https://app.example/health"
+
+# Shows the project's tickets in Linear and keeps their status up to date there.
+# Leave this out and tickets aren't in Linear. Linear is only a copy to read:
+# if it's down, work carries on.
+# Each app has its own Linear workspace. Once it's connected to Orca, this shows
+# both values: orca linear team list --workspace all --json
+# [linear]
+# team = "APP"                # the letters in front of your ticket numbers, like APP-101
+# workspace = "00000000-0000-0000-0000-000000000000"  # its id. Required: without it, nothing starts
+#
+# What each step is called on your Linear board. Only needed if your team
+# renamed its columns. These are the names Linear starts with.
+# [linear.states]
+# ready = "Todo"              # waiting its turn
+# building = "In Progress"    # being built
+# fixing = "In Progress"      # the review found something to fix
+# review = "In Review"        # waiting for or in review
+# merged = "Done"             # finished
+# cancelled = "Canceled"      # won't be built

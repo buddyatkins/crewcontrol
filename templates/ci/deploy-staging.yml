@@ -1,0 +1,135 @@
+# CrewControl starting template: every merge into develop goes to staging.
+# Copy to .github/workflows/deploy-staging.yml.
+#
+# Steps: deploy the pushed commit, run the scripted live checks against
+# staging, undo staging if they fail, and record the result on the commit.
+# The result is recorded twice:
+#   - the GitHub deployment for environment "staging" (success/failure), and
+#   - a commit status "crewcontrol/staging-live-checks" on the exact SHA.
+# The CrewControl policy reads the commit status before allowing the release
+# pull request (develop -> main) to merge: staging must have passed on that
+# exact commit.
+#
+# Needs: repo variable STAGING_URL; environment "staging" secrets for the host
+# (names listed in ops/environments.md), TEST_ACCOUNT_PASSWORD, and environment
+# variable TEST_ACCOUNT_USER.
+
+name: Deploy staging
+
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+  statuses: write
+
+# Deploys and rollbacks to staging never overlap; a running deploy is never
+# cancelled. (GitHub keeps at most one pending run: a newer push replaces an
+# older pending one, which is fine because each deploy ships develop's head.)
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy-staging
+    runs-on: ubuntu-latest
+    # The steps' own limits add up to less than this. A step that hangs then fails,
+    # and the undo and the summary still run. When the job itself runs out of
+    # time, GitHub cancels it, and nothing is undone.
+    timeout-minutes: 45
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_URL }}
+    env:
+      STAGING_URL: ${{ vars.STAGING_URL }}
+      TEST_ACCOUNT_USER: ${{ vars.TEST_ACCOUNT_USER }}
+      TEST_ACCOUNT_PASSWORD: ${{ secrets.TEST_ACCOUNT_PASSWORD }}
+      # Host credentials for scripts/deploy and scripts/rollback. One line per
+      # secret named in ops/environments.md, e.g.:
+      # HOST_API_KEY: ${{ secrets.HOST_API_KEY }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Check configuration
+        run: |
+          if [ -z "$STAGING_URL" ]; then
+            echo "::error::Repository variable STAGING_URL is not set."
+            exit 1
+          fi
+
+      - name: Mark live checks pending on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+            -f state=pending \
+            -f context=crewcontrol/staging-live-checks \
+            -f description="Deploying to staging" \
+            -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Deploy to staging
+        id: deploy
+        timeout-minutes: 15
+        run: scripts/deploy staging
+
+      - name: Live checks on staging
+        id: smoke
+        timeout-minutes: 10
+        run: scripts/smoke "$STAGING_URL"
+
+      - name: Undo staging (live checks failed)
+        id: undo
+        if: failure() && steps.smoke.outcome == 'failure' # hanging past its limit counts too
+        timeout-minutes: 10
+        run: |
+          echo "::error::Live checks failed on staging at ${{ github.sha }}. Undoing staging."
+          scripts/rollback staging
+          scripts/health "$STAGING_URL"
+
+      - name: Record result on this commit
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status }}
+        run: |
+          if [ "$RESULT" = "success" ]; then state=success; desc="Live checks passed on staging"
+          else state=failure; desc="Staging deploy or live checks failed ($RESULT)"; fi
+          gh api "repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+            -f state="$state" \
+            -f context=crewcontrol/staging-live-checks \
+            -f description="$desc" \
+            -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Summary
+        if: always()
+        env:
+          DEPLOY: ${{ steps.deploy.outcome }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          UNDO: ${{ steps.undo.outcome }}
+        run: |
+          case "$DEPLOY/$SMOKE/$UNDO" in
+            success/success/*) message="" ;;
+            success/*/success) message="This version was undone. Staging is back on the previous version." ;;
+            success/*) message="The new version is live on staging, but its live checks didn't pass ($SMOKE) and the undo did NOT succeed (undo: $UNDO). Release bot: act now." ;;
+            failure/*|cancelled/*) message="The deploy to staging didn't finish ($DEPLOY), and there is no automatic undo. Release bot: act now. Check scripts/health and which version is live. Undo only if the new one is live or the app is unhealthy." ;;
+            *) message="Nothing was deployed. Staging still has the version from before." ;;
+          esac
+          {
+            echo "## Staging deploy"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Commit | \`${{ github.sha }}\` |"
+            echo "| URL | $STAGING_URL |"
+            echo "| Deploy | $DEPLOY |"
+            echo "| Live checks | $SMOKE |"
+            echo "| Automatic undo | $UNDO |"
+            if [ -n "$message" ]; then
+              echo ""
+              echo "**$message**"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$message" ]; then echo "::error::$message"; fi

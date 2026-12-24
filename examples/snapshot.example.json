@@ -1,0 +1,62 @@
+{
+  "taken_at": "2026-12-18T15:00:00Z",
+  "crew_state": "working",
+  "spend_usd": "412.50",
+  "plan_usage_percent": {
+    "claude": 41,
+    "codex": 12.5
+  },
+  "builders_without_pr": 0,
+  "open_prs": 2,
+  "incident_open": null,
+  "staging": {
+    "sha": "7e3d1c5b9a2f4e6d8c0b1a3f5e7d9c2b4a6f8e0d",
+    "live_checks": "pass"
+  },
+  "designs": {
+    "dark-mode": {"g3_approved": false, "on_staging": false, "hotfix_approved": false},
+    "button-color": {"g3_approved": true, "on_staging": true, "hotfix_approved": false}
+  },
+  "tickets": {
+    "APP-101": {"review_rounds": 1, "ci_attempts": 0, "architect_call_recorded": false},
+    "APP-102": {"review_rounds": 2, "ci_attempts": 1, "architect_call_recorded": false},
+    "APP-103": {"review_rounds": 0, "ci_attempts": 0, "architect_call_recorded": false}
+  },
+  "prs": [
+    {
+      "number": 57,
+      "ticket": "APP-101",
+      "design": "dark-mode",
+      "base": "feature/dark-mode",
+      "base_sha": "b2d4f6a8c0e1a3b5c7d9e0f2a4b6c8d0e1f3a5b7",
+      "tested_base_sha": "b2d4f6a8c0e1a3b5c7d9e0f2a4b6c8d0e1f3a5b7",
+      "head_branch": "app-101-dark-mode-toggle",
+      "head_sha": "4f2c9e1a7b3d5f6e8a9b0c1d2e3f4a5b6c7d8e9f",
+      "verdict": "PASS",
+      "verdict_sha": "4f2c9e1a7b3d5f6e8a9b0c1d2e3f4a5b6c7d8e9f",
+      "checks": "passing"
+    },
+    {
+      "number": 58,
+      "ticket": "APP-102",
+      "design": "dark-mode",
+      "base": "feature/dark-mode",
+      "base_sha": "b2d4f6a8c0e1a3b5c7d9e0f2a4b6c8d0e1f3a5b7",
+      "tested_base_sha": "b2d4f6a8c0e1a3b5c7d9e0f2a4b6c8d0e1f3a5b7",
+      "head_branch": "app-102-dark-mode-colors",
+      "head_sha": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+      "verdict": "FIX",
+      "verdict_sha": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+      "checks": "failing"
+    },
+    {
+      "number": 59,
+      "base": "main",
+      "head_branch": "develop",
+      "head_sha": "7e3d1c5b9a2f4e6d8c0b1a3f5e7d9c2b4a6f8e0d",
+      "verdict": null,
+      "verdict_sha": null,
+      "checks": "passing"
+    }
+  ]
+}

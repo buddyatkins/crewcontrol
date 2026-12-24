@@ -1,0 +1,766 @@
+# Decision log
+
+Every decision about how CrewControl works goes here, newest last. The design ([design.md](design.md)) says what the flow *is*; this log says *why*, and when it changed.
+
+"You" and "the owner" in the entries below are the person CrewControl was first built for, and the tests ran on that person's Mac.
+
+## How to change the flow
+
+1. **Capture.** Drop the idea in [ideas.md](ideas.md). One line is enough.
+2. **Shape.** Talk it through. Decide what changes for you, for the crews and for the policy.
+3. **Decide.** Add an entry below with status `Proposed`. It becomes `Accepted` with your 👍. If it replaces an earlier entry, mark that one `Superseded by D-xxx`.
+4. **Apply.** Update `docs/design.md` and `docs/design.html` together, then the souls in `bots/`, the `templates/` and the policy in `crewcontrol.py`, as needed.
+5. **Record.** Add a line to [CHANGELOG.md](../CHANGELOG.md) and commit, with the decision number in the commit message.
+
+Statuses: `Proposed` (waiting for your 👍) · `Accepted` · `Testing` (accepted, but depends on a phase 0 check) · `Superseded`.
+
+## Entry format
+
+```
+### D-xxx · Title
+Status · date · decided by
+What we decided, in one or two sentences.
+Why. Alternatives considered.
+Affects: design sections, souls, templates, policy.
+```
+
+---
+
+### D-001 · Build on Orca's own features first
+Accepted · 2026-12-17 · owner
+
+The flow uses the features Orca already has: bots, group rooms, event automations, orchestration runs, worktrees and plugin hooks. CrewControl adds only crew souls, handoff templates and policy.
+
+Why: Orca already has most of what a staffed team needs, and custom glue would drift from it.
+
+Affects: design.md Summary.
+
+### D-002 · Handoffs use room @mentions and GitHub events, not Linear
+Testing · 2026-12-17 · lead agent · room @mentions replaced by direct messages in D-023, GitHub events by D-038
+
+Bots hand off by @mentioning the next bot in the `crew` group room, and through GitHub events (`pr_opened from=me`, `ci_failed`). Linear changes are never used as a trigger.
+
+Why: Orca bots act as you, and your own Linear changes never start a bot rule. This was checked against `orca automations trigger-options` on Orca 1.4.312.
+
+Depends on phase 0 test T1: does a bot's own `@Member` line wake the member?
+
+Affects: design.md Handoffs, every soul.
+
+### D-003 · Limits are enforced by an Orca plugin, not by prompts
+Accepted · 2026-12-17 · lead agent
+
+A CrewControl plugin hooks `agent.launch.before`, `workspace.create.before` and `agent.tool.before`. It decides from a cached snapshot, with `onError: deny`; a stale snapshot means deny. `crewcontrol.py` is the single decision function.
+
+Why: prompts make limits likely, not guaranteed. Hooks must answer within 2 s, hence the cache.
+
+The plugin isn't built yet.
+
+Affects: design.md Policy.
+
+### D-004 · The owner is the product owner
+Accepted · 2026-12-18 · owner
+
+You decide *what* gets made and whether the result is right. The team decides *how*. You never read code, review pull requests or choose between technical designs. Every message to you is in plain language and offers options with a recommendation.
+
+Why: you're not a software engineer, and the crews exist to do that work.
+
+Affects: design.md Part 1, every soul, owner-facing templates.
+
+### D-005 · The Architect writes tickets; a Project Manager runs them
+Accepted · 2026-12-18 · owner
+
+The Architect splits the design into tickets as part of the plan. A new Project Manager bot does the rest:
+
+- starts the tickets in order and tracks them;
+- counts review rounds;
+- merges finished pieces;
+- writes every card you see after design.
+
+It replaces the old Director role.
+
+Why: writing tickets takes engineering judgment, while running them is project management. Without a Project Manager, running them falls to you.
+
+Affects: design.md crews, `bots/project-manager/`, `prompts/director.md` (retired).
+
+### D-006 · Escalation ladder: 3 rounds, then the Architect, then you
+Accepted · 2026-12-18 · owner · round limit changed to 2 in D-026
+
+1. The Builder and Reviewer get up to 3 fix rounds.
+2. Then the Architect makes the technical call, and the Builder gets one more round.
+3. You get a Blocked card only if:
+   - the work still fails after the Architect's call;
+   - it's a product question;
+   - or the fix goes beyond the approved size or spend.
+
+Failing checks follow the same limit (`max_ci_attempts = 3`).
+
+Why: you asked that the team resolve problems itself and come to you only after 3–4 rounds.
+
+Affects: design.md escalation ladder, Builder, Reviewer, Architect and Project Manager souls, policy round limits.
+
+### D-007 · The Architect reviews its own plan with an independent critic
+Accepted · 2026-12-18 · owner
+
+A read-only critic on a different model checks the plan, up to 3 loops, before you see it. Tweaks get one pass without a critic.
+
+Why: you give a thumbs-up, not a technical review, so the technical review has to happen inside the team.
+
+Affects: design.md Architect, `bots/architect/`, `templates/plan.md`.
+
+### D-008 · Three thumbs-ups: design, plan brief, acceptance
+Accepted · 2026-12-18 · owner
+
+- **G1** "This is what I want."
+- **G2** 👍 "Matches what I asked for," given on a one-page plan brief.
+- **G3** 👍 "Ship it," given after seeing the feature working in an acceptance pack.
+
+You never approve pull requests.
+
+Affects: design.md pipeline, templates.
+
+### D-009 · Work comes in three sizes
+Accepted · 2026-12-18 · owner
+
+The size sets how much ceremony a piece of work gets.
+
+- **Tweak:** one combined G1 and G2.
+- **Feature:** the full flow.
+- **Foundation:** split into milestones.
+
+Why: ideas range from a color change to a new product.
+
+Affects: design.md Sizes, Designer and Architect souls.
+
+### D-010 · One feature branch per design, with guarded merges
+Superseded by D-015 · 2026-12-18 · lead agent
+
+Ticket pull requests merge into `feature/<slug>` once the Reviewer passes them and checks pass. The feature branch merges to `main` only after your G3 👍. Required checks and the plugin's merge check guard both.
+
+Why: every pull request is opened under your account, and GitHub doesn't let authors approve their own, so a required approving review can't work.
+
+Affects: design.md Branches and merging, policy merge rule.
+
+### D-011 · Who writes the code
+Accepted · 2026-12-23 · owner
+
+Claude workers, with Codex as a read-only second-opinion reviewer. The alternative was Codex workers.
+
+Why: the plugin's tool hook can only stop Claude Code agents mid-task.
+
+### D-012 · How spending is capped
+Superseded in part by D-037, which drops the dollar ceiling · 2026-12-23 · owner
+
+Both limits.
+
+- A percentage-of-plan cap from `orca account list` is the live hard stop.
+- A monthly dollar ceiling from Codeburn is the backstop.
+
+### D-013 · Where the team runs
+Accepted · 2026-12-23 · owner
+
+This Mac, kept awake, to start. Move to an always-on paired server at phase 5.
+
+### D-014 · Who presses Merge
+Accepted · 2026-12-23 · owner
+
+The crew. The Project Manager merges into staging, and the Release bot ships to production right after your 👍 (D-017). The alternative was that you press Merge in GitHub yourself.
+
+Profile field: `[merge] who_merges`.
+
+### D-015 · Two environments: `main` is production, `develop` is staging
+Accepted · 2026-12-18 · owner
+
+- `main` deploys straight to production through CI/CD.
+- `develop` deploys to a live staging copy on the same infrastructure.
+- Feature branches come off `develop`; quick fixes come off `main`.
+- A feature goes from its branch to `develop` (staging), where you try it. After your 👍 it goes from `develop` to `main` (production).
+- G3 now happens on staging: "Tried it. Ship it."
+
+Why: you asked for it. It also closes two gaps: you get somewhere to try features before they go live, and nothing can reach users without passing staging first.
+
+Supersedes D-010's "feature branch merges to `main`".
+
+Affects: design.md (Branches, environments and releases), Project Manager, Builder, Reviewer, policy merge rules.
+
+### D-016 · A Monitor watches staging and production
+Accepted · 2026-12-18 · owner
+
+A Monitor bot, with short-lived watcher helpers, watches in four layers:
+
+- scripted live checks every 15 minutes and after each deploy;
+- error-tracker and uptime alerts;
+- AI walk-throughs in a real browser after each release and daily;
+- a 30-minute watch window after each release.
+
+It never touches real users' data, and its only power is to ask for an undo.
+
+Why: you asked for a team that watches and tests in production, especially after deployment.
+
+Affects: design.md Monitor, `bots/monitor/`, templates.
+
+### D-017 · A Release bot owns environments and shipping
+Accepted · 2026-12-23 · owner
+
+A seventh bot does the shipping:
+
+- sets up hosting, both environments, pipelines, backups and the deploy contract;
+- ships `develop` to `main` after G3;
+- undoes bad releases;
+- runs the quick-fix lane.
+
+Why: putting code live is its own skill, with its own risks. The Project Manager runs work but shouldn't hold deploy power. The alternative is to fold this into the Builder, which mixes writing code with shipping it.
+
+### D-018 · Only one feature waits on staging at a time
+Accepted · 2026-12-23 · owner
+
+Only one design waits on staging for your 👍 at once. Other finished features wait on their own branches, already built and reviewed.
+
+Why: what you try is exactly what ships, and "Not quite…" never holds up another feature that's already on staging. When throughput grows, switch to feature switches (I-003).
+
+### D-019 · Undo is automatic; quick fixes need one tap
+Accepted · 2026-12-23 · owner
+
+- A failed live check right after deploy undoes the release automatically.
+- The Monitor can also ask the Release bot to undo, with no approval needed.
+- A quick fix (`hotfix/<slug>` from `main`) goes live after a Reviewer `PASS`, passing checks and your one-tap 👍.
+
+Why: undoing restores a version you already approved, so it's always safe. A fix is new code.
+
+### D-020 · The deploy contract: five commands per project
+Accepted · 2026-12-18 · lead agent
+
+Every project provides `scripts/deploy`, `smoke`, `rollback`, `backup` and `health`. The pipelines (`templates/ci/`) and bots only ever call these.
+
+Why: CrewControl stays the same whatever the hosting; only the five scripts change.
+
+### D-021 · Staging uses fake data and test-mode services
+Accepted · 2026-12-18 · lead agent
+
+Staging has:
+
+- its own database with fake data;
+- separate secrets;
+- test-mode payments, email and texts;
+- a private, unindexed link.
+
+Real user data is never copied to staging. Data changes must work with both the old and new app, and production releases that change data are backed up first.
+
+Why: staging must match production in how it runs, never in whose data it holds. An undo must never strand data.
+
+### D-022 · Release rules enforced by policy
+Accepted · 2026-12-18 · lead agent
+
+The policy adds three rules:
+
+- **Into `develop`:** needs a free staging slot.
+- **From `develop` into `main`:** needs every staged design approved at G3, staging's live checks passed on that exact commit, no open P0 or P1 incident, and releases not paused.
+- **Undo:** always allowed, even when paused.
+
+Affects: `crewcontrol.py`, design.md Policy.
+
+### D-023 · Bots hand off by direct message
+Accepted · 2026-12-23 · owner
+
+Every handoff is a direct message to the next bot (`orca orchestration send --to bot:<Name> --type handoff`). The `crew` room keeps a one-line record, and nothing depends on it.
+
+Why: it had already worked in daily use. Room @mentions have never been tested. Test T7 confirmed it between two bots on 2026-12-23.
+
+Replaces the room @mentions in D-002. Affects: design.md Handoffs, every soul, runbook, verdict template.
+
+### D-024 · Every fix gets an explicit re-review request, with a sweep as backup
+Accepted · 2026-12-23 · owner
+
+After pushing a fix, the Builder messages the Reviewer. Every 30 minutes a script looks for anything missed, and wakes the Reviewer only if something is waiting.
+
+Why: the design relied on `github.pr_pushed`, which never fires for work done under the owner's account. Work would have stalled after the first `FIX`.
+
+Affects: Builder and Reviewer souls, runbook 0.7, `scripts/review_waiting.py`, ledger event `review_started`.
+
+### D-025 · A change is tested with the latest work before it merges
+Accepted · 2026-12-23 · owner
+
+The Reviewer tests each change merged with the newest version of its target branch. If other work lands before the merge, the Reviewer retests the two together. A retest isn't a review round. The policy refuses a merge when the test is out of date or unknown.
+
+Why: two changes can each pass alone and break together. Releases aren't covered by this rule: staging's live checks on the exact commit already guard them.
+
+Affects: `crewcontrol.py`, snapshot fields `base_sha` and `tested_base_sha`, ledger event `retested`, Reviewer, Project Manager and Release souls, verdict template.
+
+### D-026 · The Architect steps in after two failed reviews, and a fresh builder takes over
+Accepted · 2026-12-23 · owner · what follows the Architect's call added in D-054
+
+Round 1 goes back to the same builder. If round 2 fails, everyone stops patching. The Architect looks at the whole approach and makes the call, and a fresh builder gets one last round. After that it's a Blocked card.
+
+Why: fresh eyes alone don't clear most stuck changes. With nobody to make the technical call, it goes to the owner. Combining the two is our own idea and isn't proven yet.
+
+Changes D-006's three rounds to two. `max_ci_attempts` stays at 3. Affects: `max_review_rounds` default, design.md escalation ladder, four souls, templates.
+
+### D-027 · Two heavy test runs at once
+Accepted · 2026-12-23 · owner
+
+At most `max_heavy_runs` (default 2) full test runs or app builds run at once on the computer, across every crew and project. The rest wait their turn.
+
+Why: many builders at once can overload a Mac. Limits on builders and spending don't prevent that. The queue works only for checks started through it, so the souls require it.
+
+Affects: profile `[limits]`, `scripts/heavy_run.py`, Builder, Reviewer and Project Manager souls.
+
+### D-028 · New looks are explored widely before one is chosen
+Accepted · 2026-12-23 · owner
+
+For a new look, the Designer shows at least four rough directions with the same content, narrows them with you and makes one clickable. It then improves usefulness, then looks, and tries it with a realistic amount of content before G1. Your likes and rejections are written down in your words. Tweaks skip this.
+
+Why: it's how good looks have been settled before.
+
+Affects: Designer soul, design doc template.
+
+### D-029 · Tickets stay under about 1,000 changed lines
+Accepted · 2026-12-23 · owner
+
+The Architect splits bigger tickets before work starts. The Builder stops and asks for a split if one grows well past that. Generated files don't count.
+
+Why: large changes are the ones that get stuck. The exact number is a judgement, so it's a rule for the bots and not enforced by the policy.
+
+Affects: Architect and Builder souls, critic checks, ticket and plan templates.
+
+### D-030 · Crew view lives in CrewControl
+Accepted · 2026-12-23 · owner
+
+Crew view is a planned page that shows the crews at work. Its design is kept with CrewControl, but isn't in shared copies. Nothing depends on it.
+
+### D-031 · Messages between crew bots are pre-approved
+Superseded by D-032 · 2026-12-23 · owner
+
+Bots can message each other and answer without a permission press. Everything else still asks, including messages to bots outside the crew or on another computer.
+
+Why: in test T7 both bots stopped until the owner pressed Allow, once for 12 minutes. The rule matches only the plain `orca` command, so the souls tell bots to type it that way.
+
+The catch: one bot can set another to work without the owner seeing it first. G1, G2 and G3 don't change.
+
+The other five bots get the same rules when they're created, if the owner agrees.
+
+Affects: `bots/shared/messaging-permissions.json`, every soul, runbook 0.4.
+
+### D-032 · Bots have full access, with a short list of blocked actions
+Accepted · 2026-12-23 · owner · rules for one computer only moved to a file of their own by D-056
+
+Bots never stop to ask for permission. A block list refuses the few actions that are hard to undo:
+
+- delete a GitHub project, or change who can see it;
+- overwrite or delete shared work, or push straight to staging or production (`develop`, `main` or `master`);
+- merge, unless it's the Project Manager or the Release bot;
+- change passwords and keys stored on GitHub, or another bot's settings;
+- edit the owner's other project's files with the file-editing tool.
+
+Why: approving each command was tiring, and with full access only a bot's instructions keep it to its job. Tests in a throwaway copy showed the list holds even with full access, and that normal pushes still work.
+
+Limits: the list catches slips. It isn't a security wall, because a command can be written another way. Coding workers get it only from the project they work in, so add it there too. The Release bot needs the owner's help, or another route, to create `develop` in a new project.
+
+Replaces D-031 and the per-bot permissions. Affects: `bots/shared/blocked-actions.json`, `scripts/install_bots.py`, runbook 0.4, design.md.
+
+### D-033 · Crew view follows a feature all the way to live
+Accepted · 2026-12-23 · owner
+
+Crew view keeps the look you approved and now matches CrewControl:
+
+- All seven crews are shown. Only the ones with work have words.
+- A release line under the tickets carries each finished feature through staging, your try, going live and the watch.
+- The header shows only cards from your Needs you list. An incident turns it red.
+- A ticket shows "round 2 of 2", then the Architect deciding, then a fresh builder's last try.
+- On the Dial, a feature is finished when it's live, not when its last ticket is done.
+
+Why: the approved design stopped at Merge and knew three crews. In CrewControl, the part that needs you most comes after that.
+
+How the bots record cards is D-034.
+
+Affects: crew view only, which isn't built yet.
+
+### D-034 · Every card is recorded when it's sent and when it's answered
+Accepted · 2026-12-23 · owner
+
+Each card that waits for you leaves one line in the ledger when it's sent and one when you answer, or when it no longer matters. The bots do this with `scripts/card.py`, never by hand.
+
+Why: crew view must show exactly what needs you, without guessing. On Orca 1.4.316 a bot can list only its own questions, so the page can't ask Orca. A script gives every card an id, a time and a short title, and stops the same question being open twice.
+
+It relies on the bots remembering to run it. The policy doesn't enforce that.
+
+Also corrected: the souls sent cards with `orca bot reply --choice`, which works only in a Slack thread. They now ask in their own chat. Whether that shows in Needs you is test T9.
+
+Affects: all seven souls, `scripts/card.py`, ledger events `card_sent`, `card_answered` and `card_closed`. `blocked_card` is gone.
+
+### D-035 · Switching views slides sideways and keeps the header still
+Accepted · 2026-12-23 · owner
+
+When you switch crew view between Now and Project, the top bar and header stay put. Below them, one view slides out as the other slides in, in about half a second. If your Mac is set to reduce motion, the page fades instead.
+
+Why: the owner chose it after comparing three ways in a mockup. What needs you never moves.
+
+Rejected: Gather, where the tickets fly into the ring (recommended by the design work, slower), and a plain fade for everyone.
+
+Affects: crew view only, which isn't built yet.
+
+### D-036 · Live readings are taken fresh, and anything unreadable blocks
+Accepted · 2026-12-23 · owner
+
+`scripts/snapshot.py` reads Orca, GitHub, Codeburn and the project's own records in one go, and writes the readings the policy decides from. The bots run it just before each policy check. It only reads, and uses no AI.
+
+- **A source that's down blocks, and says so.** Its readings are unknown, and the policy refuses with a reason. The file lists each problem in plain words.
+- **One damaged line in the ledger makes the whole ledger unknown,** because it could be the incident or failed review that should stop the work.
+- **GitHub checks the ledger.** If a change went into staging and nobody recorded it, releases wait until it's recorded.
+- **After a release is undone, it needs a new 👍** before it can go live again. It takes the staging slot back.
+- **Failed checks are counted from GitHub:** each version of a change whose checks failed is one attempt. Running the same version again doesn't count.
+- **When several plan limits apply** (five hours, a week, a month), the fullest one counts. The separate weekly limit for Fable isn't watched.
+- **An open incident without a valid severity counts as the worst kind,** so releases stop and the Monitor can still work.
+
+Why: until now readings were typed by hand, so every check refused. Rejected: guessing or reusing the last reading when a source is down.
+
+Affects: `scripts/snapshot.py`, `docs/snapshot.md`, the Builder, Project Manager, Release and Monitor souls.
+
+### D-037 · No monthly dollar limit
+Accepted · 2026-12-23 · owner
+
+The monthly dollar ceiling is dropped. Work no longer stops because of dollars spent. This month's spend is still shown, and nothing depends on it.
+
+The limits on how full the Claude and Codex plans may get (80% in the example) stay. This replaces the dollar part of D-012.
+
+Affects: design.md Policy, `crewcontrol.py`, `examples/profile.toml`, the Project Manager soul, crew view's header. A profile that still has `monthly_cap_usd` is refused with a note to delete the line.
+
+### D-038 · The Builder asks for every review; GitHub events aren't used
+Accepted · 2026-12-24 · lead agent · confirmed by T11
+
+The Builder messages the Reviewer for each new pull request, the same way it already does for each fix. The 30-minute sweep stays as the backup, and is turned on for every project (runbook 0.7). Workers watch their own checks and report failures to the Builder. The Builder starts each ticket as a task in its own run, and the Architect no longer makes a run of its own, which went unused every time.
+
+Why: a practice ticket waited more than eight hours for a first review. The souls relied on `github.pr_opened`, but Orca 1.4.316 refuses GitHub rules for a bot without its own GitHub connector, and the crew has none. The sweep would have caught it, but had not been turned on for the practice project. Separately, Orca refused to let the Builder start a task in the Architect's run.
+
+Rejected: giving the bots a GitHub connector. It needs the owner to set it up and gives the bots more access, for something a message already does.
+
+Confirmed by T11: two new pull requests got their first review from the Builder's request, with nobody relaying.
+
+Affects: Architect, Builder, Project Manager and Reviewer souls, the plan and ticket templates, `bots/shared/watcher.md`, design.md Handoffs, runbook 0.7. The Monitor's live-check alert (runbook phase 5) has the same limit and is still open.
+
+### D-041 · One contact: the Product Owner
+Accepted · 2026-12-24 · owner · who chases stalls amended by D-046, bugs by D-047
+
+The owner talks to one bot, the Product Owner, and opens a chat with it for each idea. It takes the idea to the Designer and the Architect, brings their questions back one at a time, and hands approved plans to the Project Manager. No other bot messages the owner. The Project Manager still runs everything between Builder and Reviewer, and the Product Owner only looks at that.
+
+- **It approves plans for the owner** when they match the approved design: nothing missing, nothing extra the owner would see, no bigger, no cost, no data at risk, no real question open. The ledger line says `"by": "product_owner"`. Otherwise the owner gets a card.
+- **It settles small questions** the design already answers, or that are barely noticeable and easy to change. It lists them on the final card.
+- **Always the owner's:** designs, the final OK, going live, money, limits, users' data, dropping something, and anything that can't be undone.
+- **Every design gets its own 👍,** tweaks included, before it's planned. The combined design-and-plan card is gone.
+- **Every question is a recorded card,** designs included (new kinds `design` and `question`), so "what needs me?" has one true answer.
+
+Why: for the currency change the owner had to find and answer three different bots, and the plan sat for 15 minutes unseen, almost as long as the build. In the owner's words: "I want one point of interaction that I can go to."
+
+Rejected: the Designer as the one contact (design talks interrupted by everything else), the Project Manager (its chat is full of crew messages), and the owner approving every plan.
+
+Replaces: the Project Manager as the owner's contact after G2, and G2 as an owner gate. Security alerts now go through the Product Owner too.
+
+Not proven yet: two ideas at once in two chats, and a crew question landing in the right chat (T12).
+
+Affects: every soul, `scripts/idea.py`, `scripts/card.py`, `scripts/install_bots.py`, `crewcontrol.py` (model and role), design.md, design.html, runbook, templates.
+
+D-042 and D-043 belong to crew view, and aren't in this log.
+
+### D-044 · Every handoff is a save point
+Accepted · 2026-12-24 · owner
+
+If the computer or the server stops at any moment, the work can be picked up again. Each handoff leaves a line in the project's records, and that line is the save point. The Project Manager finds each ticket's last save point and gets it moving.
+
+- **Record first, then send.** A bot writes the line before it sends the message. If the message is lost, the record still shows whose turn it is.
+- **The ledger and GitHub decide.** Linear is a copy that you and the bots can read. A problem with Linear never stops work that has its tickets.
+- **A roll call every 10 minutes.** A script, `scripts/roll_call.py`, compares each idea and ticket with its last save point. It uses no AI, and wakes a bot only when something has stalled.
+- **What counts as stuck.** Nothing has happened for 20 minutes, 45 for design and planning, or 60 for a review.
+- **Your answers are save points too.** When you answer a card, the answer is recorded first, so it isn't lost.
+- **Look twice.** After a restart, Orca itself tries to continue the chats that were cut off. So nothing is chased the first time it looks stuck, only when it is still stuck at least 5 minutes later. If the checks were interrupted, or a worker or the crew changed state in between, the first look starts again. Otherwise two workers could end up in the same workspace.
+- **Two nudges, then you.** If a step is chased twice and still doesn't move, the roll call says it needs the owner. Once you have a card for it, it stays quiet, and is raised again after 24 hours.
+- **No nagging.** The same stall wakes a bot again only after 20, then 40, then 80 minutes. Waiting for your answer isn't a stall.
+- **Changing your mind is a save point.** If you change your mind on the final card, that's recorded, the earlier final OK no longer counts, and the idea goes back to the Designer.
+- **Workers save as they go,** after each working step. A new worker decides whether to continue from that or start the ticket again.
+
+Why: the owner wants to be able to lose power at any moment and carry on. Handoffs are the natural places to save, because the work changes hands there anyway.
+
+Rejected:
+- Relying on Orca's own resume alone. A message that a bot read but didn't act on is never sent again, and a dead worker isn't covered.
+- Picking up at the exact point inside a ticket. The owner accepts starting that step again.
+
+Not proven yet: a power cut in the middle of a build (T13).
+
+Changed after three reviews on 2026-12-24 ([below](#reviews-before-the-first-live-run)): the longer waits, the quiet rules, and what resets the first look.
+
+Affects: every soul, `scripts/ledger.py`, `scripts/roll_call.py`, `scripts/save_docs.py`, `scripts/snapshot.py`, design.md Save points, runbook.
+
+### D-045 · Wrap up, stop now, start up
+Accepted · 2026-12-24 · lead agent · from the owner's request to be able to turn the crew off and on
+
+You tell the Product Owner one of three things, and it passes it on:
+
+- **Wrap up.** Nothing new starts. Work that is already in review finishes its current step, and the rest is saved and parked. So is a piece that needs the Architect. It aims to take 30 minutes; the Project Manager parks whatever is left then. If a release is already going live, it's watched to the end first. The Product Owner tells you when it's safe to turn the computer off, and where each idea stands.
+- **Stop now.** Workers save what they have and stop, reviews included. Nothing is finished first.
+- **Start up.** The Product Owner tells you where things stand, and the crew carries on from the save points. The Project Manager looks, waits 5 minutes, looks again, and restarts every step that nobody is working on.
+
+**While the crew is off, nobody responds to problems in your live app.** The Product Owner says so each time. One safety net remains, because it doesn't run on this computer: if a release fails its checks right after going live, the deploy pipeline still undoes it.
+
+If the crew is stopped but the computer is on, the Monitor and the Release bot may still work on a serious problem, and undoing still works. A quick fix can't go live until you say "start up".
+
+No release goes live during a wrap-up, because each one needs a 30-minute watch afterwards. Undoing a release is always allowed.
+
+Why: a planned stop should leave everything tidy, and starting again should take one sentence. A power cut needs no command: the crew was still working, so the roll call picks things up when the computer is back.
+
+Not proven yet: a full round of wrap up, stop and start up (T14).
+
+If the record of a stop is damaged and has to be repaired, the crew's state counts as unknown. Nothing starts until it's recorded again.
+
+Affects: Product Owner, Project Manager, Builder and Reviewer souls, `scripts/crew_state.py`, `crewcontrol.py`, `scripts/snapshot.py`, design.md Policy, runbook.
+
+### D-046 · Who chases whom
+Accepted · 2026-12-24 · owner
+
+The Product Owner chases work only until the plan is approved: the Designer and the Architect. After that the Project Manager chases everyone: the Builder, the Reviewer, the Release bot, the Monitor, and the Architect when a ticket is with it. For a bug, the change comes when its tickets are written.
+
+Why: the owner doesn't want the Product Owner to micromanage building. With one chaser at each stage, nothing is chased twice and nothing is left out.
+
+Amends D-041, which left this open: the Product Owner's instructions told it to ask whoever was holding things up, at any stage. It can still look at everything and tell you where it stands.
+
+Affects: Product Owner and Project Manager souls, `scripts/roll_call.py`, design.md Your role, runbook.
+
+### D-047 · Bugs go straight in
+Accepted · 2026-12-24 · owner
+
+A bug needs no design and no design approval. The Product Owner decides that something is a bug and sends it to the Architect in your words. The Architect writes a short plan with acceptance examples, in place of a design doc, and one or two tickets. The normal path follows: build, review, staging.
+
+- **What counts as a bug:** it used to work, or an approved design or something you said earlier says it should work that way.
+- **What doesn't:** if fixing it changes what you agreed to see, it's a design change and needs your 👍 as usual.
+- **Small problems the Monitor finds by itself** still go straight to the Architect, as before.
+- **Urgent problems:** if the live app is down or data is at risk, the Product Owner passes your words straight to the Monitor instead.
+
+**Your final OK before a fix goes live stays.** You didn't ask to drop it, so it hasn't changed.
+
+Why: you already agreed how the thing should work, so asking again only slows the fix down.
+
+Amends D-041, where every piece of work got its own design 👍.
+
+Not proven yet: a bug from your words to staging (T15).
+
+Affects: Product Owner, Architect and Project Manager souls, ledger event `bug_accepted`, `scripts/idea.py`, design.md Bugs and cancelling.
+
+### D-048 · An idea can be cancelled at any stage
+Accepted · 2026-12-24 · owner
+
+Tell the Product Owner to cancel an idea, whatever stage it's at. It checks that you mean it, closes the idea's open questions, and has the work cleaned up. Once a cancellation is recorded, nothing of that idea starts or merges:
+
+- **Before the plan is approved:** the Designer and the Architect stop.
+- **While it's being built:** the Project Manager has the workers stopped and the open changes closed. Nothing is deleted, so the work can be found again.
+- **On staging:** the Release bot takes it back out, as before. GitHub is checked too, so this works even if the power went before the crew recorded that it was on staging.
+- **Already live:** removing it is a new idea.
+
+Nothing goes live while a cancelled feature is still on staging, and a cancelled piece can't be merged.
+
+Why: until now only an idea on staging had a clean way out.
+
+Not proven yet: cancelling in the middle of a build (T16).
+
+Affects: Product Owner, Project Manager, Builder and Release souls, ledger events `cancel_requested`, `dropped` and `ticket_cancelled`, design.md Bugs and cancelling.
+
+### D-049 · Every bot uses Linear
+Accepted · 2026-12-24 · owner · the recommended set-up and the open question below are superseded by D-055
+
+Every bot can read and update tickets, through the Linear sign-in already on this computer. No bot needs its own connection. Until now only the Architect could write there and the Project Manager could read.
+
+Recommended set-up: one Linear team for all the crew's apps, and one project in it per app. Each project's profile names both.
+
+**Not settled then:** crew view's design had one Linear project per *feature* (D-042), and the two don't fit together. D-055 settled it.
+
+Linear stays a copy. As each step is recorded, the script updates the ticket to match. If Linear is down, work carries on and the tickets are corrected later. Only writing new tickets has to wait.
+
+Why: you and every bot can see where a ticket is in the same place. One sign-in means nothing extra to set up for each bot.
+
+The catch: everything the bots do in Linear shows as you. All bots also share one hourly allowance of requests, so they read the whole list at once and not ticket by ticket.
+
+Affects: every soul, `scripts/ledger.py`, the `[linear]` section of the profile, design.md, runbook 0.5.
+
+### D-050 · New projects first
+Accepted · 2026-12-24 · owner · creating a Linear team is replaced by D-055
+
+For now the crew takes on only new projects. Taking over an app that already exists comes next (I-013).
+
+`scripts/new_project.py` sets up the files a new project needs on this computer, and refuses a folder that already has an app in it. Hosting, accounts and the two copies of the app still come later, with the first plan.
+
+The Product Owner asks the owner once, "Shall I set it up?", and then does the steps itself, un-pausing last. The owner only does what nobody else can, such as creating the Linear team.
+
+One exception to the block list (D-032), decided by the lead agent: `new_project.py publish` may put the first version online straight into production and staging. It works only on a private GitHub project that is still empty, so there is nothing to overwrite. After that the block list applies as usual.
+
+The Release bot does the rest of the set-up, as tickets with save points of their own:
+
+- **Automatic checks come first,** because nothing can be merged without them. Then hosting, and watching the live app once there is one.
+- **A step with no code can be finished too,** such as opening an account. When you press Done on its card, the Product Owner passes it on.
+- **Until hosting is there,** features stop on the staging branch and nothing goes live.
+
+Not proven yet: putting a real project online with `publish`, and a real hosting set-up.
+
+Why: the owner chose to start there. An existing app needs a survey first, and that isn't designed yet.
+
+Affects: `scripts/new_project.py`, `templates/project.md`, Product Owner, Project Manager and Release souls, ledger events `tickets_created`, `ticket_started` and `ticket_done`, runbook, ideas I-013.
+
+### D-051 · After an undo, the Architect gets the fix
+Accepted · 2026-12-24 · lead agent
+
+When a release is undone, the Monitor always tells the Architect. If the undo worked, the Architect writes normal fix tickets. If it didn't help, it writes a quick fix.
+
+- You're never offered the broken version again. The feature comes back to you only after new tickets are built and on staging.
+- Only the features in the undone release are reopened. Older ones that are already live stay finished.
+- "Undo the last release" goes from the Product Owner to the Monitor, which opens an incident and asks the Release bot.
+
+Why: a review showed that after a successful undo nobody was asked to fix the feature, and the crew was told to offer it to you again unfixed. An undo could also reopen an older feature that had nothing wrong with it.
+
+Adds to D-019. Affects: Product Owner, Monitor, Release and Architect souls, ledger event `rolled_back`, `scripts/roll_call.py`, `scripts/snapshot.py`, design.md When something breaks.
+
+### D-052 · Milestones are planned one at a time
+Accepted · 2026-12-24 · lead agent
+
+A big idea is still approved once as a design. Tickets are written only for the milestone being planned. When a milestone is live and it wasn't the last, the Product Owner asks the Architect for the next one.
+
+Each milestone's plan is approved under the same rules as any plan (D-041), and you give a final OK for each.
+
+Why: a review showed that nobody started the second milestone. With all tickets written up front, work on later milestones was chased before its plan was approved.
+
+Adds to D-009. Affects: Product Owner and Architect souls, ledger events `next_milestone`, `g2_approved` and `tickets_created`, `scripts/roll_call.py`, design.md Sizes.
+
+### D-053 · A quick fix doesn't wait in line
+Accepted · 2026-12-24 · lead agent
+
+A quick fix for a serious live problem goes before every other ticket. It is the live version plus the smallest fix. If an undone release is still in `main`, the quick fix takes it out first, so it can't go live again by accident. The undone feature still needs its own fix. One may start even when the most builders allowed are already working.
+
+It isn't finished until it's also back in staging and the watch window is clear. If you answer "Wait", you're asked again after 2 hours.
+
+Why: with one builder allowed, the usual start, an urgent fix had to wait for an ordinary ticket to finish. And if the power went at the wrong moment, nobody would have copied the fix back into staging.
+
+Adds to D-019. Changes the capacity rule in D-003's policy. Affects: `crewcontrol.py`, `scripts/roll_call.py`, Project Manager, Builder and Release souls, design.md Quick-fix lane.
+
+### D-054 · What happens after the Architect's call
+Accepted · 2026-12-24 · lead agent
+
+- **If the Architect accepts the work with a follow-up,** the Reviewer checks the same version again, against the Architect's call. It still needs a pass to be merged.
+- **If the extra round fails too,** you get a Blocked card. The Architect turns your answer into a new ticket, and the old one is cancelled.
+
+Why: a review found two dead ends. Accepted work kept its failed review and couldn't be merged. After the last round, the policy refused that ticket for good, so your answer couldn't be carried out.
+
+Adds to D-026. Affects: Architect, Reviewer and Project Manager souls, `scripts/roll_call.py`, `scripts/review_waiting.py`, design.md escalation ladder.
+
+### D-055 · One Linear workspace per app
+Accepted · 2026-12-24 · owner
+
+Each app gets its own Linear workspace. Linear gives it a first team by itself, and the crew uses that one. There are no Linear projects and no labels to make. Orca can be connected to several workspaces at once.
+
+- **One main ticket per idea,** with the idea's name as its title. Its work tickets go under it, the next milestone's too. A tweak or bug with a single ticket has none.
+- **Nobody works on the main ticket.** It only groups the others. The ledger script moves it along: building when the first ticket starts, done when the idea is finished, cancelled when the idea is dropped.
+- **Labels are Linear's own:** Feature, Improvement and Bug. The bots can't create labels, so a missing one is skipped and never holds up work.
+- **The profile names the team and the workspace.** Two apps can both have a ticket `APP-1`, so every Linear command the crew runs says which workspace it means. If the workspace is missing, or another app has the same one, nothing starts for that app. An app without Linear leaves out the whole `[linear]` section.
+- **A profile that still names a Linear project is refused,** with a note on what to do instead.
+
+Why: a project had to be made by hand for every app, with a name that matched exactly. A wrong name gave an empty list and no error. With a workspace per app there is nothing to match, and each app's board shows only that app.
+
+The catch: you connect each new workspace to Orca yourself, once per app. Linear is still only a copy, and everything still shows as you.
+
+Rejected: one team with a project per app (D-049), and a project per feature (D-042, for crew view). The main ticket now does the grouping.
+
+Replaces the recommended set-up in D-049, and the Linear step in D-050. That every bot uses Linear, and that Linear is a copy, stays.
+
+Not proven yet: main tickets and two connected workspaces with the live crew.
+
+Affects: Architect soul and every soul's Linear lines, `crewcontrol.py`, `scripts/ledger.py`, `scripts/new_project.py`, `scripts/roll_call.py`, `scripts/snapshot.py`, the `[linear]` section of the profile, `templates/plan.md`, `templates/ticket.md`, design.md Tickets in Linear, runbook 0.5.
+
+### D-056 · The crew installs from its repository
+Accepted · 2026-12-24 · lead agent · from the owner's request to be able to set the crew up on another computer
+
+Someone gets the repository on a Mac, opens it in Orca and tells an agent "Set up the crew". The agent does what it can. The person does only what nobody else can: sign in, make the first bot, press Create bot for the other seven, and change three settings.
+
+- **`./setup` says what's done and what the one next step is.** It can be run any number of times and changes nothing. `./setup --yes` also gives the bots their instructions and the block list.
+- **The Product Owner is the first bot,** made by hand. It offers the other seven. Before this, the Designer was.
+- **The Create bot card stays.** The crew never makes a bot without the person pressing the button.
+- **One list of bots,** `crew.toml`, for the scripts, the docs and a test that compares it with the bots' instructions.
+- **Nothing personal in the shared files.** The instructions no longer hold a real folder path: it's filled in when they're installed. Rules that suit only one computer go in `.local/blocked-actions.json`, with folders written as `~/…`, because these rules also reach each app's GitHub project.
+- **Other bots are left alone.** If a bot with one of the eight names isn't ours, its instructions are replaced only after a yes, with `./setup --yes --replace <Name>`.
+- **Sharing goes through a clean copy.** `scripts/share_copy.py` leaves out the private files and the history, and stops if it finds a private detail. The other person gets the copy's GitHub address, never a loose folder, because updating is a `git pull`.
+- **Codex is optional.** Without it, Claude also gives the second opinions, on another of its models than the bot being checked.
+
+Why: the crew's set-up was spread over a runbook, and the instructions held one computer's paths and rules, so it could only be installed there.
+
+What doesn't travel: chats, what the bots remember, `.local/`, and each app's own record in `.crewcontrol/`. Moving an app that's under way means copying the last two by hand (runbook, Moving).
+
+Rejected: writing the bots' folders directly, which would skip the person's yes and depend on how Orca keeps its files; and one script that does everything, because Orca lets only a bot offer a bot.
+
+Limits: Mac only. The set-up can't see Orca's settings or the bots' models, so it asks the person to check. `.gitattributes` leaves private files out of an export, but not out of a clone, so someone else gets the clean copy. After a move, `./setup` reports automations that point to the old folder, but making them again is done by hand (I-046).
+
+Not proven yet: the whole path on a Mac that has never had Orca, and moving an app to another computer.
+
+Replaces the old runbook 0.1 and 0.4. Moves the one-computer rules out of D-032's shared list. Affects: `setup`, `scripts/setup_crew.py`, `scripts/install_bots.py`, `scripts/share_copy.py`, `crew.toml`, `bots/shared/blocked-actions.json`, Product Owner soul, `SETUP.md`, `AGENTS.md`, `CLAUDE.md`, `docs/crew.md`, `.gitattributes`, design.md Setting up, runbook.
+
+### D-057 · The Project Manager changes a limit or a pause, on the owner's words
+Accepted · 2026-12-24 · lead agent
+
+Only the owner can change a limit, pause and un-pause a project in its settings, or stop and resume only its releases (`releases_paused`). They tell the Product Owner, which passes on their exact words. The Project Manager then changes only that one setting in the project's profile, and notes it in the team file. It never changes one on its own.
+
+One exception: when the Product Owner sets up a new app, it un-pauses it itself, as the last step the owner said yes to (D-050).
+
+Why: a review of the bots' instructions found that the Project Manager was sent the owner's answer but was also told never to raise a limit. So nobody made the change, and the work stayed refused. Nobody was told to un-pause a project either.
+
+Rejected: the owner editing the profile, because it's a settings file; and the Product Owner doing it, because the Project Manager runs the work after the plan's approval and deals with the refusals.
+
+Affects: Product Owner and Project Manager souls, `docs/crew.md`, design.md Policy and Handoffs, runbook.
+
+### D-058 · The app's code is read from a fresh copy
+Accepted · 2026-12-24 · lead agent
+
+A bot that reads an app's code or runs its scripts first runs `scripts/fresh_code.py --profile <profile>`. It fetches from GitHub, refreshes a read-only copy of the staging branch and prints its folder. `--production` does the same for the production branch. The Architect uses it to plan. The Monitor and Release use the production one for the live app.
+
+- Nobody edits or commits in these copies.
+- Designs, plans and `.crewcontrol/` stay in the project folder.
+- The Architect's critic, the builders and the Reviewer's second opinion each get their own workspace. It's made after a fetch, from the branch they need.
+- An undo never waits for a copy.
+- **From a copy, bots run only `scripts/health`.** It must work without secrets or installed packages. The pipeline runs `scripts/smoke`, and bots read the result there. A bot may run it only if it needs neither.
+- **The pipeline makes the backup, never a bot.** If the backup fails, the pipeline stops before the deploy, and changes to stored data run only inside the deploy. "No backup, no release" means that the Release bot checks for a working backup step before it merges, and confirms in the run's log that the backup succeeded. That holds for a first release too, once anything is stored.
+- **A deploy that fails halfway isn't undone blindly.** The Release bot first checks the app's health and which version is live. It undoes only if the new version is live or the app is unhealthy. Otherwise an undo could go back one version too far. A failure after the deploy finished is still undone at once.
+- **Staging can be undone by hand only after the app's first release.** GitHub starts `rollback.yml` only once it's on `main`. Until then the pipeline's own undo is the only one.
+
+Why: a rehearsal of a first app found that the project folder is never updated after set-up. The Architect and its critic would have planned from an empty app, and `scripts/health` and `scripts/backup` would not have been found. Later tickets would have missed the work of earlier ones.
+
+Backups and live checks need secrets that are kept in GitHub, not with the bots. Checking the pipeline template for this found that a failed backup did not stop the deploy, and that a release after a failed one could skip its backup. Both are fixed.
+
+Rejected: updating the project folder itself. It holds the designs and plans being written, and several bots use it at once. Also rejected: giving the Release bot the production secrets so that it can make the backup.
+
+Not tried yet with live bots.
+
+Affects: `scripts/fresh_code.py`, Architect, Builder, Reviewer, Release and Monitor souls, `templates/project.md`, `templates/environments.md`, `templates/release-notes.md`, `templates/ci/`, design.md Where things are saved, Data safety and The deploy contract.
+
+## Phase 0 test results
+
+| Test | Question | Result | Date |
+|---|---|---|---|
+| T1 | Does a bot's own `@Member` line in a group room wake that member? | Not run | |
+| T2 | Does a `bot:<name>` label added by another bot wake that bot? | No, according to `trigger-options` on 1.4.316: your own labels start nothing. Not tried live. | 2026-12-23 |
+| T3 | Does `orca orchestration approve` exist on the installed version? | Yes, on 1.4.316, when you let coordinators approve workers' permission prompts. Not tried. (Missing on 1.4.312.) | 2026-12-23 |
+| T4 | Can the Reviewer run the app and take screenshots for each project type? | Not run | |
+| T5 | Which GitHub event fires when a scheduled workflow fails, and does it wake a bot for runs we caused? | Not run | |
+| T6 | Does an Orca webhook automation wake the Monitor from an error-tracker alert? | Not run | |
+| T7 | Does a direct handoff message from one bot wake another? | Yes. The Designer messaged the Architect, which woke and answered. Each side first waited for the owner's permission. With D-031 in place a repeat ran both ways with no permission pause reported. | 2026-12-23 |
+| T8 | Does a re-review request start a new Reviewer chat for the new version? | Yes. On a practice pull request with a planted mistake, the Reviewer said `FIX`, the Builder's worker fixed it, the Builder asked for a re-review, and a new Reviewer chat passed the new version. It took under five minutes, with nobody relaying. Not covered: the 30-minute sweep automation, the GitHub event rules and a merge. | 2026-12-23 |
+| T9 | Does a card a bot sends in its own chat show in Needs you, and does your answer wake it? | Partly. The answer wakes the bot: the owner pressed 👍 on the Project Manager's card and it was recorded within seconds. The owner saw the cards in the bots' chats; whether they also show in the Needs you list isn't confirmed. | 2026-12-24 |
+| T10 | Can the crew merge a reviewed change by its own rules? | Yes. The policy refused the practice change because other work had landed since its test. The Project Manager asked for a retest by itself, the Reviewer passed it, and it merged about a minute after the start. The Builder cleaned up. Not covered: a staging copy, the acceptance pack, G3 and a release. | 2026-12-23 |
+| T11 | Can a change go from the owner's request to merged with only their 👍? | Yes, on the second try. A small feature (choosing a currency) went from request to a finished, checked version in 18 minutes of work after the plan's 👍, with nobody relaying. The Reviewer found a real fault outside the ticket (a 12.5% tip failed), and the Architect, Builder and Reviewer fixed it before the owner was asked. Every review started from a request. The first try stalled on the first review (D-038). Not covered: a staging copy, Release, Monitor, and a change that fails review twice. | 2026-12-24 |
+| T12 | Can the owner run two ideas at once through the Product Owner, one chat each? | Not run | |
+| T13 | If the power goes in the middle of a build, does the work carry on by itself once the computer is back, with one worker per ticket? | Not run | |
+| T14 | Do wrap up, stop now and start up work, with nothing lost and nothing done twice? | Not run | |
+| T15 | Does a bug go from the owner's words to staging without a design approval? | Not run | |
+| T16 | Does cancelling an idea in the middle of a build stop its workers and close its open changes, with nothing deleted? | Not run | |
+
+## Reviews before the first live run
+
+Three independent reviews of D-044 to D-050, on paper and in simulation. No live bot took part. What they found led to the changes in D-044, D-045, D-048 and D-050 to D-054.
+
+| Review | Question | Result | Date |
+|---|---|---|---|
+| Walk-through | Does every flow work from start to finish if each bot follows its instructions? | Partly. Bugs, wrapping up, power cuts and cancelling mostly held together. A new app couldn't get live, and 14 problems were found. Main changes: set-up steps are tracked, an undo leads to a fix, "undo the last release" reaches someone, the next milestone is started, "stop now" reaches the Reviewer, and quick fixes don't wait. | 2026-12-24 |
+| Shutdown | If everything stops at any step, is the right bot told the right thing? | Yes for a normal run: seven kinds of work, cut off at 251 points. No where flows overlap: 10 problems. Main changes: an undo touches only its own release, a cancelled feature can't go live, milestones and set-up steps are understood, a short outage starts the first look again, and waiting for you no longer causes nagging. | 2026-12-24 |
+| Code | Do the scripts and the policy do what these decisions say? | Not always: 9 problems. Main changes: a cancelled piece can't be merged, a pull request's title can't get it past the staging rules, a damaged "stop" no longer reads as "working", `publish` can't put secrets online, and an old copy of a design can't replace a newer one. | 2026-12-24 |
+
+The same three reviewers then checked the fixes. All 33 problems were fixed, apart from small remainders in three. They found 17 rarer ones, one of them twice, mostly undos, quick fixes and new apps meeting each other, and those are fixed too. In the shutdown simulation, 4,354 cases across 13 kinds of work told one bot, with the right step.
+
+**Still not tested live:** T13 to T16, a real power cut, how Orca really continues chats after a restart, real updates to Linear, and putting a real new project online with `publish`.

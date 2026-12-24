@@ -1,0 +1,82 @@
+# CrewControl: for the agent that opens this repository
+
+CrewControl is a crew of eight Orca bots that build apps for an owner who isn't an engineer. This repository holds their instructions, the scripts they use and the installer. It isn't an app, and there's nothing to build.
+
+The person you're talking to is probably that owner. Use plain words: what to click and what they'll see. No file names, commands or jargon, unless they have to type them.
+
+If you are one of the eight crew bots, follow your own `SOUL.md`. Setting up isn't your job.
+
+## "Set up the crew"
+
+Also for "install this", "get this running" or "is it ready?".
+
+1. Run `./setup` in this folder. It starts with "The crew is ready" or "The crew isn't ready yet", shows what's done, and ends with one next step, marked **Agent** or **You**. It changes nothing. `./setup --json` gives the same facts as data.
+2. **Agent:** do that step yourself, exactly as printed. If it says "after the person's yes", ask first.
+3. **You:** that one is for the person. Give them that step in plain words: what to click, and what they should see. If there's a text to paste, give all of it, ready to copy. Then wait until they say it's done.
+   - If it's an install or something to type in a terminal, offer to do it for them, and do it after a yes. They still sign in, type passwords and press buttons themselves.
+4. Run `./setup` again, and go on with the next step.
+5. When it says "The crew is ready", go through step 4 of [SETUP.md](SETUP.md) with them, one setting at a time. The script can't see Orca's settings.
+6. Stop there. Tell them to open a **new** chat with the Product Owner and describe their first app.
+
+- Exit code 0 means ready, 1 means there's more to do (not a failure), 2 means an error. Missing Python is an ordinary **You** step, with exit code 1.
+- One step at a time. Never hand over the whole list.
+- Offer an optional step once. "No" or "later" is a fine answer.
+- On the New bot screen, warn them about **Skip**: it turns bots off. Settings → Bots → Enable bots turns them on again.
+- If a step comes back after it was done, say so and find out why. Don't go round it.
+- **They shouldn't answer a new bot's greeting** before step 3. Say so when they create the first one.
+- **Orca has to be closed and opened again** after Python is installed, or after the Mac learned where Claude Code is. Tell the person to come back to this chat afterwards and say "go on".
+- **A name is taken.** `./setup --yes` never touches a bot that isn't the crew's own. The person chooses: rename theirs in Orca, or let the crew have it. Only after they agree to the second, run `./setup --yes --replace <Name>`, with one `--replace` for each bot. The old instructions are kept as a backup.
+- **A name is nearly right.** Orca sees no difference between "designer" and "Designer", but the crew needs its own names exactly. The person renames the bot in Orca, as the step says. `--replace` doesn't help here.
+- **Regular checks use another CrewControl folder.** Ask for a yes, then follow [Moving](docs/runbook.md#moving). Correct the paths there before you make the checks again.
+- **The crew can't work on an app.** It still points to an old folder, a file is gone, or its settings have a mistake. The crew isn't ready until that's corrected. The step names the file and what's wrong. Correct only that.
+- **"Nothing was installed. Orca didn't say which bots it has."** Don't repeat `./setup --yes`. First do the step in the list about Orca, or about bots being switched off, even if it isn't the one named as next.
+- If it says this is a temporary copy, work in the main folder it names. The bots need a folder that stays.
+
+**"Update the crew":** `git pull`, then `./setup --yes`. If there are local changes in the way, stop and ask. It needs a folder that was cloned from a GitHub address. If this one wasn't, say so, and ask for the address.
+**"Share the crew":** `python3 scripts/share_copy.py <new folder>` makes a clean copy without the private files and the history. Ask before you put it online, and give the other person its GitHub address, never the folder. If it stops on a private detail, show the person what it found. If it has no list of private words, ask them for the names that must stay private, and write the list. Details are in [the runbook](docs/runbook.md#giving-the-crew-to-someone-else).
+**"Move the crew":** follow [Moving](docs/runbook.md#moving) in the runbook.
+
+## Ask first
+
+"Set up the crew" and "update the crew" cover `./setup` and `./setup --yes`. Get a clear yes before you:
+
+- install software, or sign in anywhere;
+- use `--replace`. It replaces the instructions of the person's own bot, and keeps a backup;
+- change an Orca or Mac setting;
+- create, change or delete anything online, or anything that could cost money;
+- delete a bot, an automation or a folder.
+
+## Never
+
+- **Go round the Create bot card.** The person makes the first bot and presses the button for the others. Don't create bot folders, write a `bot.json`, or press the button for them.
+- **Edit an installed `SOUL.md`,** or anything else in `~/.orca/bots`. Change the one in `bots/`, then run `./setup --yes`.
+- Give a crew bot another name. The others find it by its name. The only renames are the ones `./setup` asks the person for.
+- Loosen the block list, or work around something it refuses.
+- Ask for a password or key in the chat, or save one in a file.
+- Commit `.local/`, or put a real name, an email address or a path with someone's user name in a file here.
+
+## Where things are
+
+| Looking for | Go to |
+|---|---|
+| The person's guide | [SETUP.md](SETUP.md) |
+| The bots, and who messages whom | [crew.toml](crew.toml). In words: [docs/crew.md](docs/crew.md) |
+| Each bot's instructions | `bots/<bot>/SOUL.md` |
+| What bots may never do | `bots/shared/blocked-actions.json`, and this computer's own additions in `.local/blocked-actions.json` |
+| How the flow works. Source of truth. | [docs/design.md](docs/design.md) |
+| Why it works that way | [docs/decisions.md](docs/decisions.md) |
+| Setting up an app, testing, day-to-day use | [docs/runbook.md](docs/runbook.md) |
+| This computer's apps and their settings | `.local/projects.md`, `.local/<app>.toml` |
+
+## Changing CrewControl
+
+- A change to the flow starts as an idea and becomes a decision. The steps are at the top of [docs/decisions.md](docs/decisions.md).
+- `docs/design.md` and `docs/design.html` change together. So do `crew.toml`, `docs/crew.md` and the souls.
+- Python 3.11 or newer, standard library only. `setup` must run in the Mac's own bash, 3.2.
+- Run the tests before you say it's done. They need no network and no Orca:
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+- `./setup --yes` changes the live crew at once. After changing a soul, ask before you run it.

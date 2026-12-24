@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrewControl on Orca</title>
+<style>
+  html, body { margin: 0; background: var(--background, #fff); color: var(--foreground, #171717); }
+  body { font-family: var(--font-sans, system-ui, -apple-system, sans-serif); font-size: 14px; line-height: 1.45; }
+  .cc { --c-design: var(--chart-1, #2563eb); --c-plan: var(--chart-2, #0d9488); --c-pm: var(--chart-5, #e11d48); --c-build: var(--chart-3, #d97706); --c-review: var(--chart-4, #9333ea); --c-release: var(--chart-6, #0891b2); --c-monitor: var(--chart-7, #65a30d); --c-you: var(--primary, #171717); }
+  .muted { color: var(--muted-foreground, #737373); }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 32px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border, #e5e5e5); }
+  h2 .part { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted-foreground, #737373); margin-right: 6px; }
+  code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; background: var(--muted, #f5f5f5); padding: 1px 4px; border-radius: 4px; }
+  .lede { margin: 0 0 8px; max-width: 72ch; }
+  .note { font-size: 12px; margin-top: 8px; }
+  .box { border: 1px solid var(--border, #e5e5e5); border-radius: var(--radius, 8px); padding: 12px; background: var(--card, #fff); color: var(--card-foreground, #171717); font-size: 12.5px; }
+  .box h4 { margin: 0 0 6px; font-size: 13px; }
+  .box ul { margin: 0; padding-left: 16px; }
+  .box ul li { margin-bottom: 3px; }
+  .tag { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+
+  /* your role */
+  .role { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 640px) { .role { grid-template-columns: 1fr; } }
+  .role .box.do { border-top: 4px solid var(--c-plan); }
+  .role .box.dont { border-top: 4px solid var(--destructive, #dc2626); }
+
+  /* pipeline */
+  .pipe { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr 1fr auto 1fr; align-items: stretch; gap: 6px; }
+  @media (max-width: 760px) { .pipe { grid-template-columns: 1fr; } .gate { flex-direction: row; } }
+  .stage { min-width: 0; border: 1px solid var(--border, #e5e5e5); border-top: 4px solid var(--stage); border-radius: var(--radius, 8px); padding: 10px; background: var(--card, #fff); color: var(--card-foreground, #171717); }
+  .stage .num { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--stage); }
+  .stage h3 { margin: 2px 0 4px; font-size: 14px; }
+  .stage .who { font-size: 12px; }
+  .gate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; text-align: center; min-width: 58px; max-width: 76px; }
+  .thumb { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--c-you); display: flex; align-items: center; justify-content: center; font-size: 14px; background: var(--background, #fff); }
+  .gate b { display: block; }
+  .pm-band { margin-top: 6px; border-radius: var(--radius, 8px); padding: 6px 10px; font-size: 12px; border: 1px dashed var(--c-pm); color: var(--foreground, #171717); text-align: center; }
+  .pm-band b { color: var(--c-pm); }
+
+  /* crews */
+  .grid5 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .crew { border: 1px solid var(--border, #e5e5e5); border-left: 4px solid var(--stage); border-radius: var(--radius, 8px); padding: 12px; background: var(--card, #fff); color: var(--card-foreground, #171717); }
+  .crew h3 { margin: 0 0 2px; font-size: 15px; }
+  .crew .model { font-size: 11.5px; margin-bottom: 8px; }
+  .crew p { margin: 0 0 8px; font-size: 12.5px; }
+  .crew .never { font-size: 12px; color: var(--destructive, #dc2626); }
+  .crew.new { box-shadow: 0 0 0 2px var(--stage); }
+  .newtag { font-size: 10px; font-weight: 700; letter-spacing: .05em; color: var(--c-pm); text-transform: uppercase; }
+
+  /* tickets explainer */
+  .two { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+  @media (max-width: 640px) { .two { grid-template-columns: 1fr; } .two .arrow { transform: rotate(90deg); } }
+  .arrow { font-size: 20px; color: var(--muted-foreground, #737373); text-align: center; }
+
+  /* sizes */
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border, #e5e5e5); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted-foreground, #737373); }
+  thead th { color: var(--foreground, #171717); }
+
+  /* ladder */
+  .ladder { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 8px; align-items: stretch; }
+  @media (max-width: 760px) { .ladder { grid-template-columns: 1fr; } .ladder .arrow { transform: rotate(90deg); } }
+  .rung { border: 1px solid var(--border, #e5e5e5); border-radius: var(--radius, 8px); padding: 10px 12px; font-size: 12.5px; background: var(--card, #fff); color: var(--card-foreground, #171717); }
+  .rung .step { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+  .rung b { display: block; margin: 2px 0 4px; font-size: 13.5px; }
+  .rung.you { border: 2px solid var(--c-pm); }
+  .ladder .arrow { align-self: center; }
+  .dots { display: flex; gap: 4px; margin-top: 6px; }
+  .dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--c-review); opacity: .8; }
+
+  /* cards */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .card { border: 1px solid var(--border, #e5e5e5); border-radius: 12px; padding: 12px 14px; background: var(--card, #fff); color: var(--card-foreground, #171717); font-size: 12.5px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .card .from { font-size: 11px; display: flex; justify-content: space-between; margin-bottom: 6px; }
+  .card .from b { color: var(--c-pm); }
+  .card .from b.arch { color: var(--c-plan); }
+  .card h4 { margin: 0 0 6px; font-size: 14px; }
+  .card ul { margin: 0 0 8px; padding-left: 16px; }
+  .card .opt { border: 1px solid var(--border, #e5e5e5); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
+  .card .opt.rec { border-color: var(--c-plan); }
+  .card .opt small { color: var(--c-plan); font-weight: 600; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border, #e5e5e5); background: var(--muted, #f5f5f5); color: var(--foreground, #171717); }
+  .btn.primary { background: var(--primary, #171717); color: var(--primary-foreground, #fff); border-color: transparent; }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+  .shot { height: 54px; border-radius: 6px; border: 1px solid var(--border, #e5e5e5); display: flex; align-items: flex-end; padding: 4px 6px; font-size: 10.5px; }
+  .shot.light { background: #f4f4f5; color: #3f3f46; }
+  .shot.dark { background: #18181b; color: #e4e4e7; }
+  .check { color: var(--c-plan); font-weight: 700; margin-right: 4px; }
+
+  /* svg */
+  svg.flow { width: 100%; height: auto; display: block; }
+  svg.flow text { font-family: var(--font-sans, system-ui, sans-serif); }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; margin-top: 6px; }
+  .legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--muted-foreground, #737373); vertical-align: middle; margin-right: 6px; }
+  .legend i.bad { border-top: 2px dashed var(--destructive, #dc2626); }
+
+  /* policy */
+  .policy { display: grid; grid-template-columns: 1fr auto 1.4fr auto 1fr; gap: 10px; align-items: center; }
+  .box.hook { border: 2px solid var(--primary, #171717); }
+  .outcome { display: flex; flex-direction: column; gap: 8px; }
+  .ok, .no { border-radius: var(--radius, 8px); padding: 8px 10px; font-size: 12.5px; border: 1px solid var(--border, #e5e5e5); }
+  .ok b { color: var(--c-plan); }
+  .no b { color: var(--destructive, #dc2626); }
+  .statusbar { margin-top: 10px; display: inline-flex; gap: 12px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; padding: 6px 10px; border-radius: 6px; background: var(--secondary, #f5f5f5); color: var(--secondary-foreground, #171717); }
+  @media (max-width: 720px) { .policy { grid-template-columns: 1fr; } .policy .arrow { transform: rotate(90deg); } }
+
+  /* pipeline rows */
+  .rowlabel { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground, #737373); margin: 10px 0 4px; }
+  .pipe.ship { grid-template-columns: 1fr auto 1fr 1fr; }
+  @media (max-width: 760px) { .pipe.ship { grid-template-columns: 1fr; } }
+  /* environments */
+  .envs { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 8px; align-items: stretch; }
+  @media (max-width: 760px) { .envs { grid-template-columns: 1fr; } .envs .arrow { transform: rotate(90deg); } }
+  .env { border: 1px solid var(--border, #e5e5e5); border-radius: var(--radius, 8px); padding: 10px 12px; background: var(--card, #fff); color: var(--card-foreground, #171717); font-size: 12.5px; }
+  .env .br { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; color: var(--muted-foreground, #737373); }
+  .env b { display: block; font-size: 14px; margin: 2px 0 4px; }
+  .env.stg { border-top: 4px solid var(--c-monitor); }
+  .env.prd { border-top: 4px solid var(--c-release); }
+  .env.wip { border-top: 4px solid var(--c-build); }
+  .env .arrow { align-self: center; }
+  .envs .arrow { align-self: center; font-size: 12px; line-height: 1.3; }
+  .envs .arrow span { display: block; font-size: 20px; }
+  .hotfix { margin-top: 8px; font-size: 12px; border: 1px dashed var(--destructive, #dc2626); border-radius: var(--radius, 8px); padding: 6px 10px; }
+  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .sev { border: 1px solid var(--border, #e5e5e5); border-radius: var(--radius, 8px); padding: 10px 12px; font-size: 12.5px; background: var(--card, #fff); color: var(--card-foreground, #171717); }
+  .sev .lvl { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+  .sev b { display: block; margin: 2px 0 4px; font-size: 13.5px; }
+  .layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-top: 10px; }
+  .layer { border-left: 4px solid var(--c-monitor); background: var(--muted, #f5f5f5); color: var(--foreground, #171717); border-radius: 6px; padding: 8px 10px; font-size: 12px; }
+  .layer b { display: block; font-size: 12.5px; margin-bottom: 2px; }
+  .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+
+  /* saving, stopping, bugs */
+  .say { font-size: 14px; font-weight: 600; margin: 2px 0 4px; }
+  .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+  .grid4 .box { border-top: 4px solid var(--stage); }
+  .off { margin-top: 10px; font-size: 12.5px; border: 1px solid var(--destructive, #dc2626); border-radius: var(--radius, 8px); padding: 8px 12px; }
+  .scroll { overflow-x: auto; }
+  .yes { color: var(--c-plan); font-weight: 600; }
+  .nope { color: var(--destructive, #dc2626); font-weight: 600; }
+
+  /* rollout */
+  .road { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0; }
+  .phase { padding: 30px 10px 6px 0; position: relative; font-size: 12.5px; }
+  .phase::before { content: ""; position: absolute; top: 11px; left: 0; right: 0; height: 2px; background: var(--border, #e5e5e5); }
+  .phase .dot { position: absolute; top: 2px; left: 0; width: 20px; height: 20px; border-radius: 50%; background: var(--primary, #171717); color: var(--primary-foreground, #fff); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .phase b { display: block; margin-bottom: 2px; }
+  .phase .exit { font-size: 11.5px; margin-top: 4px; }
+
+  .decisions { counter-reset: d; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+  .decision { counter-increment: d; border: 1px solid var(--border, #e5e5e5); border-radius: var(--radius, 8px); padding: 10px 12px 10px 40px; position: relative; font-size: 12.5px; }
+  .decision::before { content: counter(d); position: absolute; left: 12px; top: 10px; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--c-pm); color: var(--c-pm); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .decision b { display: block; }
+  .decision .rec { display: block; margin-top: 4px; color: var(--c-plan); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="cc">
+
+<h1>CrewControl on Orca</h1>
+<p class="lede muted">You talk to one bot, the Product Owner, in words and pictures. Behind it, a staffed AI team designs it, works out how to build it, builds it, checks it, puts it on a practice copy for you to try, ships it and watches it live. You usually give two thumbs-ups. In between, you hear only when something needs you. If the computer stops at any moment, the crew picks up from its last save point. For now it takes on new projects only. To install it, open its repository in Orca and tell an agent "Set up the crew".</p>
+
+<h2><span class="part">Part 1</span>Your role: you run the business</h2>
+<div class="role">
+  <div class="box do">
+    <div class="tag" style="color:var(--c-plan)">You do</div>
+    <ul>
+      <li>Chat with the <b>Product Owner</b>, one chat per idea</li>
+      <li>Say <b>"this is what I want"</b> to the design doc</li>
+      <li>Look at a plan only when it changes, grows, costs or asks something</li>
+      <li>Try it on staging, then 👍 <b>"ship it"</b></li>
+      <li>Pick an option on the rare <b>Blocked</b> card</li>
+      <li>Report a bug in your own words, or cancel an idea at any stage</li>
+      <li>Say <b>"wrap up"</b>, <b>"stop now"</b> or <b>"start up"</b></li>
+    </ul>
+  </div>
+  <div class="box dont">
+    <div class="tag" style="color:var(--destructive,#dc2626)">You never have to</div>
+    <ul>
+      <li>Read code or review pull requests</li>
+      <li>Choose between technical designs</li>
+      <li>Referee builders and reviewers</li>
+      <li>Learn what a branch, test or SHA is</li>
+      <li>Deploy, undo a release or read error logs</li>
+      <li>Go from bot to bot to see who needs you, or chase one that's gone quiet</li>
+      <li>Watch the work happen</li>
+    </ul>
+  </div>
+</div>
+<p class="note muted">Every message to you is in plain language: what you'll see and get, never how it's built. Choices come as two or three options with a recommendation.</p>
+
+<h2>Who chases whom</h2>
+<div class="two">
+  <div class="box" style="border-top:4px solid var(--c-you)">
+    <h4>Product Owner <span class="muted">until the plan is approved</span></h4>
+    <ul>
+      <li>Chases the Designer and the Architect</li>
+      <li>For a bug: until its tickets are written</li>
+      <li>After that it can look at everything, but it doesn't micromanage building</li>
+    </ul>
+  </div>
+  <div class="arrow">→</div>
+  <div class="box" style="border-top:4px solid var(--c-pm)">
+    <h4>Project Manager <span class="muted">from then until it's live</span></h4>
+    <ul>
+      <li>Chases the Builder, Reviewer, Release bot and Monitor</li>
+      <li>Chases the Architect when a ticket is with it</li>
+      <li>After two nudges with no progress, it comes to you</li>
+    </ul>
+  </div>
+</div>
+
+<h2>The pipeline</h2>
+<div class="rowlabel">Make it</div>
+<div class="pipe" style="grid-template-columns: 1fr auto 1fr auto 1fr 1fr;">
+  <div class="stage" style="--stage: var(--c-design)">
+    <div class="num">1 · Design</div>
+    <h3>Designer + you</h3>
+    <div class="who muted">Back and forth in words and mockups → design doc</div>
+  </div>
+  <div class="gate"><div class="thumb">✎</div><b>G1</b><span class="muted">"This is what I want"</span></div>
+  <div class="stage" style="--stage: var(--c-plan)">
+    <div class="num">2 · Plan</div>
+    <h3>Architect</h3>
+    <div class="who muted">Designs the build, self-reviews in loops, writes all tickets</div>
+  </div>
+  <div class="gate"><div class="thumb">👍</div><b>G2</b><span class="muted">Product Owner checks it matches</span></div>
+  <div class="stage" style="--stage: var(--c-build)">
+    <div class="num">3 · Build</div>
+    <h3>Builder</h3>
+    <div class="who muted">One worker per ticket, one pull request each</div>
+  </div>
+  <div class="stage" style="--stage: var(--c-review)">
+    <div class="num">4 · Review</div>
+    <h3>Reviewer</h3>
+    <div class="who muted">Tests it with the latest version, tries to break it. Two tries, then the Architect</div>
+  </div>
+</div>
+<div class="rowlabel">Ship it</div>
+<div class="pipe ship">
+  <div class="stage" style="--stage: var(--c-monitor)">
+    <div class="num">5 · Staging</div>
+    <h3>You try it</h3>
+    <div class="who muted">Feature goes onto the practice copy; Monitor checks it; you get a link</div>
+  </div>
+  <div class="gate"><div class="thumb">👍</div><b>G3</b><span class="muted">"Tried it. Ship it"</span></div>
+  <div class="stage" style="--stage: var(--c-release)">
+    <div class="num">6 · Release</div>
+    <h3>Release bot</h3>
+    <div class="who muted">Backup, then live for users, with plain release notes</div>
+  </div>
+  <div class="stage" style="--stage: var(--c-monitor)">
+    <div class="num">7 · Watch</div>
+    <h3>Monitor</h3>
+    <div class="who muted">30-minute close watch, then around the clock. Undo if it breaks.</div>
+  </div>
+</div>
+<div class="pm-band"><b>Project Manager</b> runs stages 3–7: starts tickets in order, tracks them, counts rounds, prepares your cards. The <b>Product Owner</b> brings them to you.</div>
+
+<h2>The team: eight Orca bots</h2>
+<div class="grid5">
+  <div class="crew new" style="--stage: var(--c-you)">
+    <div class="newtag" style="color:var(--c-you)">New</div>
+    <h3>Product Owner</h3><div class="model muted">Opus · high</div>
+    <p>Your one contact. Takes your ideas to the team, brings back designs and questions one at a time, approves plans that match, and knows where everything stands.</p>
+    <div class="never">Never approves a design, spending or going live for you</div>
+  </div>
+  <div class="crew" style="--stage: var(--c-design)">
+    <h3>Designer</h3><div class="model muted">Opus · high</div>
+    <p>Turns your idea into pictures and a design. Asks one question at a time. For a new look, shows four or more rough directions, then one you can click. Writes the design doc like a product brief.</p>
+    <div class="never">Never decides how it's built</div>
+  </div>
+  <div class="crew" style="--stage: var(--c-plan)">
+    <h3>Architect</h3><div class="model muted">Fable · high · with a critic</div>
+    <p>Designs everything needed, has a second model pick it apart up to 3 times, writes every ticket and keeps them small, and sums it up on one page.</p>
+    <div class="never">Never asks you technical questions</div>
+  </div>
+  <div class="crew new" style="--stage: var(--c-pm)">
+    <div class="newtag">New</div>
+    <h3>Project Manager</h3><div class="model muted">Sonnet · medium</div>
+    <p>Runs the tickets to done. Manages every handoff between Builder and Reviewer, merges, and prepares the cards that need you.</p>
+    <div class="never">Never codes or makes technical calls</div>
+  </div>
+  <div class="crew" style="--stage: var(--c-build)">
+    <h3>Builder</h3><div class="model muted">Sonnet lead · Opus workers</div>
+    <p>One worker and private workspace per ticket. Fixes what the Reviewer finds, then asks for another look. A fresh worker takes over when one gets stuck.</p>
+    <div class="never">Never merges or changes the plan</div>
+  </div>
+  <div class="crew" style="--stage: var(--c-review)">
+    <h3>Reviewer</h3><div class="model muted">Fable · high · + Codex</div>
+    <p>Checks every pull request, tries to break it, verifies a second opinion. Takes the screenshots for your acceptance pack.</p>
+    <div class="never">Never edits the code</div>
+  </div>
+  <div class="crew new" style="--stage: var(--c-release)">
+    <div class="newtag" style="color:var(--c-release)">New</div>
+    <h3>Release</h3><div class="model muted">Opus · high</div>
+    <p>Sets up hosting and both copies of the app. Ships after your 👍, backs up first, undoes a bad release at once.</p>
+    <div class="never">Never ships without your 👍 or skips staging</div>
+  </div>
+  <div class="crew new" style="--stage: var(--c-monitor)">
+    <div class="newtag" style="color:var(--c-monitor)">New</div>
+    <h3>Monitor</h3><div class="model muted">Sonnet · medium · + watchers</div>
+    <p>Tests staging and production like a user, watches errors and uptime, and raises the alarm early.</p>
+    <div class="never">Never changes anything. Can only ask for an undo.</div>
+  </div>
+</div>
+
+<h2>Who makes the tickets?</h2>
+<div class="two">
+  <div class="box" style="border-top:4px solid var(--c-plan)">
+    <h4>Architect <span class="muted">writes them</span></h4>
+    <ul>
+      <li>Splitting a design into buildable pieces is engineering work</li>
+      <li>Puts them in order and makes sure no two touch the same file</li>
+      <li>Each ticket is tied to one "how we'll know it's done" line</li>
+      <li>The critic checks the tickets cover the whole design</li>
+    </ul>
+  </div>
+  <div class="arrow">→</div>
+  <div class="box" style="border-top:4px solid var(--c-pm)">
+    <h4>Project Manager <span class="muted">runs them</span></h4>
+    <ul>
+      <li>Starts work in order, within plan and capacity limits</li>
+      <li>Tracks progress and notices stalls</li>
+      <li>Merges each piece once it passes review</li>
+      <li>Prepares the cards you see</li>
+    </ul>
+  </div>
+</div>
+<p class="note muted">Without a Project Manager, that second column falls to you. It replaces the old "Director" role, which was already most of this job.</p>
+
+<h2>Sizes: from a color change to a new product</h2>
+<table>
+  <thead><tr><th></th><th>Tweak</th><th>Feature</th><th>Foundation</th></tr></thead>
+  <tbody>
+    <tr><th>Examples</th><td>Color, wording, spacing</td><td>New screen, setting or flow</td><td>New product, big rebuild</td></tr>
+    <tr><th>Design doc</th><td>A few lines and a screenshot</td><td>Full doc with mockups</td><td>Full doc, phased</td></tr>
+    <tr><th>Architect</th><td>One pass, 1–2 tickets</td><td>Up to 3 critic loops</td><td>Critic loops, split into milestones, planned one at a time</td></tr>
+    <tr><th>Your 👍s</th><td>Design, then "ship it"</td><td>Design, then "ship it"</td><td>Design once, then "ship it" per milestone</td></tr>
+    <tr><th>You see</th><td>Before / after screenshot</td><td>Acceptance pack</td><td>Acceptance pack per milestone</td></tr>
+  </tbody>
+</table>
+
+<h2>Bugs and cancelling</h2>
+<div class="grid3">
+  <div class="sev" style="border-top:4px solid var(--c-plan)"><div class="lvl" style="color:var(--c-plan)">It should already work</div><b>A bug: straight in</b>It used to work, or an approved design or your own words say it should. No design to approve. The Architect writes a short plan with examples and one or two tickets, then build, review and staging. You still give the final OK.</div>
+  <div class="sev" style="border-top:4px solid var(--c-design)"><div class="lvl" style="color:var(--c-design)">It would look or act differently</div><b>A design change</b>Fixing it changes what you agreed to see. It goes to the Designer and needs your 👍.</div>
+  <div class="sev" style="border-top:4px solid var(--destructive,#dc2626)"><div class="lvl" style="color:var(--destructive,#dc2626)">The live app is down</div><b>An incident</b>The Product Owner passes your words straight to the Monitor. Undo comes first.</div>
+</div>
+<p class="note muted">Once you cancel an idea, nothing of it starts or merges.</p>
+<table style="margin-top:12px">
+  <thead><tr><th>Cancel an idea while it's…</th><th>What the team does</th></tr></thead>
+  <tbody>
+    <tr><th>Being designed or planned</th><td>The Designer and the Architect stop</td></tr>
+    <tr><th>Being built</th><td>Workers stop and open changes are closed. Nothing is deleted.</td></tr>
+    <tr><th>On staging</th><td>The Release bot takes it back out. Nothing goes live until it has.</td></tr>
+    <tr><th>Already live</th><td>Removing it is a new idea</td></tr>
+  </tbody>
+</table>
+
+<h2>When the team gets stuck</h2>
+<div class="ladder">
+  <div class="rung" style="border-top:4px solid var(--c-review)">
+    <div class="step" style="color:var(--c-review)">Rounds 1–2</div>
+    <b>Builder ⇄ Reviewer</b>
+    Reviewer says what to fix; the same builder fixes it. Every verdict is numbered.
+    <div class="dots"><i></i><i></i></div>
+  </div>
+  <div class="arrow">→</div>
+  <div class="rung" style="border-top:4px solid var(--c-plan)">
+    <div class="step" style="color:var(--c-plan)">Round 3</div>
+    <b>Architect makes the call</b>
+    Looks at the whole approach: change it, split the piece, accept it with a follow-up, or drop it. A fresh builder gets one more try. Accepted work is checked once more.
+  </div>
+  <div class="arrow">→</div>
+  <div class="rung you">
+    <div class="step" style="color:var(--c-pm)">Only then</div>
+    <b>Blocked card to you</b>
+    Still stuck, or it's a product question only you can answer. Options, with a recommendation. The Architect turns your answer into a new ticket.
+  </div>
+</div>
+
+<h2>Two copies of your app</h2>
+<div class="envs">
+  <div class="env wip">
+    <div class="br">feature/&lt;name&gt;</div>
+    <b>Being built</b>
+    Each feature in its own workspace. Built, reviewed, tested as a whole. Nobody sees it yet.
+  </div>
+  <div class="arrow"><span>→</span>whole feature passes review</div>
+  <div class="env stg">
+    <div class="br">develop</div>
+    <b>Staging · for you</b>
+    Same hosting as the real app. Fake data, test payments, no real emails. A private link you can try. One new feature at a time.
+  </div>
+  <div class="arrow"><span>→</span>your 👍</div>
+  <div class="env prd">
+    <div class="br">main</div>
+    <b>Production · for users</b>
+    Updates automatically when the Release bot merges. Backed up first. Live checks run at once; a failure undoes it by itself.
+  </div>
+</div>
+<div class="hotfix"><b style="color:var(--destructive,#dc2626)">Quick-fix lane</b> · For something urgent in production, undo comes first. If undoing can't fix it, a fix is built straight off production. The Reviewer checks it, you tap once, it goes live, and the fix is copied back into staging. It never waits behind other work.</div>
+
+<h2>When something breaks</h2>
+<div class="grid3">
+  <div class="sev" style="border-top:4px solid var(--destructive,#dc2626)"><div class="lvl" style="color:var(--destructive,#dc2626)">Down or data at risk</div><b>Undone at once, automatically</b>Incident card right away: what broke, that it's undone, what's next.</div>
+  <div class="sev" style="border-top:4px solid var(--c-build)"><div class="lvl" style="color:var(--c-build)">A main feature broken</div><b>Undo, or a quick fix</b>Incident card. A quick fix needs one tap from you.</div>
+  <div class="sev" style="border-top:4px solid var(--border,#e5e5e5)"><div class="lvl muted">Something small</div><b>A fix ticket, normal flow</b>You can ask about it any time.</div>
+</div>
+<div class="layers">
+  <div class="layer"><b>Scripted live checks</b>Key journeys tested every 15 minutes and after every deploy. Costs no AI.</div>
+  <div class="layer"><b>Alerts</b>Error tracker and uptime service wake the Monitor.</div>
+  <div class="layer"><b>AI walk-throughs</b>After each release and daily, in a real browser, with a test account. The first of each week also brings a report, and a check that staging still matches the live app.</div>
+  <div class="layer"><b>30-minute watch</b>After each release: errors, uptime and speed compared with before.</div>
+</div>
+<p class="note muted"><b>After an undo,</b> the Architect gets the fix. You're never offered the broken version again. You can ask for an undo yourself: "undo the last release".</p>
+<p class="note muted">Testing in production never touches real users: test account only, test-mode payments, no emails or texts to real people, no load tests.</p>
+
+<h2>Stopping, starting and power cuts</h2>
+<div class="grid4">
+  <div class="box" style="--stage:var(--c-build)"><div class="tag muted">You say</div><div class="say">"Wrap up"</div>Nothing new starts. Work already in review finishes its step, the rest is saved and parked. Aims for 30 minutes, then parks whatever is left. You hear when it's safe to turn off.</div>
+  <div class="box" style="--stage:var(--destructive,#dc2626)"><div class="tag muted">You say</div><div class="say">"Stop now"</div>Workers save what they have and stop, reviews and fix tickets being written included. Nothing is finished first.</div>
+  <div class="box" style="--stage:var(--c-plan)"><div class="tag muted">You say</div><div class="say">"Start up"</div>You hear where each idea stands. The crew carries on from its save points.</div>
+  <div class="box" style="--stage:var(--muted-foreground,#737373)"><div class="tag muted">You say nothing</div><div class="say">The power went</div>When the computer is back, a roll call finds what stopped and gets it moving. That should take 20 to 40 minutes, or up to 80 for designs, plans and reviews.</div>
+</div>
+<div class="off"><b style="color:var(--destructive,#dc2626)">While the crew is off, nobody responds to problems in your live app.</b> One thing still works, because it doesn't run on this computer: a release that fails its checks right after going live is undone by itself. If the crew is stopped but the computer is on, a bad release can still be undone, but a quick fix waits until you say "start up".</div>
+
+<h2>What reaches you</h2>
+<div class="cards">
+  <div class="card">
+    <div class="from"><b class="arch">Product Owner · design</b><span class="muted">G1</span></div>
+    <h4>Dark mode: is this what you want?</h4>
+    <ul>
+      <li>A switch in Settings turns the whole app dark</li>
+      <li>It remembers your choice</li>
+      <li>Charts get darker colors that stay readable</li>
+    </ul>
+    <div class="muted" style="margin-bottom:8px">With pictures you can click through</div>
+    <div class="btns"><span class="btn primary">👍 Looks right</span><span class="btn">Not quite…</span></div>
+  </div>
+  <div class="card">
+    <div class="from"><b>Product Owner · blocked</b><span class="muted">rare</span></div>
+    <h4>Saving settings on slow connections</h4>
+    <div class="muted" style="margin-bottom:8px">The team tried 3 times. It needs a choice from you. Everything else keeps moving.</div>
+    <div class="opt rec"><b>A.</b> Show "Saving…" until it's done <small>Recommended</small></div>
+    <div class="opt"><b>B.</b> Save only when you press Save</div>
+    <div class="opt"><b>C.</b> Leave it out for now</div>
+  </div>
+  <div class="card">
+    <div class="from"><b>Product Owner · acceptance</b><span class="muted">G3</span></div>
+    <h4>Dark mode is ready to try</h4>
+    <div class="muted" style="margin-bottom:6px">On staging: <u>staging link</u> · sign in as the test user</div>
+    <div class="shots"><div class="shot light">Before</div><div class="shot dark">After</div></div>
+    <div><span class="check">✓</span>When I flip the switch, the app turns dark</div>
+    <div><span class="check">✓</span>When I come back tomorrow, it's still dark</div>
+    <div style="margin-bottom:8px"><span class="check">✓</span>When I open a chart, I can read it</div>
+    <div class="btns"><span class="btn primary">👍 Ship it</span><span class="btn">Not quite…</span></div>
+  </div>
+  <div class="card">
+    <div class="from"><b>Product Owner · it's live</b><span class="muted">after release</span></div>
+    <h4>Dark mode is live</h4>
+    <ul>
+      <li>Everyone can now switch the app to dark in Settings</li>
+      <li>30-minute watch: no new errors, speed unchanged</li>
+    </ul>
+    <div class="muted">Nothing for you to do.</div>
+  </div>
+  <div class="card" style="border-color:var(--destructive,#dc2626)">
+    <div class="from"><b>Product Owner · incident</b><span class="muted">rare</span></div>
+    <h4>Sign-in stopped working for 4 minutes</h4>
+    <ul>
+      <li>Caught by the live checks right after the 2:10 pm release</li>
+      <li>Undone automatically; sign-in works again</li>
+      <li>No data was affected</li>
+    </ul>
+    <div class="muted" style="margin-bottom:8px">The team is finding the cause. The fix comes back through staging.</div>
+    <div class="btns"><span class="btn primary">Got it</span></div>
+  </div>
+</div>
+<p class="note muted">Also: <b>Quick fix</b> (one tap to ship an urgent fix) and <b>Set-up step</b> (step-by-step when a new project needs your account or card). Shown in Orca's <b>Needs you</b>, and in Slack with buttons if you want. "Not quite…" goes to the Architect if the build missed the design, or to the Designer if you've changed your mind. If you want to drop the idea, it's cancelled.</p>
+
+<h2><span class="part">Part 2</span>Under the hood: who wakes whom while building</h2>
+<svg class="flow" viewBox="0 0 900 350" role="img" aria-label="Handoffs between you, the Product Owner, the building bots, Linear, workers and GitHub">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--muted-foreground,#737373)"/></marker>
+    <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--destructive,#dc2626)"/></marker>
+  </defs>
+  <g style="stroke:var(--muted-foreground,#737373);stroke-width:1.6;fill:none">
+    <path d="M385,30 L80,146" marker-start="url(#ah)" marker-end="url(#ah)"/>
+    <path d="M142,170 L186,170" marker-end="url(#ah)"/>
+    <path d="M270,148 L410,56" marker-end="url(#ah)"/>
+    <path d="M322,170 L366,170" marker-end="url(#ah)"/>
+    <path d="M470,56 L470,146" marker-end="url(#ah)"/>
+    <path d="M502,170 L546,170" marker-end="url(#ah)"/>
+    <path d="M615,192 L615,286" marker-end="url(#ah)"/>
+    <path d="M682,308 L728,308" marker-end="url(#ah)"/>
+    <path d="M770,148 Q712,112 652,148" marker-end="url(#ah)"/>
+    <path d="M820,148 Q680,30 505,150" marker-end="url(#ah)"/>
+    <path d="M682,172 L726,172" marker-end="url(#ah)"/>
+    <path d="M255,192 L255,286" marker-end="url(#ah)"/>
+  </g>
+  <path d="M322,296 L546,190" style="stroke:var(--destructive,#dc2626);stroke-width:1.6;fill:none;stroke-dasharray:5 4" marker-end="url(#ahb)"/>
+
+  <g style="font-size:11px;fill:var(--muted-foreground,#737373)">
+    <text x="200" y="84" text-anchor="middle">ideas + mockups</text>
+    <text x="164" y="160" text-anchor="middle">G1</text>
+    <text x="330" y="128">plan brief</text>
+    <text x="344" y="160" text-anchor="middle">G2</text>
+    <text x="478" y="102">status · cards</text>
+    <text x="524" y="160" text-anchor="middle">start</text>
+    <text x="623" y="232">worker</text>
+    <text x="623" y="246">per ticket</text>
+    <text x="705" y="280" text-anchor="middle">opens PR</text>
+    <text x="711" y="140" text-anchor="middle">FIX</text>
+    <text x="705" y="208" text-anchor="middle">every review</text>
+    <text x="690" y="64" text-anchor="middle">PASS → PM merges</text>
+    <text x="263" y="240">writes tickets</text>
+  </g>
+  <text x="182" y="302" text-anchor="end" style="font-size:11px;fill:var(--destructive,#dc2626)">✕ your own Linear changes</text>
+  <text x="182" y="316" text-anchor="end" style="font-size:11px;fill:var(--destructive,#dc2626)">never wake a bot</text>
+
+  <g style="font-size:12.5px;font-weight:600">
+    <rect x="385" y="14" width="140" height="40" rx="8" style="fill:var(--background,#fff);stroke:var(--foreground,#171717);stroke-width:2"/>
+    <text x="455" y="39" text-anchor="middle" style="fill:var(--foreground,#171717)">You ⇄ Prod. Owner</text>
+    <rect x="10" y="148" width="130" height="44" rx="8" style="fill:var(--background,#fff);stroke:var(--chart-1,#2563eb);stroke-width:2"/>
+    <text x="75" y="175" text-anchor="middle" style="fill:var(--foreground,#171717)">Designer</text>
+    <rect x="190" y="148" width="130" height="44" rx="8" style="fill:var(--background,#fff);stroke:var(--chart-2,#0d9488);stroke-width:2"/>
+    <text x="255" y="175" text-anchor="middle" style="fill:var(--foreground,#171717)">Architect</text>
+    <rect x="370" y="148" width="130" height="44" rx="8" style="fill:var(--background,#fff);stroke:var(--chart-5,#e11d48);stroke-width:2"/>
+    <text x="435" y="175" text-anchor="middle" style="fill:var(--foreground,#171717)">Project Manager</text>
+    <rect x="550" y="148" width="130" height="44" rx="8" style="fill:var(--background,#fff);stroke:var(--chart-3,#d97706);stroke-width:2"/>
+    <text x="615" y="175" text-anchor="middle" style="fill:var(--foreground,#171717)">Builder</text>
+    <rect x="730" y="148" width="130" height="44" rx="8" style="fill:var(--background,#fff);stroke:var(--chart-4,#9333ea);stroke-width:2"/>
+    <text x="795" y="175" text-anchor="middle" style="fill:var(--foreground,#171717)">Reviewer</text>
+  </g>
+  <g style="font-size:12px">
+    <rect x="190" y="288" width="130" height="40" rx="8" style="fill:var(--muted,#f5f5f5);stroke:var(--border,#e5e5e5)"/>
+    <text x="255" y="312" text-anchor="middle" style="fill:var(--foreground,#171717)">Linear</text>
+    <rect x="550" y="288" width="130" height="40" rx="8" style="fill:var(--muted,#f5f5f5);stroke:var(--border,#e5e5e5)"/>
+    <text x="615" y="312" text-anchor="middle" style="fill:var(--foreground,#171717)">Workers</text>
+    <rect x="730" y="288" width="130" height="40" rx="8" style="fill:var(--muted,#f5f5f5);stroke:var(--border,#e5e5e5)"/>
+    <text x="795" y="312" text-anchor="middle" style="fill:var(--foreground,#171717)">GitHub</text>
+  </g>
+</svg>
+<div class="legend muted"><span><i></i>fires: direct message, schedule or a Needs you card</span><span><i class="bad"></i>does not fire: bots act as you</span><span>Linear: one workspace per app, one main ticket per idea. Every bot reads and updates it. It's a copy.</span><span>Second failed review: Reviewer → <code>@Architect</code></span><span>Whole feature didn't pass: PM → <code>@Architect</code>, for fix tickets</span><span>You report a broken app: Prod. Owner → <code>@Monitor</code> → PM → Prod. Owner, with the answer</span><span>After G3: PM → <code>@Release</code> → <code>@Monitor</code></span></div>
+
+<p class="note muted">Every bot, and who messages whom: <code>docs/crew.md</code>.</p>
+
+<h2>Every handoff is a save point</h2>
+<div class="ladder">
+  <div class="rung" style="border-top:4px solid var(--c-plan)">
+    <div class="step" style="color:var(--c-plan)">Always</div>
+    <b>Record first, then send</b>
+    Each step is written down before the message goes out. The ledger and GitHub decide; Linear is a copy. Your answers to cards are saved too.
+  </div>
+  <div class="arrow">→</div>
+  <div class="rung" style="border-top:4px solid var(--c-monitor)">
+    <div class="step" style="color:var(--c-monitor)">Every 10 minutes</div>
+    <b>Roll call</b>
+    A script compares each idea and ticket with its last save point. It uses no AI, and wakes a bot only for a stall: 20 minutes without progress, 45 for design and planning, 60 for a review.
+  </div>
+  <div class="arrow">→</div>
+  <div class="rung" style="border-top:4px solid var(--c-pm)">
+    <div class="step" style="color:var(--c-pm)">Still stuck 5+ minutes later</div>
+    <b>One nudge</b>
+    It looks twice, because Orca continues cut-off chats by itself after a restart. After two nudges, it comes to you. It doesn't nag about something you already have a card for.
+  </div>
+</div>
+<div class="scroll">
+<table style="margin-top:12px">
+  <thead><tr><th>Where a ticket was</th><th>Who has it</th><th>What gets it moving</th></tr></thead>
+  <tbody>
+    <tr><th>Not started</th><td>Project Manager</td><td>Goes to the Builder when its turn comes</td></tr>
+    <tr><th>Being built</th><td>Builder</td><td>Continue the worker, or restart it</td></tr>
+    <tr><th>Waiting for review</th><td>Reviewer</td><td>Ask the Reviewer again</td></tr>
+    <tr><th>In review</th><td>Reviewer</td><td>Ask for the review again, from its beginning</td></tr>
+    <tr><th>Being fixed</th><td>Builder</td><td>Send the worker the Reviewer's list again</td></tr>
+    <tr><th>With the Architect</th><td>Architect</td><td>Ask the Architect again</td></tr>
+    <tr><th>Being rebuilt after the Architect's call</th><td>Builder</td><td>Start the fresh worker</td></tr>
+    <tr><th>Passed</th><td>Project Manager</td><td>Test again if other work landed, then merge</td></tr>
+    <tr><th>Merged or cancelled</th><td>–</td><td>Nothing to do</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note muted">A step that was cut off may start again from its beginning. Steps that were finished aren't repeated. The Release bot's set-up steps for a new app are saved the same way. All this has been reviewed and simulated, but not tried with live bots yet.</p>
+
+<h2>Limits the team works within</h2>
+<p class="note muted">For now each bot makes these checks itself, before it starts or merges anything. The plugin that will enforce them is planned, not built yet.</p>
+<div class="policy">
+  <div class="box">
+    <h4>Every way work starts</h4>
+    <ul><li>New chat or tab</li><li><code>orca</code> command line</li><li>Bots and automations</li><li>Workers</li><li>Merges and releases</li></ul>
+  </div>
+  <div class="arrow">→</div>
+  <div class="box hook">
+    <h4>The policy checks</h4>
+    <ul>
+      <li>Stopped, wrapping up or paused? Plan limit hit?</li>
+      <li>Too many builders or open pull requests?</li>
+      <li>Past the review-round limit without an Architect call?</li>
+      <li>Has other work landed since this was tested?</li>
+      <li>Merging something cancelled, or without a pass? Staging already holding a feature for you?</li>
+      <li>Releasing without your 👍, without passing live checks on staging, or during a serious incident?</li>
+      <li>Undo is always allowed.</li>
+    </ul>
+    <div class="muted" style="font-size:11.5px;margin-top:6px">If anything is unknown or broken, the answer is no.</div>
+  </div>
+  <div class="arrow">→</div>
+  <div class="outcome">
+    <div class="ok"><b>Allowed</b><br>Within every limit</div>
+    <div class="no"><b>Refused, with a reason</b><br>Told to you in plain words when it needs you</div>
+  </div>
+</div>
+<p class="note muted">Only you can change a limit, pause and un-pause a project, or stop and resume its releases. Tell the Product Owner, and the Project Manager changes that one setting.</p>
+<div class="scroll">
+<table style="margin-top:12px">
+  <thead><tr><th>What the crew may do</th><th>Working</th><th>Wrapping up</th><th>Stopped</th></tr></thead>
+  <tbody>
+    <tr><th>Start a new design, plan or ticket</th><td class="yes">Yes</td><td class="nope">No</td><td class="nope">No</td></tr>
+    <tr><th>Finish fixes and reviews on an open pull request</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="nope">No</td></tr>
+    <tr><th>Merge into a feature or staging</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="nope">No</td></tr>
+    <tr><th>Release to your users</th><td class="yes">Yes</td><td class="nope">No: it needs a 30-minute watch</td><td class="nope">No</td></tr>
+    <tr><th>Quick fix with your 👍</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="nope">No</td></tr>
+    <tr><th>Monitor and Release during a serious incident</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes, if the computer is on</td></tr>
+    <tr><th>Undo</th><td class="yes">Always</td><td class="yes">Always</td><td class="yes">Always</td></tr>
+  </tbody>
+</table>
+</div>
+<div class="statusbar">Dark mode · 3 of 5 done · Needs you: 0 · Plan 41%</div>
+
+<h2>Orca does most of it</h2>
+<div class="split">
+  <div class="box">
+    <div class="tag muted">Native in Orca</div>
+    <ul>
+      <li>Bots with soul, memory, <b>Needs you</b> and direct messages</li>
+      <li>Event automations: GitHub, Slack, schedules</li>
+      <li>Orchestration runs, task graphs, workers</li>
+      <li>A private workspace per worker</li>
+      <li>Linear tickets and links, through one connection for every bot</li>
+      <li>Design Mode, HTML preview, chat visuals</li>
+      <li>Plugin hooks, status bar, sidebar panels</li>
+    </ul>
+  </div>
+  <div class="box" style="border-color:var(--primary,#171717)">
+    <div class="tag">CrewControl adds</div>
+    <ul>
+      <li>Eight souls: job, inputs, outputs, never-do</li>
+      <li>Set-up from the repository: <code>./setup</code> shows the one next step</li>
+      <li>Templates: project facts, design doc, plan, plan brief, ticket, verdict, Blocked card, acceptance pack</li>
+      <li>The plain-language rule and the escalation ladder</li>
+      <li>Save points, the roll call, and wrap up, stop now and start up</li>
+      <li>Policy (plugin planned): crew state, plan limits, capacity, rounds, merges, releases</li>
+      <li>Deploy contract and pipeline templates for any host</li>
+      <li>Handoff wiring that avoids the self-trigger trap</li>
+    </ul>
+  </div>
+  <div class="box" style="border-color:var(--destructive,#dc2626)">
+    <div class="tag" style="color:var(--destructive,#dc2626)">Settings to flip first</div>
+    <ul>
+      <li><b>Keep computer awake: on</b></li>
+      <li><b>Resume chats when usage limits reset: off</b></li>
+      <li><b>Allow publishing public artifact links: off</b></li>
+      <li>Already right on a new Orca: full access, no switching accounts by itself, and running chats resume on restart</li>
+      <li>Block list for actions that are hard to undo</li>
+      <li>GitHub: rules on main, develop, feature and hotfix branches</li>
+      <li>GitHub: separate staging and production secrets</li>
+    </ul>
+  </div>
+</div>
+
+<h2>Setting it up on a Mac</h2>
+<div class="road">
+  <div class="phase"><span class="dot">1</span><b>Install Orca</b><span class="muted">You sign in, open the repository and say "Set up the crew"</span></div>
+  <div class="phase"><span class="dot">2</span><b>First bot</b><span class="muted">You make the ProductOwner by hand</span></div>
+  <div class="phase"><span class="dot">3</span><b>The other seven</b><span class="muted">It offers them. You press Create bot. The agent installs their instructions.</span></div>
+  <div class="phase"><span class="dot">4</span><b>Settings</b><span class="muted">You change three in Orca</span></div>
+  <div class="phase"><span class="dot">5</span><b>Linear</b><span class="muted">Optional, one workspace per app</span></div>
+  <div class="phase"><span class="dot">6</span><b>First app</b><span class="muted">You tell the Product Owner</span></div>
+</div>
+<p class="note muted">Chats, what the bots remember, and the record of your approvals stay on the computer they were made on. The guide is <code>SETUP.md</code>.</p>
+
+<h2>Rollout</h2>
+<div class="road">
+  <div class="phase"><span class="dot">0</span><b>Harden</b><span class="muted">Settings, bots, handoff tests</span></div>
+  <div class="phase"><span class="dot">1</span><b>Dashboard</b><span class="muted">Read-only status</span><div class="exit">Exit: matches reality for a week</div></div>
+  <div class="phase"><span class="dot">2</span><b>Design + Plan</b><span class="muted">Designer, Architect, PM</span><div class="exit">Exit: a brief you understood alone</div></div>
+  <div class="phase"><span class="dot">3</span><b>Build</b><span class="muted">Builder, enforced limits</span><div class="exit">Exit: over-limit start refused</div></div>
+  <div class="phase"><span class="dot">4</span><b>Review</b><span class="muted">Reviewer, ladder, staging</span><div class="exit">Exit: staging link, no relaying</div></div>
+  <div class="phase"><span class="dot">5</span><b>Release + Monitor</b><span class="muted">Both copies, pipelines, alerts</span><div class="exit">Exit: live, and a broken test undone</div></div>
+  <div class="phase"><span class="dot">6</span><b>Scale</b><span class="muted">Always-on server, more builders</span><div class="exit">Exit: stable cost per feature</div></div>
+</div>
+
+<h2>Defaults</h2>
+<div class="decisions">
+  <div class="decision"><b>Who writes the code</b>Claude workers, with Codex as a second opinion. The planned plugin can only stop Claude mid-task.</div>
+  <div class="decision"><b>How spending is capped</b>A percentage of your Claude and Codex plans. No monthly dollar limit.</div>
+  <div class="decision"><b>Where the team runs</b>Your Mac, kept awake, to start. An always-on server at phase 5.</div>
+  <div class="decision"><b>Who presses Merge</b>The crew: Project Manager to staging, Release bot to production after your 👍.</div>
+  <div class="decision"><b>A Release bot</b>A seventh bot owns hosting, shipping and undo.</div>
+  <div class="decision"><b>Quick fixes</b>One tap from you. Undo never needs you.</div>
+  <div class="decision"><b>Staging queue</b>One feature on staging at a time, to start.</div>
+  <div class="decision"><b>One contact</b>The Product Owner. It chases work until the plan is approved; the Project Manager does after that.</div>
+  <div class="decision"><b>Save points</b>Every handoff is one. Starting a step again is fine.</div>
+  <div class="decision"><b>Bugs and cancelling</b>Bugs go straight in. An idea can be cancelled at any stage.</div>
+  <div class="decision"><b>Linear</b>Every bot uses it. Each app has its own workspace.</div>
+  <div class="decision"><b>New projects first</b>Taking over an existing app is next.</div>
+</div>
+
+<p class="muted" style="font-size:11.5px;margin-top:24px">Full details, including the technical handoffs and the things the crew tests in phase 0: <code>docs/design.md</code>. Sources: Orca docs (stablyai/orca), live CLI on Orca 1.4.312 and 1.4.316.</p>
+</div>
+</body>
+</html>

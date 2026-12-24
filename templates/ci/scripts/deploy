@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# CrewControl deploy contract: deploy the current commit to one copy of the app.
+# Usage: scripts/deploy <staging|production>
+# Contract:
+#   - Deploys the checked-out commit ($GITHUB_SHA in CI, else HEAD).
+#   - Exits 0 only when the new version is live and serving; non-zero otherwise.
+#   - Changes to stored data (migrations) run in here and nowhere else, so a
+#     failed backup stops them. Turn off the host's own automatic deploys.
+#   - Reads host credentials from environment variables (GitHub environment
+#     secrets in CI). Never prints secret values.
+# Written for each host by the Release bot at project set-up; recorded in
+# ops/environments.md.
+set -euo pipefail
+
+usage() { echo "usage: $(basename "$0") <staging|production>" >&2; exit 2; }
+[ "$#" -eq 1 ] || usage
+case "$1" in staging|production) ;; *) usage ;; esac
+target="$1"
+commit="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+
+# TODO: implement for <host>. Deploy "$commit" to "$target" and wait until it
+# is live. Remove the two lines below once implemented.
+echo "deploy: NOT IMPLEMENTED for this host (target=$target, commit=$commit). See templates/ci/README.md." >&2
+exit 1

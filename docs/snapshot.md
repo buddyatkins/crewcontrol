@@ -1,0 +1,158 @@
+# Policy snapshot format
+
+`crewcontrol.py check`, `merge` and `rollback` decide from two inputs: the project's profile (TOML, the owner's settings) and a **snapshot** (JSON, the latest readings). The policy never fetches anything itself. `scripts/snapshot.py` gathers the readings from Orca, GitHub, Codeburn and the ledger and writes the snapshot ([below](#taking-a-reading)). [`examples/snapshot.example.json`](../examples/snapshot.example.json) is a complete example.
+
+Pass a snapshot with `--snapshot path/to/snapshot.json`, or `--snapshot -` to read it from stdin.
+
+## Taking a reading
+
+```sh
+python3 scripts/snapshot.py <profile> <project>/.crewcontrol/ledger.jsonl
+```
+
+- It writes `snapshot.json` next to the ledger, or to `--out`, replacing the file in one step. It also prints the status in plain words.
+- The ledger must be in the project's main folder, the one Orca lists as its main workspace. `plans/` and `specs/` are read from there too.
+- It takes about two seconds, only reads, uses no AI, and uses the logins `orca`, `gh` and `codeburn` already have.
+- It exits 0 when everything was read, 1 when something is unknown and 2 on bad input. The file is written for 0 and 1. Unknown readings are listed in its `problems`, and the policy refuses what depends on them.
+- A ticket can start once it's in the ledger (`tickets_created`, written by the Architect) or in a plan's ticket table.
+
+How it settles the unclear cases ([D-036](decisions.md)):
+
+| Case | What it does |
+|---|---|
+| A ledger line can't be read, or there's no ledger | Everything from the ledger is unknown, including whether the crew is working, so nothing starts or merges |
+| An empty ledger, or one with no `crew_state` line | The crew is working |
+| The latest `crew_state` line is badly written, or a repair moved out a damaged line that was one or could have been (its event can't be read) | The crew's state is unknown until it's set again. An older line isn't used instead |
+| A cancelled design (`cancel_requested` or `dropped`) | Earlier thumbs-ups for it no longer count, its tickets can't start and its pull requests can't merge. A later `g2_approved` revives it. So does `tickets_created`, unless its plan was still waiting for approval or the tickets are a quick fix. The quick fix itself goes on: its tickets can start, its pull request can go into production, and it can be brought back into staging. A ticket with its own `ticket_cancelled` comes back only when `tickets_created` lists it again |
+| Whether a cancelled design is still in staging | It is if the ledger or GitHub shows any of its merges into staging, even without a `staged` line, until it goes live or a take-out is merged. A `dropped` line only counts as taking it out when it has the stage `staging` and the take-out's own pull request number |
+| Taking a feature out of staging | A pull request into staging titled exactly "Take out `<slug>`" (backticks optional), for a design that is cancelled and still in staging. It can't come from a feature branch or belong to a ticket. It isn't builder work, so it doesn't count in `open_prs` |
+| A design whose final OK was withdrawn (`design_reopened`) | Still on staging, without a final thumbs-up |
+| A retest that was asked for (`review_requested` with `"retest": true`) | The earlier `PASS` on that version doesn't count until a newer `PASS` or `retested` line comes back |
+| Several verdicts on one pull request | The newest one on the current version. A late one on an older version changes nothing |
+| A bug (`bug_accepted`, then `tickets_created`) | Treated like any design. The policy never asks for a design or plan approval, only the final one |
+| A verdict with a bad result or a short SHA | That pull request's verdict is unknown |
+| Which ticket a pull request belongs to | The ledger, then the linked Orca workspace, then a `Ticket:` line in its description, then a key at the start of its title, then its branch |
+| Which workers are builders | Unfinished workers in the project's workspaces, on the builders' agent, except in the main folder and workspaces that belong to another bot. One that can't be matched to a ticket still counts |
+| Automated checks | Required checks decide. If the repository has none marked required, every check counts. No checks at all is unknown |
+| A branch from someone else's copy of the repository | Named `owner:branch`, so it can't pass for `develop` or a quick fix |
+| Merged into staging but not in the ledger, since the last release | That design's `on_staging` is unknown |
+| An open incident without a valid severity | Counts as `P0` |
+| A release that was undone | The designs of the version undone are back on staging, `undone` and without a thumbs-up, until their own fix is `staged`. A quick fix doesn't end that. If that version has no `released` line because its deploy failed, only the design on the `rolled_back` line. Never any other, and nothing for a quick fix, which counts as shipped once its own pull request is `merged` |
+
+## Rules
+
+- **Missing or `null` means unknown, and unknown means blocked.** A start or merge that depends on a missing reading is refused with a reason. One exception: for `incident_open`, `null` means no open incident, and only a missing key means unknown.
+- **Undo is never blocked.** `rollback` is allowed with a stale, missing or unreadable snapshot.
+- **Wrong types are invalid input** (exit code 2), for example a negative count, text where a number belongs, or a short SHA.
+- **Stale means blocked.** If `taken_at` is older than the profile's `spend.stale_after_seconds` (default 300) compared with `--now`, or the current time if `--now` is omitted, every start and merge is refused. A `taken_at` more than 60 seconds in the future is refused too. One `taken_at` covers every reading in the file.
+- Unknown keys are ignored, so a newer collector can add fields without breaking older policy code.
+
+## Fields
+
+| Field | Type | Source | Used for |
+|---|---|---|---|
+| `taken_at` | ISO 8601 time with a time zone, e.g. `"2026-12-18T15:00:00Z"` | Collector clock | Staleness |
+| `crew_state` | `"working"`, `"wrapping_up"`, `"stopped"`, or `null` | Ledger: the latest `crew_state` line | What may start and merge ([below](#crew-states)) |
+| `spend_usd` | Decimal string (preferred) or number, ≥ 0, or `null` | Codeburn, Mac-wide, this month | Shown to the owner. No decision uses it |
+| `plan_usage_percent` | Object: `claude`, `codex` → number or `null` | `orca account list --json` → `result.rateLimits.<provider>`: the fullest of the session, weekly and monthly windows. Older than the stale limit is unknown. Fable's own weekly window isn't included | Plan usage cap for the provider of the role being started |
+| `builders_without_pr` | Whole number ≥ 0, or `null` | `orca orchestration worker-list --json`, for this project's builders, minus those whose ticket or branch has an open pull request | `max_builders`, `max_open_prs` |
+| `open_prs` | Whole number ≥ 0, or `null` | `gh api graphql`, counting only builder pull requests: tickets, tweaks and quick fixes. Feature-into-staging, release and merge-back pull requests don't count. | `max_open_prs` |
+| `designs` | Object: design slug → design (below) | Ledger, GitHub | Staging slot, releases, quick fixes |
+| `staging` | Object (below), or missing | `develop` and its `crewcontrol/staging-live-checks` status on GitHub, plus `live_checks` and `rolled_back` in the ledger | Releases |
+| `incident_open` | `"P0"`, `"P1"`, `"P2"`, `"P3"`, or `null` for none open. **Missing means unknown.** | Ledger (Monitor's severity calls) | Releases; lets Monitor and Release start during P0/P1 |
+| `tickets` | Object: ticket key → ticket (below) | Ledger (`tickets_created`, verdicts, Architect calls), plans and GitHub | Review round and check attempt limits |
+| `prs` | List of open pull requests (below) | `gh api graphql`, ledger | Merge rule; recognising fix rounds |
+
+### Ticket
+
+| Field | Type | Meaning |
+|---|---|---|
+| `review_rounds` | Whole number ≥ 0, or `null` | Review verdicts so far that weren't `PASS` |
+| `ci_attempts` | Whole number ≥ 0, or `null` | Versions so far whose automated checks failed, in its open and closed pull requests. Running the same version again doesn't count, and versions replaced by a force-push aren't seen |
+| `architect_call_recorded` | `true`/`false`; missing or `null` counts as `false` | The Architect has recorded a decision for this ticket |
+| `cancelled` | `true`/`false`; missing or `null` counts as `false` | The ticket or its design was cancelled, or the Architect decided to drop it. It can't start or merge |
+| `quick_fix` | `true`/`false`; missing or `null` counts as `false` | It fixes a P0 or P1 in the live app (`tickets_created` with `"quick_fix": true`), so one may start beyond the limits |
+
+### Design
+
+| Field | Type | Meaning |
+|---|---|---|
+| `g3_approved` | `true`/`false` or `null` | The owner's final thumbs-up ("Ship it") |
+| `on_staging` | `true`/`false` or `null` | Merged into the staging branch and not yet released. Released or never-merged designs are `false`. |
+| `hotfix_approved` | `true`/`false` or `null` | The owner's one-tap thumbs-up for the version the quick fix is on now |
+| `cancelled` | `true`/`false`; missing or `null` counts as `false` | The owner cancelled it. Only taking it out of staging may still merge |
+| `undone` | `true`/`false`; missing or `null` counts as `false` | Its release was undone and its fix isn't on staging yet |
+
+For the others, missing or `null` is unknown. The collector lists every design it knows, with `on_staging: false` once released, because an unknown `on_staging` blocks staging merges and releases.
+
+### Staging
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sha` | Full commit SHA or `null` | The commit staging is running |
+| `live_checks` | `"pass"`, `"fail"`, `"pending"` or `null` | Scripted live checks on that commit |
+
+### Pull request
+
+| Field | Type | Meaning |
+|---|---|---|
+| `number` | Whole number ≥ 1, unique | Pull request number |
+| `base` | Text or `null` | Target branch: a feature branch, or the profile's staging or production branch |
+| `head_branch` | Text or `null` | Source branch, for example `feature/dark-mode`, `develop` or `hotfix/login` |
+| `head_sha` | Full commit SHA (40 or 64 hex) or `null` | Current head |
+| `verdict` | `"PASS"`, `"FIX"`, `"BLOCK"` or `null` | Latest Reviewer verdict |
+| `verdict_sha` | Full commit SHA or `null` | Head the verdict was given on |
+| `checks` | `"passing"`, `"failing"`, `"pending"` or `null` | Required checks on the current head |
+| `base_sha` | Full commit SHA or `null` | Newest commit on the target branch now. Not GitHub's `baseRefOid`, which goes out of date |
+| `tested_base_sha` | Full commit SHA or `null` | Target-branch commit the change was last tested with: `base_sha` in the latest `PASS` verdict or `retested` ledger line for this head |
+| `ticket` | Text or `null` | Ticket key. Omit for feature, release and back-merge pull requests. |
+| `design` | Text or `null` | Design slug, the key into `designs`. Needed into staging and for quick fixes. |
+| `takes_out` | `true`/`false`; missing or `null` counts as `false` | It takes its cancelled design back out of staging |
+
+## How the policy reads it
+
+### Crew states
+
+| | `working` | `wrapping_up` | `stopped` |
+|---|---|---|---|
+| New work: the design crew, the plan crew (critic included), and a build worker without an open pull request for its ticket | Yes | No | No |
+| A build worker whose ticket has an open pull request, and the review crew | Yes | Yes | No |
+| The Builder, the Project Manager, the Product Owner, the Release bot, the Monitor and its watchers | Yes | Yes | No |
+| Merge into a feature branch or staging | Yes | Yes | No |
+| Release: staging into production | Yes | No, someone has to watch it afterwards | No |
+| Quick fix into production | Yes | Yes | No |
+| Monitor, watchers and Release bot during an open P0 or P1 | Yes | Yes | Yes |
+| Undo | Always | Always | Always |
+
+"Yes" means the crew's state doesn't stop it. Every other rule below still applies. Missing or `null` is unknown, and refused like `stopped`. A profile with `paused = true` is refused like `stopped` too, with its own reason.
+
+### Commands
+
+**`check <profile> <crew>`** refuses a start when any of these hold. A paused profile refuses with that reason alone, and so does a crew that's stopped or whose state is unknown, except for the incident case below.
+
+- The crew is switched off, or the crew is `build` and `review` is off.
+- The snapshot is stale or has no `taken_at`.
+- The crew is wrapping up and this is new work ([crew states](#crew-states)).
+- `plan_usage_percent` for the role's agent (`claude` or `codex`) is unknown or at or over that agent's cap.
+- Build workers only (`--role builder_worker`, the default for `build`):
+  - `builders_without_pr` ≥ `max_builders`, or `open_prs + builders_without_pr` ≥ `max_open_prs`, or either count is unknown. **Skipped** when `--ticket` names a ticket that already has an open pull request in `prs`: that worker is a fix round and adds no new builder or pull request. A ticket with `quick_fix: true` may go one beyond `max_builders` and isn't held up by `max_open_prs`, but an unknown count still refuses it.
+  - With `--ticket`: the ticket is missing from `tickets` or cancelled; or, before an Architect call, `review_rounds` ≥ `max_review_rounds` or `ci_attempts` ≥ `max_ci_attempts`; or, after an Architect call, either count is ≥ its limit + 1 (one more round, then it needs the owner); or the ticket's pull request has a `BLOCK` verdict and no Architect call is recorded.
+
+**Incidents.** When a fresh snapshot has `incident_open` at `P0` or `P1`, the `monitor`, `monitor_watcher` and `release` roles may start even if the profile is paused, the crew is stopped, its state is unknown or a plan cap is reached, because watching and undoing an incident must never be blocked. Their crew switch and the staleness check still apply. `release.releases_paused` never blocks a start; it only blocks the release merge.
+
+**`merge <profile> --pr N`** allows a merge only when the profile isn't paused, the crew is working or wrapping up, the snapshot is fresh, pull request N is in `prs`, and the rule for its branches holds. "Reviewed" means `verdict` is `PASS`, `verdict_sha` equals `head_sha`, and `tested_base_sha` equals `base_sha`. If other work has landed since the test, or either value is unknown, the merge is refused until a retest. "Checks" means `checks` is `passing`.
+
+A pull request whose ticket is cancelled is refused. So is one whose design is cancelled, except the one that takes it out of staging, its quick fix into production (a `quick_fix` ticket, from a hotfix branch), and bringing that back into staging.
+
+| Into (`base`) | From (`head_branch`) | Needs |
+|---|---|---|
+| A feature branch (`branches.feature_prefix`) | Anything | Reviewed and checks |
+| Staging (`branches.staging`) | Production (`branches.production`): bringing a quick fix back | Checks |
+| Staging | Any other branch except staging itself and hotfix branches: a feature or tweak | Reviewed, checks, a `design`, and a free staging slot: no other design has `on_staging: true` that is cancelled, undone or lacks `g3_approved: true` (an unknown `on_staging` counts as taken). An undone design doesn't hold up another design that is already on staging |
+| Staging | A pull request with `takes_out: true`, for a cancelled design with `on_staging: true` | Reviewed and checks. No free slot needed, because it frees one |
+| Production | Staging: a release | The crew isn't wrapping up; `merge.who_merges` is `"crew"`; `release.releases_paused` is false; `incident_open` is known and not `P0` or `P1`; every design with `on_staging: true` has `g3_approved: true` and is neither cancelled nor undone, and no design's `on_staging` is unknown; `staging.sha` equals the pull request's `head_sha` and `staging.live_checks` is `"pass"`; checks. No review verdict is needed. |
+| Production | A hotfix branch (`branches.hotfix_prefix`): a quick fix | Reviewed and checks, plus `designs[design].hotfix_approved` is `true` when `release.hotfix_needs_owner` is true. Not blocked by `releases_paused`, incidents or `who_merges`. |
+
+Anything else into production, an unknown `head_branch` into staging or production, and any other base branch are refused.
+
+**`rollback <profile> --env staging|production`** always allows the undo and exits 0, even when paused or stopped, when releases are paused, or when the snapshot (`--snapshot`, optional) is stale, missing or unreadable, or the profile can't be read. Its reasons give context only, starting with "Undo is always allowed".

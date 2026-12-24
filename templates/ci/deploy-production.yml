@@ -1,0 +1,190 @@
+# CrewControl starting template: every merge into main goes live.
+# Copy to .github/workflows/deploy-production.yml.
+#
+# Steps: back up if stored data changes, deploy, run the scripted live checks
+# against production, and if they fail, undo production automatically and fail
+# loudly. A failed run is the Release bot's signal (production deploy failure);
+# the Monitor is told by the Release bot.
+#
+# Backup trigger (simple and documented in ops/environments.md):
+#   back up when any file under DATA_CHANGE_PATHS changed since the last run of
+#   this workflow that passed, or when ALWAYS_BACKUP is "true", or when there is
+#   no such run (the first release). DATA_CHANGE_PATHS is a repository variable
+#   of space-separated paths; default below. Set it to the project's migrations
+#   folder at set-up.
+#
+# No backup, no deploy: if the backup fails, the job stops before scripts/deploy,
+# so stored data is untouched and the old version stays live. That only holds if
+# nothing else changes stored data: migrations run inside scripts/deploy, and the
+# host's own automatic deploys from GitHub are off.
+#
+# Undo only follows failed live checks. If the deploy step itself fails, the
+# job fails without undoing: "previous version" is only well-defined once the
+# new version is actually live. The Release bot checks scripts/health and which
+# version is live, and undoes only if the new one is live or the app is unhealthy.
+#
+# Needs: repo variable PRODUCTION_URL; environment "production" secrets for
+# the host (names listed in ops/environments.md), TEST_ACCOUNT_PASSWORD, and
+# environment variable TEST_ACCOUNT_USER.
+
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read # to find the last run that passed
+
+# Production deploys and production rollbacks never overlap (rollback.yml uses
+# the same group) and a running deploy is never cancelled.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy-production
+    runs-on: ubuntu-latest
+    # The steps' own limits add up to less than this. A step that hangs then fails,
+    # and the undo and the summary still run. When the job itself runs out of
+    # time, GitHub cancels it, and nothing is undone.
+    timeout-minutes: 60
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    env:
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      TEST_ACCOUNT_USER: ${{ vars.TEST_ACCOUNT_USER }}
+      TEST_ACCOUNT_PASSWORD: ${{ secrets.TEST_ACCOUNT_PASSWORD }}
+      # Host credentials for scripts/backup, deploy and rollback. One line per
+      # secret named in ops/environments.md, e.g.:
+      # HOST_API_KEY: ${{ secrets.HOST_API_KEY }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # needed to compare with the last release that passed
+
+      - name: Check configuration
+        run: |
+          if [ -z "$PRODUCTION_URL" ]; then
+            echo "::error::Repository variable PRODUCTION_URL is not set."
+            exit 1
+          fi
+
+      - name: Is this the newest version?
+        id: newest
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          # Running an old run again would put old code over a newer release.
+          newest=$(git ls-remote origin "refs/heads/$GITHUB_REF_NAME" | cut -f1)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_REF_NAME is at ${newest:-an unknown commit}, not $GITHUB_SHA. Nothing was deployed. The newest version has a run of its own."
+            exit 1
+          fi
+
+      - name: Does stored data change?
+        id: data
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DATA_CHANGE_PATHS: ${{ vars.DATA_CHANGE_PATHS || 'migrations db/migrate prisma/migrations supabase/migrations' }}
+          ALWAYS_BACKUP: ${{ vars.ALWAYS_BACKUP }}
+        run: |
+          set -euo pipefail
+          # Not the previous push: if that one stopped at its backup, its data
+          # changes are still to come, and would now go live without one.
+          last=$(gh run list --workflow deploy-production.yml --status success --limit 1 \
+            --json headSha --jq '.[0].headSha // ""') || last=""
+          backup=false
+          reason="no files changed under: $DATA_CHANGE_PATHS"
+          if [ "$ALWAYS_BACKUP" = "true" ]; then
+            backup=true; reason="ALWAYS_BACKUP is true"
+          elif [ -z "$last" ] || ! git cat-file -e "$last^{commit}" 2>/dev/null; then
+            backup=true; reason="no earlier release that passed was found"
+          else
+            # shellcheck disable=SC2086 # word-splitting the path list is intended
+            changed=$(git diff --name-only "$last" "$GITHUB_SHA" -- $DATA_CHANGE_PATHS)
+            if [ -n "$changed" ]; then
+              backup=true; reason="data changes: $(echo "$changed" | tr '\n' ' ')"
+            fi
+          fi
+          echo "backup=$backup" >> "$GITHUB_OUTPUT"
+          echo "Backup needed: $backup ($reason)"
+
+      - name: Back up production
+        id: backup
+        if: steps.data.outputs.backup == 'true'
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail # without pipefail, tee hides a failed backup and the deploy goes on
+          log="$RUNNER_TEMP/backup.log" # outside the folder that is deployed
+          scripts/backup production | tee "$log"
+          case "$(tail -n 1 "$log")" in
+            "backup: "?*) ;;
+            *) echo "::error::scripts/backup didn't say where the backup went. Nothing was deployed."; exit 1 ;;
+          esac
+          {
+            echo "## Backup"
+            echo '```'
+            cat "$log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy to production
+        id: deploy
+        timeout-minutes: 15
+        run: scripts/deploy production
+
+      - name: Live checks on production
+        id: smoke
+        timeout-minutes: 10
+        run: scripts/smoke "$PRODUCTION_URL"
+
+      - name: Undo production (live checks failed)
+        id: undo
+        if: failure() && steps.smoke.outcome == 'failure' # hanging past its limit counts too
+        timeout-minutes: 10
+        run: |
+          echo "::error::Live checks failed on production after deploying ${{ github.sha }}. Undoing production now."
+          scripts/rollback production
+          scripts/health "$PRODUCTION_URL"
+          echo "::error::Production was undone to the previous version. This release did NOT go live. Release bot: tell the Monitor and the Project Manager."
+
+      - name: Summary
+        if: always()
+        env:
+          BACKUP: ${{ steps.data.outputs.backup }}
+          BACKUP_RESULT: ${{ steps.backup.outcome }}
+          DEPLOY: ${{ steps.deploy.outcome }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          UNDO: ${{ steps.undo.outcome }}
+        run: |
+          case "$DEPLOY/$SMOKE/$UNDO" in
+            success/success/*) message="" ;;
+            success/*/success) message="This release was undone. Production is back on the previous version." ;;
+            success/*) message="The new version is live on production, but its live checks didn't pass ($SMOKE) and the undo did NOT succeed (undo: $UNDO). Release bot: act now." ;;
+            failure/*|cancelled/*) message="The deploy to production didn't finish ($DEPLOY), and there is no automatic undo. Release bot: act now. Check scripts/health and which version is live. Undo only if the new one is live or the app is unhealthy." ;;
+            *) message="Nothing was deployed (backup: $BACKUP_RESULT). The version that was live still is. Don't undo." ;;
+          esac
+          {
+            echo "## Production deploy"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Commit | \`${{ github.sha }}\` |"
+            echo "| URL | $PRODUCTION_URL |"
+            echo "| Backup needed | ${BACKUP:-unknown} (backup step: $BACKUP_RESULT) |"
+            echo "| Deploy | $DEPLOY |"
+            echo "| Live checks | $SMOKE |"
+            echo "| Automatic undo | $UNDO |"
+            if [ -n "$message" ]; then
+              echo ""
+              echo "**$message**"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$message" ]; then echo "::error::$message"; fi

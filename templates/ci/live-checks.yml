@@ -1,0 +1,75 @@
+# CrewControl starting template: scripted live checks on production.
+# Copy to .github/workflows/live-checks.yml.
+#
+# Runs every 15 minutes and on demand. A failed run is the event that wakes the
+# Monitor (Orca automation on GitHub workflow failure for the workflow named
+# "Live checks"; keep the name stable). No AI runs here.
+#
+# Scheduled workflows run only on the default branch, which must be main.
+# GitHub may delay scheduled runs by several minutes under load.
+#
+# Uses the "production" environment for the test account's secret without
+# creating a deployment record (deployment: false), so the production
+# deployment history only shows real deploys.
+#
+# Needs: repo variable PRODUCTION_URL; environment "production" secret
+# TEST_ACCOUNT_PASSWORD and environment variable TEST_ACCOUNT_USER.
+
+name: Live checks
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-checks
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: live-checks-production
+    runs-on: ubuntu-latest
+    # More than the step's own limit: a check that hangs must fail, because a
+    # cancelled run doesn't wake the Monitor.
+    timeout-minutes: 15
+    environment:
+      name: production
+      deployment: false
+    env:
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      TEST_ACCOUNT_USER: ${{ vars.TEST_ACCOUNT_USER }}
+      TEST_ACCOUNT_PASSWORD: ${{ secrets.TEST_ACCOUNT_PASSWORD }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Check configuration
+        run: |
+          if [ -z "$PRODUCTION_URL" ]; then
+            echo "::error::Repository variable PRODUCTION_URL is not set."
+            exit 1
+          fi
+
+      - name: Live checks on production
+        id: smoke
+        timeout-minutes: 10
+        run: scripts/smoke "$PRODUCTION_URL"
+
+      - name: Summary
+        if: always()
+        env:
+          SMOKE: ${{ steps.smoke.outcome }}
+        run: |
+          {
+            echo "## Live checks: production"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| URL | $PRODUCTION_URL |"
+            echo "| Checked code on main | \`${{ github.sha }}\` |"
+            echo "| Result | $SMOKE |"
+          } >> "$GITHUB_STEP_SUMMARY"

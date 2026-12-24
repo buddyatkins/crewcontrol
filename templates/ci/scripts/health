@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# CrewControl deploy contract: one quick check that a copy of the app is up.
+# Usage: scripts/health <url>
+# Contract:
+#   - One fast request (e.g. GET <url>/health or the home page) with a short
+#     timeout and a few retries.
+#   - Exits 0 if the app answers healthy; non-zero otherwise.
+#   - No sign-in, no side effects.
+#   - Needs no secrets, no installed packages and no build: only bash 3.2 and
+#     curl, which every Mac has. The Release bot and the Monitor run it from a
+#     fresh, read-only copy of the code, so it writes no files there.
+#   - The address it asks must answer without a password, on staging too. It says
+#     only whether the app is up.
+set -euo pipefail
+
+usage() { echo "usage: $(basename "$0") <url>" >&2; exit 2; }
+[ "$#" -eq 1 ] || usage
+case "$1" in http://*|https://*) ;; *) usage ;; esac
+url="$1"
+
+# TODO: implement for <host>. A typical version:
+#   curl --fail --silent --show-error --max-time 10 --retry 3 --retry-all-errors \
+#     --output /dev/null "$url/health"
+# Remove the two lines below once implemented.
+echo "health: NOT IMPLEMENTED (url=$url). See templates/ci/README.md." >&2
+exit 1
