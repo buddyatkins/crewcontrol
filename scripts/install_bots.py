@@ -9,7 +9,9 @@
 Orca only writes SOUL.md when it is missing, so `install` overwrites it on purpose,
 after backing up any existing copy. It also adds the actions in
 bots/shared/blocked-actions.json to the deny list in the bot's .claude/settings.json,
-which holds even with full access. Other settings there are kept.
+which holds even with full access. The bots with one chat for everything get a limit on
+its length, and every bot reads its soul again after a chat was shortened (D-076). Other
+settings there are kept.
 
 `./setup` runs all of this for you. The bots come from crew.toml. {{CREWCONTROL}} in a soul
 becomes this folder. A bot that has one of our names but isn't ours is left alone, unless you
@@ -51,6 +53,10 @@ PERSONAL_BLOCKS = ROOT / ".local" / "blocked-actions.json"
 DEFAULT_BOTS_DIR = Path.home() / ".orca" / "bots"
 CHECK_SECONDS = 8
 NOT_OURS = "has instructions of its own"
+# These keep one chat for every idea, so theirs is shortened early: at this many tokens (D-076). Claude's own minimum is 100,000.
+ONE_CHAT = ("ProjectManager", "Builder", "Release", "Monitor")
+CHAT_TOKENS = 120_000
+HOOK_MARK = "CrewControl: "      # how we recognise our own hook
 # First lines our souls had before. A bot made from an old card may still have only that.
 OLD_PURPOSES = (
     "Coordinate coding workers so each ready ticket becomes one pull request with passing checks, fixed in place until "
@@ -223,6 +229,45 @@ def missing_blocks(folder, name=None):
     return settings, [rule for rule in blocked_actions(name) if rule not in have]
 
 
+def reread_hook(folder):
+    """A bot's soul reaches it as a message, so only a summary is left once its chat is shortened."""
+    text = (f"{HOOK_MARK}this chat was just shortened, and your instructions with it. Before you do anything else, read "
+            f"{folder / 'SOUL.md'} again in full. Then read the crew state, the ledger and GitHub again for whatever you "
+            "were doing. Go by those, not by the summary, and never do the same work twice.")
+    return {"matcher": "compact", "hooks": [{"type": "command", "command": f"echo {shlex.quote(text)}"}]}
+
+
+def is_our_hook(entry):
+    return any(HOOK_MARK in hook.get("command", "") for hook in entry.get("hooks", []))
+
+
+def with_chat_settings(settings, folder, name):
+    """A copy of a bot's settings with its chat's limit and the hook. A lower limit somebody chose is kept."""
+    new = json.loads(json.dumps(settings))
+    limit = new.get("autoCompactWindow")
+    if name in ONE_CHAT and not (isinstance(limit, int) and limit <= CHAT_TOKENS):
+        new["autoCompactWindow"] = CHAT_TOKENS
+    hooks = new.setdefault("hooks", {})
+    others = [entry for entry in hooks.get("SessionStart", []) if not is_our_hook(entry)]
+    hooks["SessionStart"] = [*others, reread_hook(folder)]
+    return new
+
+
+def chat_settings_missing(folder, name):
+    settings = missing_blocks(folder, name)[0]
+    return with_chat_settings(settings, folder, name) != settings
+
+
+def add_chat_settings(folder, name):
+    settings = missing_blocks(folder, name)[0]
+    new = with_chat_settings(settings, folder, name)
+    if new != settings:
+        path = folder / ".claude" / "settings.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(new, indent=2) + "\n")
+    return new != settings
+
+
 def state_of(name, found):
     """How a bot compares with this repo: "up to date", or what's wrong."""
     if name not in found:
@@ -231,6 +276,7 @@ def state_of(name, found):
         return NOT_OURS
     try:
         missing = missing_blocks(found[name], name)[1]
+        chat = chat_settings_missing(found[name], name)
     except (ValueError, AttributeError, TypeError):
         return "settings can't be read"     # first, because install skips this bot until it's fixed
     dest = found[name] / "SOUL.md"
@@ -238,7 +284,9 @@ def state_of(name, found):
         return "no soul installed"
     if dest.read_bytes() != soul(BOTS[name][0]):
         return "differs from repo"
-    return "block list missing" if missing else "up to date"
+    if missing:
+        return "block list missing"
+    return "chat settings missing" if chat else "up to date"
 
 
 def add_blocks(folder, name=None):
@@ -316,8 +364,13 @@ def cmd_install(args):
                 added = add_blocks(found[name], name)
                 if added:
                     print(f"{name}: {added} blocked actions added")
-            elif missing_blocks(found[name], name)[1]:
-                print(f"{name}: would add the block list")
+                if add_chat_settings(found[name], name):
+                    print(f"{name}: chat settings added")
+            else:
+                if missing_blocks(found[name], name)[1]:
+                    print(f"{name}: would add the block list")
+                if chat_settings_missing(found[name], name):
+                    print(f"{name}: would add the chat settings")
         except (ValueError, AttributeError, TypeError):
             print(f"{name}: {found[name] / '.claude' / 'settings.json'} can't be read. Fix or remove it first")
             missing += 1

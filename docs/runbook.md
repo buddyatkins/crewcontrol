@@ -15,7 +15,7 @@ Follow [SETUP.md](../SETUP.md). Open this repository in Orca, tell an agent "Set
 1. **(you)** Make the `ProductOwner` with **New bot** in Orca. The first bot can't be offered: Orca refuses `--offer` outside a bot's chat (confirmed 2026-12-23).
 2. **(you)** Paste the text from `./setup` in its chat. It runs one `orca bot create --offer …` command per bot. `python3 scripts/install_bots.py plan` prints them, with the default models. Add a profile to use that project's.
 3. **(you)** Press **Create bot** on each card.
-4. The agent runs `./setup --yes`. It installs the souls, with this folder's path filled in, and the block list (D-032). Souls that were there are backed up first.
+4. The agent runs `./setup --yes`. It installs the souls, with this folder's path filled in, the block list (D-032) and the chat settings (D-076). Souls that were there are backed up first.
 
 **Bots that aren't the crew's** are never overwritten. If one has a crew name, rename it in Orca. Or, if its owner agrees, let the crew have it: `./setup --yes --replace <Name>`, repeated for each bot. Its old soul is kept as a backup. `install_bots.py install --yes` takes `--replace` too. Orca ignores capitals in names and the crew doesn't, so a crew bot called "designer" must be renamed to exactly "Designer".
 

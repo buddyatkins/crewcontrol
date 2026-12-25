@@ -3,6 +3,7 @@ import io
 import json
 import re
 import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -106,6 +107,37 @@ class InstallBotsTest(unittest.TestCase):
         release = json.loads((folders["Release"] / ".claude" / "settings.json").read_text())["permissions"]["deny"]
         self.assertNotIn("Bash(gh pr merge *)", release)
         self.assertIn("Bash(gh repo delete*)", release)
+
+    def test_one_chat_bots_get_a_limit_and_every_bot_rereads_its_soul(self):
+        folders = {name: self.make_bot(name, was("old")) for name in install_bots.BOTS}
+        saved = {name: folder / ".claude" / "settings.json" for name, folder in folders.items()}
+        for name, mine in (("Builder", {"autoCompactWindow": 100_000}), ("Release", {"autoCompactWindow": 400_000})):
+            saved[name].parent.mkdir()
+            other = {"matcher": "startup", "hooks": [{"type": "command", "command": "echo mine"}]}
+            saved[name].write_text(json.dumps({**mine, "hooks": {"SessionStart": [other], "Stop": []}}))
+        run("--bots-dir", str(self.bots), "install", "--yes")
+        read = {name: json.loads(path.read_text()) for name, path in saved.items()}
+        self.assertEqual({name: s.get("autoCompactWindow") for name, s in read.items() if "autoCompactWindow" in s},
+                         {"ProjectManager": 120_000, "Builder": 100_000, "Release": 120_000, "Monitor": 120_000})
+        for name, settings in read.items():
+            hook = settings["hooks"]["SessionStart"][-1]
+            self.assertEqual(hook["matcher"], "compact")
+            said = subprocess.run(["/bin/sh", "-c", hook["hooks"][0]["command"]], capture_output=True, text=True).stdout
+            self.assertIn(str(folders[name] / "SOUL.md"), said)
+        self.assertEqual(len(read["Builder"]["hooks"]["SessionStart"]), 2)
+        self.assertIn("Stop", read["Builder"]["hooks"])
+        before = {name: path.read_text() for name, path in saved.items()}
+        run("--bots-dir", str(self.bots), "install", "--yes")      # a second time changes nothing
+        self.assertEqual({name: path.read_text() for name, path in saved.items()}, before)
+
+    def test_check_notices_missing_chat_settings(self):
+        folder = self.make_bot("Monitor", was("old"))
+        run("--bots-dir", str(self.bots), "install", "--yes")
+        path = folder / ".claude" / "settings.json"
+        settings = json.loads(path.read_text())
+        del settings["autoCompactWindow"]
+        path.write_text(json.dumps(settings))
+        self.assertIn("Monitor: chat settings missing", run("--bots-dir", str(self.bots), "check")[1])
 
     def test_check_notices_a_missing_block_list(self):
         folder = self.make_bot("Builder", was("old"))

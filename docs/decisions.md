@@ -978,6 +978,19 @@ Not proven yet: what Orca does when a chat fills up, whether the bot's instructi
 
 Affects: every soul, `bots/project-manager/roll-call.md`, design.md (The crews, Handoffs), design.html, crew.md. Extends D-041 and D-044.
 
+### D-076 · The one-chat bots' chats are kept short
+Accepted · 2026-12-25 · owner
+
+The Project Manager, Builder, Release bot and Monitor have their chat shortened automatically at about 120,000 tokens (`autoCompactWindow` in the bot's own settings). Every bot is told to read its soul and the record again right after its chat was shortened, by a hook in the same settings. `./setup --yes` installs both, and keeps a lower limit somebody chose.
+
+Why: within six hours the Project Manager and the Builder were at 192,000 and 195,000 tokens, and nothing had shortened them. The owner wants them smaller. A new chat starts at about 32,000, so 120,000 leaves room for a good stretch of work. A bot's soul reaches it as a message, not as part of the system, so after shortening only a summary of it is left: that answers part of T17, and the hook is the remedy.
+
+Rejected: Claude's minimum of 100,000, because rereading the soul and the record would then come round too often; the same limit for the Architect and the Reviewer, whose chats hold one job each and need the room; and new Home Chats, because we found no command that starts one.
+
+Not proven yet: that the bot really reads its soul again after the hook, in live work (T17).
+
+Affects: `scripts/install_bots.py`, design.md The crews, runbook. Extends D-075.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
