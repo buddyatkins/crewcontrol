@@ -22,7 +22,8 @@ PROFILE = cc.parse_profile(base_profile())      # production is main, staging is
 
 def pr(number=7, **fields):
     entry = {"number": number, "title": "T-1: Work", "open": True, "base": "feature/dark-mode",
-             "head_branch": "t-1-work", "head_sha": A, "base_sha": D, "checks": "passing", "failed_versions": 0}
+             "head_branch": "t-1-work", "head_sha": A, "base_sha": D, "checks": "passing", "checks_cover": "everything",
+             "failed_versions": 0}
     return entry | fields
 
 
@@ -822,6 +823,25 @@ class Reading(unittest.TestCase):
         self.assertEqual(result(gone, done | {"startedAt": "2"}), "passing")
         status = {"__typename": "StatusContext", "context": "review", "state": "ERROR", "isRequired": False}
         self.assertEqual(result(done, status), "failing")
+
+    def test_what_the_checks_covered(self):
+        def covers(*said, state="SUCCESS", more=False):
+            nodes = [{"__typename": "StatusContext", "context": cc.LOCAL_CHECKS, "state": state, "description": words,
+                      "isRequired": False} for words in said]
+            nodes += [{"__typename": "StatusContext", "context": "other", "state": "SUCCESS", "isRequired": False}]
+            return reader.checks_cover({"statusCheckRollup": {"contexts": {
+                "nodes": nodes, "pageInfo": {"hasNextPage": more}}}})
+        self.assertEqual(covers("Passed everything on this Mac with develop abc1234"), "everything")
+        self.assertEqual(covers("Passed app only on this Mac with feature/x abc1234"), "part")
+        self.assertEqual(covers("Passed app and documents only on this Mac with feature/x abc1234"), "part")
+        self.assertEqual(covers(), "everything")        # checks on GitHub always run whole
+        # An older script's words, nobody's words, a check that didn't pass, or one that wasn't read: unknown.
+        self.assertIsNone(covers("Passed on this Mac with develop abc1234"))
+        self.assertIsNone(covers(None))
+        self.assertIsNone(covers("Passed everything on this Mac", state="PENDING"))
+        self.assertIsNone(covers("Passed everything on this Mac", more=True))
+        self.assertIsNone(reader.checks_cover({"statusCheckRollup": None}))
+        self.assertIn("context state description", reader.DETAIL)
 
     def test_a_check_cancelled_by_a_newer_push_is_no_failed_attempt(self):
         def commit(sha, conclusion):

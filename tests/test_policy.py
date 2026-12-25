@@ -55,21 +55,21 @@ def base_snapshot():
 def pr(number=7, base="feature/dark-mode", ticket="T-1", design="dark-mode", **fields):
     entry = dict(number=number, base=base, ticket=ticket, design=design, head_sha=SHA_A,
                  verdict="PASS", verdict_sha=SHA_A, checks="passing", head_branch="t-1-work",
-                 base_sha=SHA_D, tested_base_sha=SHA_D)
+                 base_sha=SHA_D, tested_base_sha=SHA_D, checks_cover="everything")
     return entry | fields
 
 
 def release_pr(number=9, **fields):
     """The Release bot's pull request from develop (staging) into main (production)."""
     entry = dict(number=number, base="main", head_branch="develop", head_sha=SHA_C,
-                 checks="passing", verdict=None, verdict_sha=None, ticket=None, design=None)
+                 checks="passing", checks_cover="everything", verdict=None, verdict_sha=None, ticket=None, design=None)
     return entry | fields
 
 
 def hotfix_pr(number=11, **fields):
     entry = dict(number=number, base="main", head_branch="hotfix/login", design="login",
                  ticket="T-9", head_sha=SHA_B, verdict="PASS", verdict_sha=SHA_B, checks="passing",
-                 base_sha=SHA_D, tested_base_sha=SHA_D)
+                 base_sha=SHA_D, tested_base_sha=SHA_D, checks_cover="everything")
     return entry | fields
 
 
@@ -405,6 +405,25 @@ class MergeRules(PolicyCase):
             self.snapshot["prs"] = [pr(checks=checks)]
             self.assertRefused(self.merge(), f"aren't passing ({checks or 'unknown'})")
 
+    def test_one_side_is_enough_only_for_a_ticket_going_into_its_feature(self):
+        self.snapshot["designs"]["login"] = {"g3_approved": False, "on_staging": False, "hotfix_approved": True}
+        self.snapshot["tickets"]["T-9"] = {"review_rounds": 0, "ci_attempts": 0, "quick_fix": True}
+        self.snapshot["designs"]["dark-mode"] = {"g3_approved": True, "on_staging": True}
+        ways = {"a whole feature": pr(base="develop", head_branch="feature/dark-mode", ticket=None),
+                "a tweak": pr(base="develop"), "a quick fix": hotfix_pr(7), "a release": release_pr(7),
+                "bringing a quick fix back": pr(base="develop", head_branch="main", ticket=None)}
+        for covers, words in (("part", "Only one side"), (None, "unknown whether the checks covered")):
+            self.snapshot["prs"] = [pr(checks_cover=covers)]
+            self.assertAllowed(self.merge())
+            for name, entry in ways.items():
+                with self.subTest(name, covers=covers):
+                    self.snapshot["prs"] = [entry | {"checks_cover": covers}]
+                    self.assertRefused(self.merge(), words)
+        for name, entry in ways.items():
+            with self.subTest(name):
+                self.snapshot["prs"] = [entry]
+                self.assertAllowed(self.merge())
+
     def test_other_bases_refused(self):
         for base in ("release", "feature/", "features/x", "hotfix/login", "master", None):
             self.snapshot["prs"] = [pr(base=base)]
@@ -431,7 +450,7 @@ class MergeRules(PolicyCase):
             self.assertEqual(self.merge(number).reasons, ("Paused by the owner",), number)
 
     def test_invalid_pr_entries(self):
-        bad = [pr(head_sha="abc123"), pr(verdict="pass"), pr(checks="green"), pr(number=0),
+        bad = [pr(head_sha="abc123"), pr(verdict="pass"), pr(checks="green"), pr(checks_cover="app"), pr(number=0),
                pr(head_branch=""), pr(head_branch=5)]
         for entry in bad:
             self.snapshot["prs"] = [entry]

@@ -32,10 +32,12 @@ In this file, `main` means the profile's production branch and `develop` its sta
 
 Every end-to-end test there is, on the change merged with the newest target branch. One run per version, started by you, as the last step of a review or a retest. **There's no `PASS` without it, and nothing merges without its result.**
 
+For an app divided into sides, such as server and app, `local_checks.py` runs only the side that a ticket on its way into `feature/<slug>` changes, and compares the contract between the sides every time. It decides that itself, from the changed files. Never choose or argue a side yourself, and never run a side's command in its place. A whole feature, a tweak or bug straight into `develop`, a quick fix and a release always get everything.
+
 1. Start it once reading and trying have found no blocker. If they did, give the `FIX` without it, and write that it hasn't run on this version.
 2. Record `review_started` again just before, because it can wait long for its turn.
 3. Run it in the background, and follow it to the end:
-   - **Checks on this Mac** (the project facts say so): the `local_checks.py` command there, without `heavy_run.py` in front. It merges, waits its turn, runs, scores and posts the result. The same code that passed before isn't run again.
+   - **Checks on this Mac** (the project facts say so): the `local_checks.py` command there, without `heavy_run.py` in front. It merges, waits its turn, runs, scores and posts the result. The same code that passed before isn't run again. Its last line says what passed: "everything", or one side "only". Put that in the verdict.
    - **Any other app:** fetch, merge the newest target branch into your checkout again, and run `python3 <crewcontrol>/scripts/heavy_run.py <profile> -- <check command>` there, with `--exclusive` if it uses a simulator or the screen. Then score it again, now without `--without-coverage`.
 4. The target commit it ran with is the verdict's `base_sha`, in full. Other work may have landed while it waited.
 5. **It passed:** look at what the score still asks you to confirm, then give the `PASS` at once. The next full check waits a few minutes for this merge.
@@ -48,7 +50,11 @@ Every end-to-end test there is, on the change merged with the newest target bran
 - Overloaded again, and the same test failed both times: that's a failure. Give an ordinary `FIX`.
 - Overloaded again, with other tests: give no verdict. Tell the Project Manager "The Mac is too busy for the full check", with the pull request. It clears the way and asks again.
 
-App builds and simulators you start to try a change go through `heavy_run.py` too.
+**What you start yourself to try a change** goes through `heavy_run.py` too, and so does what a reader or a script of yours starts: building the app or a Swift package, its tests, a simulator, a browser, a UI test.
+
+- **One simulator at a time.** A run with a simulator or the screen gets `--exclusive`. Two devices, such as an iPhone and an iPad, are two runs, or one script that finishes and shuts down the first before it starts the second. Never put `&` behind a simulator test, name two devices in one command, or let Xcode test in parallel: add `-parallel-testing-enabled NO`.
+- A script counts as one run, whatever it starts. Build in one run, without `--exclusive`, and test in the next.
+- "heavy_run: stopped, because…" means it broke this rule. Correct the command. It says nothing about the change.
 
 ## Crew state
 
@@ -83,7 +89,7 @@ On "Review again: …" from the Architect, judge the same head against its call:
 ## Integration verdict
 
 - Give one for each whole feature's pull request from `feature/<slug>` into `develop`, and for the Release bot's that takes a dropped feature out. A single ticket's pull request into `develop` gets one verdict that is both.
-- Run the full check on the whole feature, and check that nothing else in the app broke. You start it: the Project Manager doesn't.
+- Run the full check on the whole feature, and check that nothing else in the app broke. You start it: the Project Manager doesn't. For an app divided into sides, this is the first time that everything runs together, so a break can come from any of its tickets: say in the verdict which side broke, and what changed there.
 - **If the app isn't online anywhere** (no `[environments]` in the profile), nobody else tries it before the owner is asked. Walk every acceptance example on a local copy with invented data, and save a screenshot of each in `<project>/.crewcontrol/evidence/<slug>/`. One that doesn't work is a blocker. Send the folder's link with the verdict.
 
 ## Quick fixes

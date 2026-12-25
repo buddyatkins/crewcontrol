@@ -560,6 +560,11 @@ class ReportTest(Case):
             with self.subTest(wrong):
                 self.assertIn(f"checks.{[*wrong][0]} is", problems(**wrong))
         self.assertIn("needs exactly", problems(other=1))
+        sides = {"always": "make contract", "everything": ["app/contract.json"], "parts": {
+            "server": {"paths": ["server/"], "check": "make server"}, "documents": {"paths": ["docs/"], "check": None}}}
+        self.assertEqual(problems(sides=sides), "")
+        self.assertIn("checks.sides.always is", problems(sides=sides | {"always": ""}))
+        self.assertIn("only for local checks", problems(sides=sides, where="none"))
 
     def test_yes_needs_the_whole_report(self):
         self.start(*LINEAR)

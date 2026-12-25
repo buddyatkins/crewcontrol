@@ -64,6 +64,7 @@ class LocalChecksTest(unittest.TestCase):
 
     def commit(self, message, files):
         for name, text in files.items():
+            (self.work / name).parent.mkdir(parents=True, exist_ok=True)
             (self.work / name).write_text(text)
         self.git(self.work, "add", "-A")
         self.git(self.work, "commit", "--quiet", "-m", message)
@@ -76,9 +77,9 @@ class LocalChecksTest(unittest.TestCase):
         self.pr_says(number, head, source)
         return head
 
-    def pr_says(self, number, head, source=REPOSITORY):
+    def pr_says(self, number, head, source=REPOSITORY, base="develop"):
         (self.home / f"pr-{number}.json").write_text(json.dumps(
-            {"state": "open", "head": {"sha": head, "repo": {"full_name": source}}, "base": {"ref": "develop"}}))
+            {"state": "open", "head": {"sha": head, "repo": {"full_name": source}}, "base": {"ref": base}}))
 
     def facts(self, check, install="true", where="local", exclusive=(), **checks):
         (self.takeover / "facts.json").write_text(json.dumps(
@@ -113,6 +114,11 @@ class LocalChecksTest(unittest.TestCase):
         state = post["state"].upper()
         return snapshot.check_state({"statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": [
             {"__typename": "StatusContext", "context": post["context"], "state": state, "isRequired": False}]}}})
+
+    def crew_reads_cover(self, post):
+        return snapshot.checks_cover({"statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": [
+            {"__typename": "StatusContext", "context": post["context"], "state": post["state"].upper(),
+             "description": post["description"], "isRequired": False}]}}})
 
     def log(self):
         return (self.app / ".crewcontrol/evidence/local-checks" / f"pr-7-{self.head[:7]}.log").read_text()
@@ -421,6 +427,90 @@ class LocalChecksTest(unittest.TestCase):
         self.assertEqual(process.returncode, 1, out + err)
         self.assertIn("moved while this waited", out)
         self.assertNotIn("success", self.states())
+
+    SIDES = {"always": "echo ran-always", "everything": ["app/contract.json", "Makefile"], "parts": {
+        "server": {"paths": ["server/"], "check": "echo ran-server"}, "app": {"paths": ["app/"], "check": "echo ran-app"},
+        "documents": {"paths": ["docs/", "*.md"], "check": None}}}
+
+    def sided(self, files, base="feature/x", **sides):
+        """A new version of pull request 7 with these files, for an app with sides."""
+        self.facts("echo ran-everything", sides={**self.SIDES, **sides})
+        self.git(self.work, "push", "--quiet", "--force", "origin", "origin/develop:refs/heads/feature/x")
+        self.git(self.work, "checkout", "--quiet", "-B", "side", "origin/develop")
+        self.head = self.commit("side", files)
+        self.git(self.work, "push", "--quiet", "--force", "origin", "HEAD:refs/pull/7/head")
+        self.pr_says(7, self.head, base=base)
+
+    def ran(self):
+        return [line[4:] for line in self.log().splitlines() if line.startswith("ran-")]
+
+    def test_a_ticket_gets_only_the_side_it_changes(self):
+        for files, ran, said in (({"server/a.py": "a = 1\n"}, ["always", "server"], "Passed server only"),
+                                 ({"app/a.txt": "1", "docs/a.md": "1"}, ["always", "app"], "Passed app only"),
+                                 ({"docs/b.md": "1", "README.md": "1"}, ["always"], "Passed documents only"),
+                                 ({"server/prompt.md": "1"}, ["always", "server"], "Passed server only")):
+            with self.subTest(files):
+                self.sided(files)
+                code, out = self.run_checks()
+                self.assertEqual(code, 0, out + self.log())
+                self.assertEqual(self.ran(), ran)
+                self.assertTrue(self.posts()[-1]["description"].startswith(said), self.posts()[-1])
+                self.assertIn(said, out)
+                self.assertEqual(self.crew_reads_cover(self.posts()[-1]), "part")
+        self.assert_clean()
+
+    def test_everything_runs_when_one_side_isnt_proven_enough(self):
+        for files, base in (({"server/a.py": "a = 1\n", "app/a.txt": "1"}, "feature/x"), ({"app/contract.json": "1"}, "feature/x"),
+                            ({"server/a.py": "a = 2\n", "Makefile": "x"}, "feature/x"), ({"unknown.txt": "1"}, "feature/x"), ({".claude/rules.md": "1"}, "feature/x"),
+                            ({"server/a.py": "a = 3\n"}, "develop")):
+            with self.subTest(files, base=base):
+                self.sided(files, base)
+                code, out = self.run_checks()
+                self.assertEqual((code, self.ran()), (0, ["everything"]), out)
+                self.assertEqual(self.crew_reads_cover(self.posts()[-1]), "everything")
+
+    def test_a_file_moved_or_deleted_counts_where_it_was(self):
+        repo = local_checks.Repo(self.work)
+        self.commit("first", {"server/a.py": "a = 1\n" * 20, "docs/a.md": "1"})
+        self.git(self.work, "mv", "server/a.py", "docs/a.py")
+        self.git(self.work, "rm", "--quiet", "docs/a.md")
+        self.git(self.work, "commit", "--quiet", "-m", "moved")
+        self.assertEqual(sorted(local_checks.changed_files(repo, "HEAD~1", "HEAD^{tree}")),
+                         ["docs/a.md", "docs/a.py", "server/a.py"])
+
+    def test_a_pass_of_one_side_is_never_reused_as_everything(self):
+        self.sided({"server/a.py": "a = 1\n"})
+        self.assertEqual(self.run_checks()[0], 0)
+        self.assertIn("same code as an earlier run", (self.run_checks(), self.posts()[-1]["description"])[1])
+        self.assertEqual(self.crew_reads_cover(self.posts()[-1]), "part")
+        self.pr_says(7, self.head, base="develop")      # the same code, now on its way to staging
+        self.assertEqual(self.run_checks()[0], 0)
+        self.assertEqual(self.ran(), ["everything"])
+        self.pr_says(7, self.head, base="feature/x")    # the other way round is fine, and says what it was
+        self.assertIn("Passed everything earlier", self.run_checks()[1])
+        self.assertEqual(self.crew_reads_cover(self.posts()[-1]), "everything")
+
+    def test_a_later_failure_of_one_side_undoes_an_earlier_pass_of_everything(self):
+        self.sided({"server/a.py": "a = 1\n"}, "develop")
+        self.assertEqual(self.run_checks()[0], 0)
+        self.sided({"server/a.py": "a = 1\n"}, always="false")
+        self.assertEqual(self.run_checks("--again")[0], 1)
+        self.assertIn("(ran server)", self.posts()[-1]["description"])
+        self.pr_says(7, self.head, base="develop")
+        self.assertNotIn("earlier", self.run_checks()[1])
+
+    def test_sides_that_cant_be_trusted_are_refused(self):
+        self.assertIsNone(local_checks.sides_problem(None))
+        self.assertIsNone(local_checks.sides_problem(self.SIDES))
+        parts = self.SIDES["parts"]
+        for wrong in ({}, [], self.SIDES | {"always": None}, self.SIDES | {"everything": []}, self.SIDES | {"parts": {}},
+                      self.SIDES | {"parts": {"server": parts["server"]}}, self.SIDES | {"parts": parts | {"check": parts["app"]}},
+                      *(self.SIDES | {"parts": parts | {"app": {"paths": paths, "check": "true"}}}
+                        for paths in ([], ["*"], ["/"], ["**/"], ["app/**"], ["/app"], ["../app/"], "app/"))):
+            self.assertIsNotNone(local_checks.sides_problem(wrong), wrong)
+        self.facts("true", sides={})
+        code, out = self.run_checks()
+        self.assertEqual((code, self.posts()), (2, []), out)
 
 
 if __name__ == "__main__":

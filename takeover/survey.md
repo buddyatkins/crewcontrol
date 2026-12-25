@@ -99,4 +99,19 @@ Give another reader, on another model if there is one, `app.md` and the code, no
 - `live` is `true` when real people use a released version today. Then `host` says how it gets to them, a shop or a download included.
 - `checks.where` is `github` if they run on pull requests, `local` if they need this Mac, `none` if there are none yet. `checks.today` is `passing`, `failing` or `unknown`. `names` are the names GitHub shows.
 - `check` is one command that runs everything a change must pass. With `local`, it runs in a fresh copy after `install`, with no `.env` and no one watching. Prove that it does. It is stopped after 60 minutes, and gets only the ordinary variables: `checks.minutes` and `checks.env` (names, never values) change that.
+- **`checks.sides`** is optional, and only for `local`. Leave it out during a takeover: a set-up ticket can add it once the checks are proven, for an app whose full check is slow. Without it every pull request gets `check`. It looks like this:
+
+```json
+"sides": {"always": "make contract-check", "everything": ["app/api/openapi.json"],
+          "parts": {"server": {"paths": ["server/"], "check": "make check-server"},
+                    "app": {"paths": ["app/"], "check": "make check-app"},
+                    "documents": {"paths": ["docs/", "*.md"], "check": null}}}
+```
+
+  - `always` runs for every side, after `install`: the comparison of the contract between the sides, and other quick checks. `everything` lists the files that can affect every side, the contract first.
+  - Each side has its files and its own command, or `null` if `always` is enough. A folder ends in `/` and counts with all that's below it. A `*` is any text within one name, so `*.md` is only the top folder.
+  - One side changed: `install`, `always` and its command. More than one side with a command, a file under `everything`, or a file no side names: `check`. Every target branch that isn't a feature branch: `check`.
+  - A folder is only a side's own if nothing on the other side reads it, tests included. The set-up and the checks themselves belong to no side.
+  - `check` builds from nothing. The commands of a side may use what an earlier check built.
+  - A side with code in the profile's `coverage_folders` has to write the coverage report too.
 - `first_feature` comes later: the guide says how to choose it.

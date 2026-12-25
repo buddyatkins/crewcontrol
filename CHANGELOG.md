@@ -2,6 +2,15 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-25 · Only the side that changed
+
+- An app whose checks run on this Mac can be divided into sides, such as server and app. A ticket's full check then runs only the side it changes. The whole feature gets everything before it goes to staging, and so does anything that goes there directly, a quick fix and a release (D-079).
+- A script decides from the changed files. The result on the pull request says what ran, and a pass of one side is refused into staging and production.
+- Nothing changes for an app until its sides are written down.
+- **After this update,** a passed check from before it has to be posted once more before a merge into staging or production. The Reviewer runs the same command, and the tests don't run again.
+- The queue stops a run that tests in a simulator without `--exclusive`, or in two at once.
+- Not tried live yet (T20).
+
 ## 2026-12-25 · Lighter testing
 
 - A worker tests only what its own ticket changes. The Reviewer runs the full check at the end of each review, once per version (D-077).

@@ -467,9 +467,14 @@ The Mac's processor is the limit when several builders work at once, so each tes
 | Whole feature, before staging | Reviewer | The full check again, unless exactly the same code passed already |
 
 - **Nothing merges without a passed full check.** The Reviewer starts it itself, so a review never waits for somebody else to.
+- **One side or everything** (D-079). An app whose checks run on this Mac can be divided into sides, such as server, app and documents. A ticket on its way into its feature branch then gets only the check of the side it changes. The contract between the sides is compared every time.
+  - Everything runs when a ticket changes more than one side, the contract, the set-up, the checks themselves, or a file that no side names.
+  - Everything runs, from nothing, on the whole feature before it goes into `develop`, on a tweak or bug that goes there directly, on a quick fix and on a release.
+  - `local_checks.py` decides from the changed files, never a bot or a ticket. The posted result says what ran. A pass of one side never counts as a pass of everything, and the policy refuses it into `develop` and `main`.
+  - The price: a break on the other side shows up on the whole feature, not in the ticket. An app without sides gets everything every time.
 - **Once per version.** A version that goes back for another reason doesn't get one. The same code isn't run twice. For an app whose checks run on this Mac, the next check gives a change that just passed 5 minutes to be merged, and then tests with it.
 - **Failed the full check.** The same worker fixes it. It counts as a failed check (`max_ci_attempts`), not as a failed review.
-- **One queue.** Full checks, app builds and simulators all go through `scripts/heavy_run.py`: at most `max_heavy_runs` at once. `--exclusive` keeps two runs of one app off the same simulator or screen.
+- **One queue.** Full checks, app builds and simulators all go through `scripts/heavy_run.py`: at most `max_heavy_runs` at once. `--exclusive` keeps two runs of one app off the same simulator or screen. A run that tests in a simulator without it, or in two at once, is stopped.
 - **An overloaded Mac.** When tests fail while the Mac is overloaded, that is no failure and no pass. The check runs once more, alone, and that result counts. If the Mac is still too busy, there's no verdict, and the Project Manager holds new builders back until the check has run.
 
 ### Models at a glance
@@ -674,7 +679,7 @@ The path of a feature:
 1. **Tickets → feature branch.** Ticket pull requests target `feature/<slug>`. The Project Manager merges each one after a `PASS` on its current head and passing checks, one at a time.
    - **Tested with the latest work.** If other work landed after the review, the Reviewer retests the two together first. A retest isn't a review round.
 2. **Feature → `develop` (staging).** When all tickets are in, the Project Manager opens one pull request from `feature/<slug>` into `develop`.
-   - The Reviewer gives it an integration verdict: the whole test suite, and a check that nothing else broke.
+   - The Reviewer gives it an integration verdict: the whole test suite, whatever its tickets were tested with, and a check that nothing else broke.
    - The Project Manager merges it once the staging slot is free: one design at a time, until its release has merged into `main`. Two exceptions, where your G3 frees it: the app has no production copy yet, or releases are paused (D-064).
    - Staging deploys automatically, and the scripted live checks run against it.
 3. **Try it → G3.** The Monitor checks the acceptance examples on staging. The Project Manager then prepares the acceptance pack with the staging link, and the Product Owner brings it to you.
@@ -921,7 +926,8 @@ Add `.crewcontrol/` to the project's `.gitignore`.
   - Nothing cancelled is merged, whether it's a ticket or a whole idea.
   - Nothing of a reopened idea is merged until a new plan is approved, and no worker or set-up step starts on its tickets. Taking it out of staging, a quick fix to the live app and copying that fix back still go ahead (D-062).
   - Every reviewed merge, quick fixes included, must have been tested with the newest commit on its target branch.
-  - Into `feature/*`: `PASS` on the current head and passing checks.
+  - Into `feature/*`: `PASS` on the current head and passing checks. Here a check of only the changed side is enough (D-079).
+  - Into `develop` or `main`, from anywhere: the checks covered the whole app. If that's unknown, the answer is no.
   - Into `develop` from a feature or tweak: also the staging slot must be free (D-064). From `main` (after a quick fix): passing checks.
   - Into `main` from `develop`: releases not paused, no open P0 or P1 incident, every design on `develop` approved at G3, no cancelled feature still on `develop`, no undone release still waiting for its fix there, and staging's live checks passed on that exact commit.
   - Into `main` from `hotfix/*`: `PASS`, passing checks and your quick-fix 👍.

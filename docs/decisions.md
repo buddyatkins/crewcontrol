@@ -992,7 +992,7 @@ Not proven yet: that a bot shortened in the middle of a job keeps to its soul an
 Affects: `scripts/install_bots.py`, design.md The crews, runbook. Extends D-075.
 
 ### D-077 · Workers test their own change, the review runs the full check, and the Mac sets the pace
-Accepted · 2026-12-25 · owner
+Accepted · 2026-12-25 · owner · extended by D-079
 
 A worker tests only what its own ticket changes. The Reviewer runs the full check, as the last step of the review. The Architect plans many light tickets and few heavy ones, and the Project Manager runs the light ones side by side and the heavy ones one at a time.
 
@@ -1019,6 +1019,34 @@ Not proven yet: the limit of 8 for each core, because the load of a healthy full
 
 Affects: `bots/shared/worker.md`, Builder, Reviewer, Architect and Project Manager souls, `bots/release/set-up.md`, `takeover/crew.md`, ticket, plan and verdict templates, `heavy_run.py`, `local_checks.py`, `code_score.py`, `ledger.py`, design.md Who tests what. Extends D-027 and D-073.
 
+### D-079 · A ticket is checked on the side it changes, and the whole feature on everything
+Accepted · 2026-12-25 · owner
+
+An app whose checks run on this Mac can be divided into sides, such as server, app and documents. The full check of a ticket on its way into its feature branch then runs only the side it changes. Everything runs, from nothing, on the whole feature before it goes into staging. The same goes for whatever goes into staging directly, for a quick fix and for a release.
+
+- **What the owner agreed to.** A break on the other side can show up later, on the whole feature instead of in the ticket. They were told that, and said "Do all of it".
+- **The script decides, from the changed files.** `local_checks.py` compares the target branch with the merged result, so deleted files count, and a moved one counts in both places. No option asks for less, and the sides come from the takeover's `facts.json`, never from the pull request.
+- **When in doubt, everything.** More than one side, the contract, a file no side names (so the set-up and the checks too), or any target that isn't a feature branch.
+- **The contract is compared every time,** by the command `always`. A server change that alters the contract also has to change the contract file, and that file means everything.
+- **A pass of one side never passes for more.** The record keeps the exact commands. The posted result starts with "Passed everything" or "Passed app only". `scripts/snapshot.py` reads that, and the policy refuses anything but everything into staging and production, unknown included. A pass of everything does count for one side. A failure counts against both.
+- **An app without sides** keeps its full check for every ticket.
+
+**One simulator at a time.** D-077's queue was got round on its first day. A review put two simulators into a script of its own, side by side, and started that script as one run, without `--exclusive`. The queue counted one heavy run, and the load reached about 1,000. Two other reviews ran Swift builds and tests outside the queue. So the rule now names scripts, packages and devices, and `heavy_run.py` looks every few seconds at what its command started: tests in a simulator without `--exclusive`, or in two at once, are stopped. The full check that `local_checks.py` runs is left alone.
+
+What stays: every ticket gets its independent review, its score and a passed check on the exact combination. No limit in a profile changes.
+
+Rejected:
+- **The ticket or the Reviewer names the side.** A wrong word would skip tests without anybody noticing.
+- **Two sides run one after the other.** The full check runs them side by side, which is faster.
+- **A status of its own for a partial pass.** An old failed one would stay on the pull request and block it.
+- **Letting a run without a simulator skip the app's turn.** Each merge makes the other passes on that branch out of date, so runs side by side would mostly be repeated.
+
+Not built: a hard block on builds and simulators outside the queue (I-057). Without it, a build that never goes through `heavy_run.py` is still only against the rules. Nor does the queue see a simulator that a command opens without Xcode's tests, or the copies Xcode makes when it tests in parallel.
+
+Not proven yet: how much time it saves, and how often a break shows up only on the whole feature (T20).
+
+Affects: `local_checks.py`, `take_over.py`, `heavy_run.py`, `snapshot.py`, `crewcontrol.py`, Reviewer, Architect and Project Manager souls, `bots/shared/worker.md`, `bots/release/set-up.md`, `takeover/crew.md`, `takeover/set-up.md`, `takeover/survey.md`, verdict template, design.md Who tests what and Policy. Changes D-077 for apps with sides. From I-055.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
@@ -1041,7 +1069,8 @@ Affects: `bots/shared/worker.md`, Builder, Reviewer, Architect and Project Manag
 | T16 | Does cancelling an idea in the middle of a build stop its workers and close its open changes, with nothing deleted? | Not run | |
 | T17 | When a coordinator's chat fills up, does the bot keep its instructions and carry on from the record, with nothing done twice? | Not run | |
 | T18 | With two ideas being planned at once, does each message reach the right Architect chat? | Not run | |
-| T19 | With several builders at once, does each version get one full check, do app builds stay in the queue, and does the load stay below the limit? | Not run | |
+| T19 | With several builders at once, does each version get one full check, do app builds stay in the queue, and does the load stay below the limit? | Partly. On the first day a review ran two simulators in one run, and the load reached about 1,000. Corrected in D-079, not tried again yet. | 2026-12-25 |
+| T20 | With sides, how long does a ticket's check take, and how often does the whole feature fail on a side its tickets didn't run? | Not run | |
 
 ## Reviews before the first live run
 

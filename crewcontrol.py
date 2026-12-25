@@ -35,6 +35,10 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MERGERS = ("crew", "owner")
 VERDICTS = ("PASS", "FIX", "BLOCK")
 CHECK_STATES = ("passing", "failing", "pending")
+CHECKS_COVER = ("everything", "part")
+# takeover/local_checks.py posts this status, and scripts/snapshot.py reads from its words what was run.
+LOCAL_CHECKS = "crewcontrol/local-checks"
+PASSED_EVERYTHING = "Passed everything"
 LIVE_CHECK_STATES = ("pass", "fail", "pending")
 SEVERITIES = ("P0", "P1", "P2", "P3")
 SERIOUS = ("P0", "P1")
@@ -491,6 +495,7 @@ class PullRequest:
     base_sha: str | None = None         # newest commit on the target branch
     tested_base_sha: str | None = None  # target-branch commit it was last tested with
     takes_out: bool = False             # takes its design back out of staging
+    checks_cover: str | None = None     # "everything", or "part": only the side of the app it changes
 
 
 @dataclass(frozen=True)
@@ -625,6 +630,7 @@ def parse_snapshot(data):
             base_sha=_maybe(entry, "base_sha", _sha, f"{where}.base_sha"),
             tested_base_sha=_maybe(entry, "tested_base_sha", _sha, f"{where}.tested_base_sha"),
             takes_out=bool(_maybe(entry, "takes_out", _switch, f"{where}.takes_out")),
+            checks_cover=_maybe(entry, "checks_cover", _choice(CHECKS_COVER), f"{where}.checks_cover"),
         )
 
     designs = {}
@@ -869,7 +875,7 @@ def evaluate_start(profile, snapshot, request, now):
     return Decision(not reasons, tuple(reasons), details)
 
 
-def _review_reasons(pr):
+def _review_reasons(pr, whole=True):
     """A PASS verdict on the current head, tested with the latest target branch, and passing checks."""
     reasons = []
     if pr.verdict != "PASS":
@@ -883,12 +889,17 @@ def _review_reasons(pr):
     elif pr.base_sha != pr.tested_base_sha:
         reasons.append("Other work has landed since this was tested; "
                        "it needs testing again with the latest version")
-    return reasons + _checks_reasons(pr)
+    return reasons + _checks_reasons(pr, whole)
 
 
-def _checks_reasons(pr):
+def _checks_reasons(pr, whole=True):
+    """whole: only a check of the whole app counts. A ticket going into its feature branch needs less (D-079)."""
     if pr.checks != "passing":
         return [f"Automated checks aren't passing ({pr.checks or 'unknown'})"]
+    if whole and pr.checks_cover != "everything":
+        return ["Only one side of the app was checked, and this merge needs a check of everything"
+                if pr.checks_cover == "part" else
+                "It's unknown whether the checks covered the whole app, and this merge needs that"]
     return []
 
 
@@ -1024,7 +1035,7 @@ def evaluate_merge(profile, snapshot, request, now):
         changing = f"The {pr.design} design" if design.reopened else f"Ticket {pr.ticket}"
         return Decision(False, (f"{changing} {CHANGING}",), details)
     if branches.is_feature(pr.base):
-        reasons = _review_reasons(pr)
+        reasons = _review_reasons(pr, whole=False)
     elif pr.base == staging:
         if pr.head_branch == production:
             reasons = _checks_reasons(pr)  # bringing a quick fix back after it shipped

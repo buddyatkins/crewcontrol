@@ -11,6 +11,12 @@ is scored against the profile's [quality] limits, and over a limit is a failed c
 exactly the same code, commands and limits is posted again without running, unless --again.
 --dry-run posts nothing.
 
+When facts.json divides the app into sides (checks.sides), a pull request into a feature branch gets
+only the check of the side it changes, and what always runs. This script decides that from the changed
+files, and nobody can ask for less. Files on two sides, on none, or listed under "everything" mean the
+whole check, and so does every other target branch. The posted result says which it was. A pass of one
+side never counts as a pass of everything.
+
 For an app where some things allow one run at a time, these checks take turns. One whose turn comes
 right after another pull request passed gives that one up to 5 minutes to be merged, and then
 tests with it: otherwise it would have to run again. When the checks fail while this Mac is
@@ -46,9 +52,11 @@ import crewcontrol  # noqa: E402
 import heavy_run  # noqa: E402
 from save_docs import Repo, SaveError, reason_in  # noqa: E402
 
-CONTEXT = "crewcontrol/local-checks"
+CONTEXT = crewcontrol.LOCAL_CHECKS
 NOT_RUN = "Couldn't run on this Mac"
 SCORE = "Code score"
+EVERYTHING = "everything"
+SIDE = re.compile(r"[a-z][a-z0-9-]*")
 HEAVY_RUN = ROOT / "scripts" / "heavy_run.py"
 STOP = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 # The only variables the app's commands get, besides LC_*, CI and checks.env.
@@ -96,8 +104,65 @@ def read_json(path):
     return data
 
 
+def sides_problem(sides):
+    """What is wrong with checks.sides in facts.json, or None. Not having any is fine."""
+    def line(value):
+        return isinstance(value, str) and bool(value.strip()) and value.isprintable()
+
+    def paths(value):
+        return isinstance(value, list) and value and all(
+            line(path) and path.strip("*/. ") and not path.startswith("/") and "**" not in path
+            and ".." not in path.split("/") for path in value)
+    if sides is None:
+        return None
+    if not isinstance(sides, dict) or set(sides) != {"always", "everything", "parts"}:
+        return "checks.sides needs exactly these: always, everything, parts"
+    if not line(sides["always"]):
+        return "checks.sides.always is the command that runs every time, such as comparing the contract between the sides"
+    if not paths(sides["everything"]):
+        return "checks.sides.everything lists the files and folders that can affect every side, such as the contract"
+    parts = sides["parts"]
+    if not isinstance(parts, dict) or len(parts) < 2 or not all(SIDE.fullmatch(name) for name in parts):
+        return "checks.sides.parts needs two sides or more, with names such as server"
+    if set(parts) & {"always", "install", "check", EVERYTHING}:
+        return "checks.sides.parts can't have a side named always, install, check or everything"
+    for name, part in parts.items():
+        if not isinstance(part, dict) or set(part) != {"paths", "check"} or not paths(part["paths"]) \
+                or not (part["check"] is None or line(part["check"])):
+            return (f"checks.sides.parts.{name} needs paths, a list of its files and folders inside the app, "
+                    "and check, its command or null")
+    return None
+
+
+def matches(path, patterns):
+    """A pattern is a file, or a folder ending in / with all that's below it. A * is any text within one name."""
+    return any(re.fullmatch("[^/]*".join(map(re.escape, pattern.split("*"))) + (".*" if pattern.endswith("/") else ""),
+                            path, re.DOTALL) for pattern in patterns)
+
+
+def what_to_run(commands, sides, partly, changed):
+    """(what it covers, the commands). partly: whether a part can be enough for this pull request at all.
+    Everything, unless the changed files prove that one side is enough."""
+    if not sides or not partly or not changed:
+        return EVERYTHING, commands
+    parts, touched = sides["parts"], set()
+    for path in changed:
+        owners = [name for name, part in parts.items() if matches(path, part["paths"])]
+        if not owners or matches(path, sides["everything"]):
+            return EVERYTHING, commands
+        touched.update(owners)
+    checked = [name for name in touched if parts[name]["check"]]
+    if len(checked) > 1:
+        return EVERYTHING, commands
+    some = {"install": commands["install"], "always": sides["always"]}
+    if checked:
+        return checked[0], {**some, checked[0]: parts[checked[0]]["check"]}
+    return " and ".join(sorted(touched)), some
+
+
 def settings(folder):
-    """(repository, profile, limits, commands, exclusive, variables, minutes) from the takeover's own files."""
+    """(repository, profile, limits, branches, commands, sides, exclusive, variables, minutes) from the takeover's
+    own files."""
     own = folder / ".crewcontrol" / "takeover"
     facts, state = read_json(own / "facts.json"), read_json(own / "state.json")
     where = (facts.get("checks") or {}).get("where")
@@ -110,7 +175,7 @@ def settings(folder):
     if not profile:
         raise Refused("The takeover isn't finished: run take_over.py finish first")
     try:
-        limits = crewcontrol.load_profile(profile).quality
+        loaded = crewcontrol.load_profile(profile)
     except (crewcontrol.PolicyError, OSError, ValueError) as error:
         raise Refused(f"The app's profile can't be used ({error})") from None
     commands = {name: (facts.get("commands") or {}).get(name) for name in ("install", "check")}
@@ -121,7 +186,12 @@ def settings(folder):
         raise Refused("checks.env in facts.json is a list of variable names, without values")
     if type(minutes) not in (int, float) or not 0 < minutes < float("inf"):
         raise Refused("checks.minutes in facts.json is a number above 0")
-    return repository, profile, limits, commands, bool(facts.get("exclusive")), variables, minutes
+    sides = facts["checks"].get("sides")
+    problem = sides_problem(sides)
+    if problem:
+        raise Refused(f"facts.json isn't right: {problem}")
+    return (repository, profile, loaded.quality, loaded.branches, commands, sides, bool(facts.get("exclusive")),
+            variables, minutes)
 
 
 def gh(*args):
@@ -170,6 +240,14 @@ def merged_tree(repo, base, head):
     if done.returncode > 1:
         raise NotRun(f"git couldn't merge them ({reason_in(done.stderr)})")
     return None if done.returncode else done.stdout.split()[0]
+
+
+def changed_files(repo, base, tree):
+    """Every file the merge would add, change or delete on the base. A renamed one counts in both places."""
+    done = repo.run("diff-tree", "-r", "-z", "--no-renames", "--name-only", base, tree)
+    if done.returncode:
+        raise NotRun(f"git couldn't list the changed files ({reason_in(done.stderr)})")
+    return [path for path in done.stdout.split("\0") if path]
 
 
 @contextlib.contextmanager
@@ -340,10 +418,11 @@ def runs(record):
                     yield entry
 
 
-def latest(record, tree, commands, quality):
-    """The latest run of exactly this code with these commands and limits, or an empty one."""
-    same = [entry for entry in runs(record)
-            if (entry.get("tree"), entry.get("commands"), entry.get("quality")) == (tree, commands, quality)]
+def latest(record, tree, enough, quality):
+    """The latest run of exactly this code and limits that says something about it, or an empty one.
+    enough: the sets of commands of which a pass counts. A failure always counts, whatever ran."""
+    same = [entry for entry in runs(record) if (entry.get("tree"), entry.get("quality")) == (tree, quality)
+            and (entry.get("commands") in enough or entry.get("result") == "failure")]
     return same[-1] if same else {}
 
 
@@ -371,7 +450,7 @@ def let_it_merge(repository, record, number, tip, seconds, stopped):
 
 def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=heavy_run.SETTLE, merge_wait=MERGE_WAIT):
     """Returns (exit code, the sentence to end with)."""
-    repository, profile, limits, commands, exclusive, variables, minutes = settings(folder)
+    repository, profile, limits, branches, whole, sides, exclusive, variables, minutes = settings(folder)
     quality = json.loads(json.dumps(asdict(limits)))
     if not shutil.which("git") or not (folder / ".git").exists():
         raise Refused(f"{folder} isn't a git clone of the app")
@@ -382,9 +461,16 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
         """What there is to check now."""
         head, base = pull_request(repository, number)
         tip = fetch(repo, number, head, base)
-        return head, base, tip, merged_tree(repo, tip, head), f"{base} {tip[:7]}"
+        tree = merged_tree(repo, tip, head)
+        # Only a ticket on its way into a feature branch. The feature gets everything before it goes further.
+        partly = branches.is_feature(base)
+        covers, commands = what_to_run(whole, sides, partly, changed_files(repo, tip, tree) if tree else [])
+        return head, base, tip, tree, f"{base} {tip[:7]}", covers, commands
 
-    head, base, tip, tree, against = look()
+    head, base, tip, tree, against, covers, commands = look()
+
+    def passed_what(covers):
+        return crewcontrol.PASSED_EVERYTHING if covers == EVERYTHING else f"Passed {covers} only"
 
     def post(state, description):
         description = plain(description)
@@ -415,24 +501,25 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
         if tree is None:
             post("failure", f"Conflicts with {against}")
             return done(1, f"Failed: {base} has conflicting changes, so merge it into the branch first,")
-        before = {} if again else latest(record, tree, commands, quality)
+        before = {} if again else latest(record, tree, (commands, whole), quality)
         if before.get("result") != "success" or not Path(before["score"]).is_file():
             return None
-        code, sentence = passed(f"Passed on this Mac with {against} (same code as an earlier run)",
-                                "Passed earlier with the same code, so it wasn't run again,")
+        what = passed_what(EVERYTHING if before["commands"] == whole else covers)
+        code, sentence = passed(f"{what} on this Mac with {against} (same code as an earlier run)",
+                                f"{what} earlier with the same code, so it wasn't run again,")
         return code, f"{sentence} Score: {before['score']}"
 
     def save(result):
         record.parent.mkdir(parents=True, exist_ok=True)
         with open(record, "a", encoding="utf-8") as file:
             file.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "pr": number, "head": head,
-                                   "base": tip, "tree": tree, "commands": commands,
+                                   "base": tip, "tree": tree, "covers": covers, "commands": commands,
                                    "quality": quality, "score": str(score), "result": result}) + "\n")
 
     answer = without_running()
     if answer:
         return answer
-    post("pending", f"Running on this Mac with {against}")
+    post("pending", f"Running {covers} on this Mac with {against}")
     log = folder / ".crewcontrol" / "evidence" / "local-checks" / f"pr-{number}-{head[:7]}.log"
     score = log.with_suffix(".score.txt")
     home = Path.home() / ".crewcontrol"
@@ -455,14 +542,14 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
                 if newest[0] != head:
                     raise NotRun("The pull request moved while this waited its turn. If the new version is ready, run this again")
                 moved_on = newest[2] != tip
-                head, base, tip, tree, against = newest
+                head, base, tip, tree, against, covers, commands = newest
                 answer = without_running()
                 if answer:
                     return answer
                 if moved_on:
-                    post("pending", f"Running on this Mac with {against}")
+                    post("pending", f"Running {covers} on this Mac with {against}")
             options = ["--busy", str(busy), "--settle", str(settle)]
-            if latest(record, tree, commands, quality).get("result") == "overloaded":
+            if latest(record, tree, (commands, whole), quality).get("result") == "overloaded":
                 options.append("--alone")
             commit = repo.git("commit-tree", tree, "-p", tip, "-p", head, "-m", f"Local checks of pull request {number}")
             with throwaway(repo, home / "local-checks" / name, commit, stopped) as (copy, copy_lock):
@@ -482,9 +569,9 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
         raise
 
     if not failed:
-        code, sentence = passed(f"Passed on this Mac with {against}", "Passed")
+        code, sentence = passed(f"{passed_what(covers)} on this Mac with {against}", passed_what(covers))
         return code, f"{sentence} Score: {score}"
-    post("failure", f"{failed} failed on this Mac with {against}")
+    post("failure", f"{failed} failed on this Mac with {against} (ran {covers})")
     code, sentence = done(1, f"Failed: {failed.lower()} failed (output in {score if failed == SCORE else log})")
     with contextlib.suppress(NotRun, Refused):
         changed = moved()
