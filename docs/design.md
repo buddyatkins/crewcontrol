@@ -253,7 +253,7 @@ Everything reaches you from the Product Owner, in the idea's own chat, one quest
 
 Each crew is one Orca bot. They hand work to each other by direct message. All eight also sit in one bot group room called `crew`, which keeps a readable record. Bots keep long-lived memory, so they don't re-read the whole project each time.
 
-A chat can only hold so much, so no chat is ever the record (D-072). The Product Owner, Designer and Architect have one chat per idea, and every review gets a new one. The Project Manager, Builder, Release bot and Monitor each keep one chat for everything, so that two chats never do the same work. Before an important step, or when earlier messages are missing, they read the crew state, the ledger and GitHub again. What fits in none of those, nor in Linear, goes in the team file.
+A chat can only hold so much, so no chat is ever the record (D-075). The Product Owner, Designer and Architect have one chat per idea, and every review gets a new one. The Project Manager, Builder, Release bot and Monitor each keep one chat for everything, so that two chats never do the same work. Before an important step, or when earlier messages are missing, they read the crew state, the ledger and GitHub again. What fits in none of those, nor in Linear, goes in the team file.
 
 All eight, and their workers, use Linear through the connection in Orca on this computer. None needs a connector of its own (D-049). Each app has its own Linear workspace (D-055).
 
@@ -476,7 +476,7 @@ Orca bots act as you. **Your own Linear changes never start a bot rule, and your
 
 - `--type status` wakes nobody, so it's never used to hand off.
 - Review requests add `--chat new`, so each review starts with a clean memory.
-- Messages to the Architect about an idea go to that idea's own chat, titled "Plan: `<slug>`". The first one starts it (D-072).
+- Messages to the Architect about an idea go to that idea's own chat, titled "Plan: `<slug>`". The first one starts it (D-075).
 - **Record first, then send.** The ledger line is written before the message goes. A message that a bot read but didn't act on is never sent again, so the line is what survives.
 - `@Name` in the souls and in this document means "message that bot". Which bot may message which is in [crew.toml](../crew.toml), and in words in [crew.md](crew.md#who-messages-whom).
 - A one-line copy goes in the `crew` room as a record. Nothing depends on the room.

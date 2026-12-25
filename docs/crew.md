@@ -102,7 +102,7 @@ orca orchestration send --to bot:<Name> --type handoff --subject '<one line>' --
 ```
 
 - `<Name>` is the name in Orca, as in `bot:Architect`. Where the bots' instructions say `@Architect`, they mean this command.
-- `--chat new` starts a fresh chat, for every new design, every new plan and every review. `--chat <id>` goes to one chat, such as the one for your idea. The Designer and the Architect have one chat per idea. The Project Manager, Builder, Release bot and Monitor have one chat for everything (D-072).
+- `--chat new` starts a fresh chat, for every new design, every new plan and every review. `--chat <id>` goes to one chat, such as the one for your idea. The Designer and the Architect have one chat per idea. The Project Manager, Builder, Release bot and Monitor have one chat for everything (D-075).
 - `--priority urgent` is for security problems and a broken live app.
 - `--type status` wakes nobody, so it's never used to pass work on.
 - An answer goes back with `orca orchestration reply --id <message id> --body '<answer>'`.

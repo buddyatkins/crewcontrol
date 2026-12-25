@@ -4,7 +4,7 @@ Newest first. Each entry names the decisions it applies.
 
 ## 2026-12-25 · Long chats
 
-- The Architect gets its own chat for each idea or bug, so one idea's planning no longer fills up another's (D-072).
+- The Architect gets its own chat for each idea or bug, so one idea's planning no longer fills up another's (D-075).
 - The Project Manager, Builder, Release bot and Monitor keep one chat, and read the crew's record again before every important step.
 - Not tried live yet: a chat that fills up (T17), and two ideas planned at once (T18).
 

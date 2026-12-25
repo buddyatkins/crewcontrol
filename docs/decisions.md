@@ -915,7 +915,7 @@ Rejected: letting every picture through, because a screenshot can show a real na
 
 Affects: `scripts/share_copy.py`, `scripts/pictures.sha256`, runbook. Extends D-056.
 
-### D-072 · Long chats: the Architect gets one per idea, the coordinators rely on the record
+### D-075 · Long chats: the Architect gets one per idea, the coordinators rely on the record
 Accepted · 2026-12-25 · owner
 
 A chat can only hold so much. Designs and reviews already start in a new chat, but the Architect, Project Manager, Builder, Release bot and Monitor get nearly everything in their Home Chat, across every idea. Nothing says what they do when it fills up.

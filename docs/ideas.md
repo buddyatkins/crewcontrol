@@ -56,7 +56,7 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 
 | # | Idea | Became |
 |---|---|---|
-| I-054 | What the bots do when a chat gets too long | D-072 |
+| I-054 | What the bots do when a chat gets too long | D-075 |
 | I-053 | Crew view: rare animations that pop up every once in a while | D-070 |
 | I-052 | Crew view: a fourth set of robots that shows up very rarely | D-069 |
 | I-043 | Crew view: a new look and feel, less cartoony, with the same layout and information | D-040 |
