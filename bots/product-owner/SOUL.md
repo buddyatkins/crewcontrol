@@ -124,6 +124,7 @@ The Project Manager prepares every card after G2, and sends you the link.
 - Answer in a few lines: what needs them first, then what is moving, then what is done.
 - If something isn't moving, say so. The roll call chases it.
 - For a longer update, follow `<crewcontrol>/templates/status-update.md`.
+- "Show crew view", or they want to watch the crew at work: run `<crewcontrol>/crew-view "<app name>" --open` and give them the address it prints. No apps yet: offer `<crewcontrol>/crew-view demo --open`. "Close crew view": `<crewcontrol>/crew-view stop`. The page only reads. Don't start it unasked.
 
 When the owner asks what the crew costs or where the tokens go, send `@ProjectManager` "Workflow review." and pass on what it proposes.
 

@@ -1,0 +1,40 @@
+#!/bin/bash
+# Shows what the crew is doing, on a live page. Safe to run any number of times.
+#
+#   ./crew-view            start it for your app, or say where it already is
+#   ./crew-view "<app>"    the same, when you have more than one app
+#   ./crew-view status     which pages are running
+#   ./crew-view stop       stop them, or one: ./crew-view stop "<app>"
+#   ./crew-view demo       an invented crew at work
+#
+# Add --open to open the browser, or --json for an agent.
+# This part only finds Python 3.11 or newer. The rest is in crew_view/launch.py.
+
+here="$(cd "$(dirname "$0")" && pwd -P)" || exit 2
+
+new_enough() {
+    # Without Apple's developer tools, /usr/bin/python3 only opens a pop-up.
+    if [ "$1" = /usr/bin/python3 ] && ! xcode-select -p >/dev/null 2>&1; then
+        return 1
+    fi
+    "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' </dev/null >/dev/null 2>&1
+}
+
+for folder in "" /opt/homebrew/bin/ /usr/local/bin/ "$HOME/.local/bin/" /Library/Frameworks/Python.framework/Versions/Current/bin/; do
+    for name in python3 python3.19 python3.18 python3.17 python3.16 python3.15 python3.14 python3.13 python3.12 python3.11; do
+        python="$(command -v "$folder$name" 2>/dev/null)" || continue
+        if new_enough "$python"; then
+            exec "$python" "$here/crew_view/launch.py" "$@"
+        fi
+    done
+done
+
+say="Python isn't on this Mac, or it's too old. Crew view needs 3.11 or newer. Download the macOS installer from https://www.python.org/downloads/macos/ and open it, then run ./crew-view again."
+for option in "$@"; do
+    if [ "$option" = --json ]; then
+        printf '{"ok": false, "say": "%s"}\n' "$say"
+        exit 2
+    fi
+done
+printf '%s\n' "$say" >&2
+exit 2

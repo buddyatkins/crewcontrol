@@ -20,7 +20,6 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 | I-010 | Priorities across several apps: which app the crew works on first | 2026-12-18 | **High.** Each app has its own settings and record already. Nothing ranks one against another. |
 | I-011 | A separate GitHub account for the crew, so bot work shows as the crew and not you, can be revoked in one step, and may let bot events wake other bots | 2026-12-18 | **High.** Test in phase 0; could simplify the handoffs (D-002). |
 | I-012 | A practice project for rehearsing CrewControl changes and new souls before they touch a real app | 2026-12-18 | **High.** |
-| I-013 | Taking over an existing app: a survey first (what's there, how well tested, risks, how it's hosted), before any feature work | 2026-12-18 | **Next.** The crew takes only new projects until this is designed (D-050). |
 | I-014 | When you're away: quiet hours, only "down" incidents wake you, what waits and what proceeds, an optional backup approver | 2026-12-18 | **High.** |
 | I-015 | When a plan limit is reached in the middle of a feature: stop cleanly, and carry on when the limit resets | 2026-12-18 | **High.** What remains of a bigger idea. Power cuts, restarts and stuck bots are decided (D-044, D-045). |
 | I-016 | Hosting and outside-service bills: watch and cap them like AI spend | 2026-12-18 | **High.** Today's caps cover AI only. |
@@ -57,6 +56,11 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 
 | # | Idea | Became |
 |---|---|---|
+| I-053 | Crew view: rare animations that pop up every once in a while | D-070 |
+| I-052 | Crew view: a fourth set of robots that shows up very rarely | D-069 |
+| I-043 | Crew view: a new look and feel, less cartoony, with the same layout and information | D-040 |
+| I-042 | Crew view: the figures hand the work over instead of swapping places | D-039 |
+| I-013 | Taking over an existing app | D-068 |
 | I-033 | A clear bar for what must be fixed before merging | D-065 |
 | I-015 (most of it) | Safe stopping points, resume steps, and a regular check that the Project Manager and the rest are moving | D-044, D-045 |
 | I-025 (part) | Cancelling a feature at any stage | D-048 |

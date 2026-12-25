@@ -11,11 +11,13 @@ name, git's name and email), for anybody's keys, email addresses, home folders a
 and for the words in .local/private-words.txt, one on each line. Those are found inside
 longer words too, and however they are joined: "my app" also finds My-App and myapp2.
 Finding one stops it, and so does a file that isn't plain text, because it can't be searched.
+Only pictures that somebody looked at may go along: their fingerprints are in scripts/pictures.sha256.
 Only the copyright line in LICENSE may carry a name: that one is there to be read.
 """
 
 import argparse
 import getpass
+import hashlib
 import html
 import io
 import os
@@ -33,6 +35,7 @@ EMAIL = "crewcontrol@localhost"
 NOBODY = {"GIT_AUTHOR_NAME": AUTHOR, "GIT_AUTHOR_EMAIL": EMAIL, "GIT_COMMITTER_NAME": AUTHOR,
           "GIT_COMMITTER_EMAIL": EMAIL, "TZ": "UTC"}
 WORDS = Path(".local") / "private-words.txt"
+PICTURES = "scripts/pictures.sha256"      # as shasum -a 256 writes it
 SHOWN = 20
 # Private on any computer. The made-up ones in our own examples and tests are let through.
 ANYBODYS = {
@@ -108,8 +111,14 @@ def travelling(root):
         return [(m.name, tar.extractfile(m).read(), bool(m.mode & 0o100)) for m in members if m.isfile()]
 
 
+def looked_at(files):
+    """The pictures somebody checked by eye: {(name, fingerprint)}."""
+    lines = next((content.decode() for name, content, _run in files if name == PICTURES), "").splitlines()
+    return {(name.strip(), mark) for mark, _, name in (line.partition(" ") for line in lines)}
+
+
 def findings(files, words):
-    found = []
+    found, pictures = [], looked_at(files)
     patterns = [(re.compile(pattern, re.IGNORECASE), called) for pattern, called in words.items()]
     patterns += [(re.compile(pattern), called) for pattern, called in ANYBODYS.items()]
     for name, content, _run in files:
@@ -118,7 +127,10 @@ def findings(files, words):
         except UnicodeDecodeError:
             text = "\0"
         if "\0" in text:
-            found.append(f"{name}: not plain text, so it can't be searched")
+            if (name, hashlib.sha256(content).hexdigest()) in pictures:
+                text = ""       # its name is still searched
+            else:
+                found.append(f"{name}: not plain text, so it can't be searched. A picture? Look at it, then list it in {PICTURES}")
         if name == "LICENSE":
             text = re.sub(r"(?m)^Copyright \(c\) .*$", "", text, count=1)
         text = unquote(html.unescape(f"{name}\n{text}"))      # %2F is a slash, &nbsp; a space

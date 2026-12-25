@@ -2,6 +2,63 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-25 · Crew view is part of CrewControl
+
+- Say "show crew view" to the Product Owner, or to the agent in this folder, and the live page opens (D-060). The guides say how.
+- A shared copy can hold crew view's pictures (D-071).
+
+## 2026-12-24 · Crew view: the Originals
+
+- Each job has a fourth robot, an old wind-up one, that about one ticket in a hundred meets (D-069). Add `?rare` to the page's address to see them.
+- Now and then a busy robot does something unexpected for a few seconds (D-070). Add `?antics` to the address to see it happen often.
+
+## 2026-12-24 · Crew view: the robots are live, and it ships with the crew
+
+- The page is now the full-page robot version (D-040).
+- It shows the crew's own roll call, so it can't disagree with the Project Manager (D-043): how long each bot has worked, what's quiet or stale, bugs, quick fixes, cancelled and undone work, and a crew that is wrapping up or stopped.
+- It says "Going live" only when that's proven.
+- `./crew-view` starts it on any Mac with the crew installed (D-060).
+- Each bot has a robot face for Orca, and the page uses the bots' own names (D-061).
+- A picture of crew view opens the README and its own guide.
+- One Linear project per feature (D-042) was dropped before it was applied. Each app gets its own workspace (D-055).
+
+## 2026-12-24 · Crew view: how it links to the real work
+
+- Decided: one Linear project per feature, run by the bots (D-042). Not applied yet.
+- Proposed: the page shows only what Orca, GitHub and the crew's record prove (D-043). The plan is in `docs/crew-view/links.md`, updated for the save points work. Nothing is built.
+- Added the idea of packaging CrewControl to share (I-044).
+
+## 2026-12-24 · Crew view: six looks to choose from
+
+- Added a design board with six styles, `docs/crew-view/mockups/looks-1.html` (I-043). The page itself is unchanged.
+- Round two: ten more looks in block print and pixel art, `docs/crew-view/mockups/looks-2.html`. Much lighter on the computer.
+- Round three: eight looks led by the Shop floor robots, with clean lines, walking and a handover, `docs/crew-view/mockups/looks-3.html`.
+- Round four: one blended robot style, three robots per role, light and dark modes and six backgrounds, `docs/crew-view/mockups/looks-4.html`.
+- Full-page version with the 24 robots, smooth walking and handovers, and an Auto/Light/Dark switch, in `docs/crew-view/mockups/page-2-src/` (D-040). It waits for the owner's approval; the page itself is unchanged.
+
+## 2026-12-24 · Crew view: a relay
+
+- Figures hand the work over (D-039). A clipboard stands for the ticket: the one who has it runs to the next step, the next one takes it, and the first hops off. The release line does the same.
+- Compared three versions in `docs/crew-view/mockups/handoffs-1.html`.
+
+## 2026-12-23 · Crew view is a real page
+
+- Built the approved design as a live page in `crew_view/` (D-030, D-033, D-035). It shows Now and Project from the project's own records, moves as things change, and opens the right chat in Orca.
+- Facts with no source are left out rather than guessed. The list is in `docs/crew-view/README.md`.
+- `scripts/snapshot.py` also reads merge conflicts and dates from GitHub, for the page only.
+
+## 2026-12-24 · Crew view knows the Product Owner
+
+- Cards from the Product Owner show its name and open the chat of that idea (D-041). The new design and question cards have their own labels.
+- An idea shows as being designed before it has a doc.
+
+## 2026-12-24 · Taking over an app you already have
+
+Not used on a real app yet.
+
+- A developer who owns an app can bring it to the crew, after stopping other work on it. An agent looks first, asks for two yeses and organizes its tasks in Linear. Nothing is deleted (D-068).
+- It's a separate part, in `takeover/`. Starting a new app works as before.
+
 ## 2026-12-24 · A tune-up of the whole crew
 
 A check of every instruction, script and guide, then the fixes, then a second check by others. Not tried with live bots yet.

@@ -410,7 +410,9 @@ def load_profile(path):
             data = tomllib.load(source)
     except OSError as error:
         raise PolicyError(f"Can't read profile {path} ({error.strerror})") from None
-    except (ValueError, RecursionError) as error:       # also bytes that aren't UTF-8, and endless nesting
+    except UnicodeDecodeError:
+        raise PolicyError("Profile isn't plain text (UTF-8)") from None
+    except (ValueError, RecursionError) as error:       # also endless nesting
         raise PolicyError(f"Profile is not valid TOML ({error})") from None
     return parse_profile(data)
 

@@ -2,6 +2,10 @@
 
 **An AI software team for people who aren't software engineers, built on [Orca](https://github.com/stablyai/orca).**
 
+![Crew view: robots carrying tickets from Build to Merge, above a feature on its way to going live](crew_view/preview.png)
+
+*Crew view, the live page of the crew at work, showing its invented demo. Start it with `./crew-view demo`.*
+
 You tell one bot, the Product Owner, what you want. Seven more design it, plan it, build it, check it, put it live and watch it. You never read code.
 
 - **One contact.** Only the Product Owner talks to you, in plain words.
@@ -45,6 +49,7 @@ Tell the Product Owner, in your own words:
 | Start something new | "I want an app that splits bills" |
 | Report a bug | "The total is wrong when I add a tip" |
 | Know what's happening | "Where does everything stand?" |
+| Watch the crew at work | "Show crew view" |
 | Change your mind, even while it's being built | "Make it a list, not a calendar" |
 | Drop an idea | "Cancel the dark mode idea" |
 | Turn the computer off later | "Wrap up" |
@@ -56,13 +61,13 @@ The [runbook](docs/runbook.md#everyday-use) has the full list.
 
 ## Where it stands
 
-- **New apps only.** Taking over an app you already have comes next.
+- **An app you already have** can be [taken over](takeover/GUIDE.md) by a developer who owns it and has stopped other work on it. Its code must be on GitHub, with no submodules and a main branch that isn't `develop`, and only tasks in Linear come along. This part is new and hasn't been used on a real app yet.
 - **Partly proven.** Building and checking a small feature has worked for real. Going live, power cuts, stopping and starting, bugs and cancelling have only been reviewed and simulated.
 - **The bots have full access to your Mac.** A list of blocked actions catches slips. It isn't a security wall.
 - **Putting an app online usually costs money each month,** paid to a hosting company. Until then you see pictures, not a working link.
 - **The limits on spending your Claude plan are instructions for now.** The bots check them before they act, but Orca doesn't enforce them yet.
 - **It works only while your Mac is on and awake, with Orca open.** The rest of the time, nobody watches your live app.
-- **Still in progress:** Crew view, a live page that shows the crew at work.
+- **Crew view is new.** It has been tried on a practice app and an invented one, in Chrome. It hasn't followed a real feature from design to live yet.
 
 Read [What to know before you start](SETUP.md#what-to-know-before-you-start) before you rely on it.
 
@@ -73,6 +78,7 @@ Read [What to know before you start](SETUP.md#what-to-know-before-you-start) bef
 | [SETUP.md](SETUP.md) | Installing, updating, moving and removing the crew |
 | [docs/crew.md](docs/crew.md) | The crew on one page |
 | [docs/runbook.md](docs/runbook.md) | Setting up an app, putting it online, everyday use, moving and sharing |
+| [crew_view/README.md](crew_view/README.md) | Crew view, the live page: starting it, and what it shows |
 | [docs/design.md](docs/design.md) | How the whole flow works. Source of truth. Also [as a picture](docs/design.html). |
 | [docs/decisions.md](docs/decisions.md) | Every decision, why, and how to change the flow |
 | [docs/ideas.md](docs/ideas.md) | Ideas not decided yet |
@@ -91,6 +97,7 @@ AI agents working in this repository start with [AGENTS.md](AGENTS.md).
 | `crewcontrol.py` | The policy: may this start, may this merge. [docs/policy.md](docs/policy.md) has the commands and rules. |
 | [docs/snapshot.md](docs/snapshot.md) | The readings the policy decides from |
 | `scripts/` | The tools the bots and `./setup` run, listed below |
+| `crew-view`, `crew_view/` | Crew view, the live page. `./crew-view` starts it. |
 | `examples/` | An example profile and snapshot |
 
 <details>

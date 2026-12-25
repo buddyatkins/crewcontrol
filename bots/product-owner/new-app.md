@@ -6,7 +6,7 @@ For the Product Owner. `<crewcontrol>` is the CrewControl checkout named in your
 
 Ask the owner whether this is a brand-new app.
 
-- **An app that already exists:** the crew can't take one over yet. Say so, and do nothing.
+- **An app that already exists:** follow `<crewcontrol>/takeover/GUIDE.md` instead. The person who does this is a developer who owns the app and has stopped other work on it.
 - **A new app:** follow these steps.
 
 ## Steps

@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .env
 .local/
+
+# Part of crew view, also where pictures are ignored on the whole computer.
+!/crew_view/**/*.png

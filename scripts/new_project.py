@@ -207,8 +207,8 @@ def check(folder, profile_path, args):
     if folder.is_dir():
         code = sorted(entry.name for entry in folder.iterdir() if not FINE.fullmatch(entry.name))
         if code:
-            raise SetupError(f"{folder} already has something in it ({', '.join(code[:3])}). Taking over an existing "
-                             "app isn't supported yet, only new projects. A README, a license or a .gitignore is fine")
+            raise SetupError(f"{folder} already has something in it ({', '.join(code[:3])}). To take over an existing "
+                             "app, see takeover/GUIDE.md. For a new one, only a README, a license or a .gitignore is fine")
     if profile_path.exists() and crewcontrol.load_profile(profile_path).repository != args.repository:
         raise SetupError(f"{profile_path} belongs to another project. Choose a different --name")
 
@@ -440,8 +440,8 @@ def check_history(repo, head):
         elif path.lower() == SETTINGS and mode != "000000":
             settings.add(content)
     if code:
-        raise SetupError(f"{repo.folder} already has code in its history ({', '.join(sorted(code)[:3])}). Taking over "
-                         "an existing app isn't supported yet, only new projects")
+        raise SetupError(f"{repo.folder} already has code in its history ({', '.join(sorted(code)[:3])}). To take over "
+                         "an existing app, see takeover/GUIDE.md")
     for content in sorted(settings):
         check_settings(repo.git("cat-file", "blob", content), f"{SETTINGS} in the history of {repo.folder}")
 

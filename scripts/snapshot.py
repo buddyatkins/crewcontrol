@@ -219,9 +219,9 @@ LIST = """query($owner:String!,$name:String!,$staging:String!,$ref:String!,$afte
   staging:object(expression:$ref){... on Commit{oid status{context(name:"%s"){state}}}}
  }}""" % STAGING_CONTEXT
 
-DETAIL = """number title body state headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner{login}
+DETAIL = """number title body state createdAt mergeable headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner{login}
  baseRef{target{oid}}
- commits(last:100){pageInfo{hasPreviousPage} nodes{commit{oid statusCheckRollup{contexts(first:50){
+ commits(last:100){pageInfo{hasPreviousPage} nodes{commit{oid committedDate statusCheckRollup{contexts(first:50){
   pageInfo{hasNextPage} nodes{__typename
    ... on StatusContext{context state isRequired(pullRequestNumber:%d)}
    ... on CheckRun{name status conclusion startedAt isRequired(pullRequestNumber:%d)
@@ -292,6 +292,9 @@ def read_pull_request(node):
         "checks": ("failing" if states[-1] == "cancelled" else states[-1]) if current else None,
         # One failed version is one attempt. Unknown if older versions weren't read.
         "failed_versions": None if node["commits"]["pageInfo"]["hasPreviousPage"] else states.count("failing"),
+        # For crew view only. The policy doesn't use these.
+        "opened_at": node.get("createdAt"), "conflict": node.get("mergeable") == "CONFLICTING",
+        "pushed_at": commits[-1]["commit"].get("committedDate") if commits else None,
     }
 
 

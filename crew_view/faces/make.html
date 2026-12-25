@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- Draws the eight bots' pictures for Orca from the page's own robots. Orca shows them small and cropped to a circle.
+     make.py opens this in Chrome and saves them. Open it yourself (Chrome needs the option allow-file-access-from-files) to look at them. -->
+<meta charset="utf-8"><title>Faces</title>
+<style>
+body{margin:0;font:600 15px 'Avenir Next',system-ui,sans-serif}
+section{padding:26px 30px;display:grid;grid-template-columns:repeat(8,150px);gap:10px;text-align:center}
+.light{background:#f7f9fb;color:#1f2a3d}.dark{background:#292a2f;color:#eee9dd}
+img{border-radius:50%;vertical-align:middle;margin:5px 4px}.big{display:block;margin:0 auto 10px;width:128px;height:128px}
+</style>
+<body>
+<script src="../page/crew-lib.js"></script>
+<script src="../page/crew/owner.js"></script><script src="../page/crew/design.js"></script><script src="../page/crew/plan.js"></script>
+<script src="../page/crew/manage.js"></script><script src="../page/crew/build.js"></script><script src="../page/crew/review.js"></script>
+<script src="../page/crew/release.js"></script><script src="../page/crew/watch.js"></script>
+<script>
+/* bot: [crew, middle of the head x, y, size of the square]. The robot is the one the page's top bar shows, number 1 of its family */
+const FACES={ProductOwner:['owner',-3,-170,118],Designer:['design',-8,-184,124],Architect:['plan',0,-164,112],ProjectManager:['manage',0,-156,116],
+ Builder:['build',3,-170,118],Reviewer:['review',4,-172,116],Release:['release',3,-165,120],Monitor:['watch',0,-176,134]};
+const SIZE=512,shots={};
+const draw=async name=>{const [crew,x,y,w]=FACES[name],t=THEMES.light;CREW_UID=0;
+ const robot=CREW[crew][1].draw('stand',{...t,mode:'light',small:false,plain:true,mark:'',phase:.1,ms:7000,run:0});
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="${x-w/2} ${y-w/2} ${w} ${w}"><rect x="-300" y="-400" width="600" height="600" fill="${kit({...t,mode:'light'},crew).tint}"/>${robot}</svg>`;
+ const i=new Image();i.src='data:image/svg+xml,'+encodeURIComponent(svg);await i.decode();
+ const c=document.createElement('canvas');c.width=c.height=SIZE;c.getContext('2d').drawImage(i,0,0);shots[name]=c.toDataURL('image/png')};
+(async()=>{for(const n in FACES)await draw(n);
+ for(const mode of ['light','dark']){const s=document.createElement('section');s.className=mode;
+  for(const n in FACES){const d=document.createElement('div');for(const px of [0,40,28,20]){const i=new Image();i.src=shots[n];if(px)i.width=i.height=px;else i.className='big';d.append(i)}d.append(document.createElement('br'),n);s.append(d)}
+  document.body.append(s)}
+ const out=document.createElement('script');out.type='application/json';out.id='shots';out.textContent=JSON.stringify(shots);document.body.append(out)})();
+</script>

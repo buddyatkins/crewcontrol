@@ -1,3 +1,4 @@
+import hashlib
 import shutil
 import subprocess
 import sys
@@ -72,6 +73,20 @@ class ShareCopyTest(unittest.TestCase):
         self.share()
         self.assertEqual(self.git(self.copy, "ls-files").split(), ["README.md", "new.md"])
         self.assertEqual(self.git(self.copy, "log", "--format=%s").split("\n")[0], "Update CrewControl")
+
+    def test_a_picture_goes_along_only_as_it_was_looked_at(self):
+        picture = self.root / "face.webp"
+        picture.write_bytes(b"\x89PNG\0one")
+        self.commit()
+        self.refused("face.webp: not plain text")
+        self.write("scripts/pictures.sha256", f"{hashlib.sha256(picture.read_bytes()).hexdigest()}  face.webp\n")
+        self.commit()
+        self.share()
+        self.assertEqual((self.copy / "face.webp").read_bytes(), picture.read_bytes())
+        shutil.rmtree(self.copy)
+        picture.write_bytes(b"\x89PNG\0two")
+        self.commit()
+        self.refused("face.webp: not plain text")
 
     def test_private_details_stop_it_before_anything_is_written(self):
         for text, says in ((str(Path.home() / "x"), "home folder"), ("by ROBINUSER", "user name"),

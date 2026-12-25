@@ -160,7 +160,7 @@ class NewProjectTest(unittest.TestCase):
         before = self.everything()
         code, _, err = self.set_up()
         self.assertEqual(code, 2)
-        self.assertIn("isn't supported yet", err)
+        self.assertIn("takeover/GUIDE.md", err)
         self.assertEqual(self.everything(), before)
 
     def test_a_readme_a_license_and_a_gitignore_are_fine(self):

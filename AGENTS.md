@@ -36,6 +36,20 @@ Also for "install this", "get this running" or "is it ready?".
 **"Share the crew":** if this is an unchanged copy of the crew's public GitHub page, the other person just needs that address. Otherwise `python3 scripts/share_copy.py <new folder>` makes a clean copy without the private files and the history. Ask before you put it online, and give the other person its GitHub address, never the folder. If it stops on a private detail, show the person what it found. If it has no list of private words, ask them for the names that must stay private, and write the list. Details are in [the runbook](docs/runbook.md#giving-the-crew-to-someone-else).
 **"Move the crew":** follow [Moving](docs/runbook.md#moving) in the runbook.
 
+## "Show crew view"
+
+Also for "what is the crew doing?" or "open the live page". Run `./crew-view --open` and give the person the address. It only reads, so you don't need to ask first.
+
+- With more than one app it lists them. Ask which one, then run `./crew-view "<app>" --open`.
+- No apps yet: offer the demo, `./crew-view demo --open`.
+- `./crew-view status` and `./crew-view stop` do what they say. `--json` gives the same as data.
+- Never make it start at login.
+- After "Update the crew", run `./crew-view status`. If a page has an older version, run `./crew-view "<app>"`.
+
+## Take over an existing app
+
+Also for "use this on an app I already have". Follow [takeover/GUIDE.md](takeover/GUIDE.md). The crew must be ready first. After an interruption, `python3 takeover/take_over.py status` says what's done and the one next step.
+
 ## Ask first
 
 "Set up the crew" and "update the crew" cover `./setup` and `./setup --yes`. Get a clear yes before you:
@@ -67,6 +81,8 @@ Also for "install this", "get this running" or "is it ready?".
 | How the flow works. Source of truth. | [docs/design.md](docs/design.md) |
 | Why it works that way | [docs/decisions.md](docs/decisions.md) |
 | Setting up an app, testing, day-to-day use | [docs/runbook.md](docs/runbook.md) |
+| Taking over an existing app | `takeover/`, starting at [takeover/GUIDE.md](takeover/GUIDE.md) |
+| Crew view, the live page | `crew_view/`, starting at [crew_view/README.md](crew_view/README.md) |
 | This computer's apps and their settings | `.local/projects.md`, `.local/<app>.toml` |
 
 ## Changing CrewControl

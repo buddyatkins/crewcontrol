@@ -16,7 +16,7 @@ CrewControl turns Orca into a small software team for an owner who is **not** a 
 
 You usually give two thumbs-ups: the design and the finished result. The last one comes after you've tried the feature yourself on a live practice copy of the app. You hear from the Product Owner in between only when something needs you.
 
-If the computer stops at any moment, the crew picks up from its last [save point](#save-points). You can also tell it to wrap up, stop now or start up. For now it takes on **new projects only**; taking over an existing app comes next (I-013).
+If the computer stops at any moment, the crew picks up from its last [save point](#save-points). You can also tell it to wrap up, stop now or start up. An app that already exists is taken over by a separate pipeline ([takeover.md](takeover.md), D-068).
 
 The crew is installed from its repository: open it in Orca and tell an agent "Set up the crew" ([Setting up](#setting-up)).
 
@@ -976,7 +976,7 @@ The person's version, with what a new Orca starts with, is in [SETUP.md](../SETU
 ### Oversight
 
 - **One view.** The CrewControl panel (planned) and the Activity Center (experimental).
-- **Crew view (planned).** A live picture of the crews, the tickets and the feature on its way to live. Its design is approved and fitted to this flow (D-033). It only reads, and nothing here depends on it.
+- **Crew view.** A live page with the crew, the tickets and the feature on its way to live. `./crew-view` starts it, only when you ask (D-060). It draws from the same roll call as the Project Manager (D-043). It only reads, and nothing here depends on it.
 - **Status updates.** Ask the Product Owner. It takes a fresh reading each time.
 - **Roll call.** Every idea and ticket, its last save point and who has it. See [Save points](#save-points).
 - **Linear.** The same tickets on a board you can open any time. It's a copy, so it can lag behind.
@@ -1070,7 +1070,7 @@ How the crew works unless you change it. The reasons are in [decisions.md](decis
 9. **Bugs go straight in,** with no design approval (D-047).
 10. **An idea can be cancelled at any stage** (D-048).
 11. **Every bot uses Linear** (D-049), with one workspace per app (D-055).
-12. **New projects first.** Taking over an existing app is next (D-050).
+12. **Existing apps come in by a separate pipeline** ([takeover.md](takeover.md), D-068).
 
 Turning the crew off and on is in D-045, and installing it in D-056.
 

@@ -1,0 +1,332 @@
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "takeover")]
+import local_checks  # noqa: E402
+import snapshot  # noqa: E402
+
+REPOSITORY = "acme/recipe-box"
+GH = """#!{python}
+import json, sys
+from pathlib import Path
+home = Path({home!r})
+args = sys.argv[2:]
+if "POST" in args:
+    fields = dict(a.split("=", 1) for a in args if "=" in a)
+    with open(home / "posts.jsonl", "a") as file:
+        file.write(json.dumps({{**fields, "sha": args[2].rsplit("/", 1)[1]}}) + "\\n")
+    print("{{}}")
+else:
+    print((home / ("pr-" + args[0].rsplit("/", 1)[1] + ".json")).read_text())
+"""
+
+
+class LocalChecksTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name).resolve()
+        (self.home / "bin").mkdir()
+        fake = self.home / "bin" / "gh"
+        fake.write_text(GH.format(python=sys.executable, home=str(self.home)))
+        fake.chmod(0o755)
+        self.env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+                    "HOME": str(self.home), "PATH": f"{self.home / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                    "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
+                    "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"}
+        self.origin, self.work, self.app = self.home / "origin.git", self.home / "work", self.home / "recipe box"
+        self.git(self.home, "init", "--quiet", "--bare", "-b", "develop", str(self.origin))
+        self.git(self.home, "clone", "--quiet", str(self.origin), str(self.work))
+        self.commit("base", {"list.txt": "one\n", ".gitignore": ".crewcontrol/\n"})
+        self.git(self.work, "push", "--quiet", "origin", "HEAD:develop")
+        self.git(self.home, "clone", "--quiet", str(self.origin), str(self.app))
+        self.head = self.pull_request(7, {"feature.txt": "new\n"})
+        profile = (ROOT / "examples" / "profile.toml").read_text()
+        (self.home / "profile.toml").write_text(profile)
+        self.takeover = self.app / ".crewcontrol" / "takeover"
+        self.takeover.mkdir(parents=True)
+        (self.takeover / "state.json").write_text(json.dumps(
+            {"repository": REPOSITORY, "finished": {"profile": str(self.home / "profile.toml")}}))
+        self.facts("test -f feature.txt")
+
+    def git(self, folder, *args):
+        return subprocess.run(["git", *args], cwd=folder, env=self.env, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def commit(self, message, files):
+        for name, text in files.items():
+            (self.work / name).write_text(text)
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "commit", "--quiet", "-m", message)
+        return self.git(self.work, "rev-parse", "HEAD")
+
+    def pull_request(self, number, files, source=REPOSITORY):
+        self.git(self.work, "checkout", "--quiet", "-B", f"feature-{number}", "origin/develop")
+        head = self.commit(f"feature {number}", files)
+        self.git(self.work, "push", "--quiet", "origin", f"HEAD:refs/pull/{number}/head")
+        self.pr_says(number, head, source)
+        return head
+
+    def pr_says(self, number, head, source=REPOSITORY):
+        (self.home / f"pr-{number}.json").write_text(json.dumps(
+            {"state": "open", "head": {"sha": head, "repo": {"full_name": source}}, "base": {"ref": "develop"}}))
+
+    def facts(self, check, install="true", where="local", exclusive=(), **checks):
+        (self.takeover / "facts.json").write_text(json.dumps(
+            {"commands": {"install": install, "check": check}, "checks": {"where": where, **checks},
+             "exclusive": list(exclusive)}))
+
+    def start(self, *rest, number=7, **env):
+        return subprocess.Popen([sys.executable, str(ROOT / "takeover" / "local_checks.py"), str(self.app),
+                                 "--pr", str(number), *rest], env={**self.env, **env},
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def run_checks(self, *rest, **options):
+        process = self.start(*rest, **options)
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(out.count("\n"), 1, out + err)
+        return process.returncode, out
+
+    def posts(self):
+        path = self.home / "posts.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def states(self):
+        return [post["state"] for post in self.posts()]
+
+    def assert_clean(self):
+        self.assertEqual(len(self.git(self.app, "worktree", "list").splitlines()), 1)
+        self.assertEqual(list(self.home.glob(".crewcontrol/local-checks/*/run-*/")), [])
+        self.assertEqual(self.git(self.app, "status", "--porcelain"), "")
+
+    def crew_reads(self, post):
+        state = post["state"].upper()
+        return snapshot.check_state({"statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": [
+            {"__typename": "StatusContext", "context": post["context"], "state": state, "isRequired": False}]}}})
+
+    def log(self):
+        return (self.app / ".crewcontrol/evidence/local-checks" / f"pr-7-{self.head[:7]}.log").read_text()
+
+    def test_pass_and_what_the_crew_reads(self):
+        code, out = self.run_checks()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.states(), ["pending", "success"])
+        base = self.git(self.work, "rev-parse", "--short=7", "origin/develop")
+        for post in self.posts():
+            self.assertEqual((post["sha"], post["context"]), (self.head, local_checks.CONTEXT))
+            self.assertIn(f"develop {base}", post["description"])
+        self.assertEqual([self.crew_reads(post) for post in self.posts()], ["pending", "passing"])
+        self.assert_clean()
+
+    def test_it_checks_the_merge_result(self):
+        self.git(self.work, "checkout", "--quiet", "-B", "develop", "origin/develop")
+        self.commit("more", {"later.txt": "x\n"})
+        self.git(self.work, "push", "--quiet", "origin", "HEAD:develop")
+        self.facts("test -f later.txt && test -f feature.txt")
+        self.assertEqual(self.run_checks()[0], 0)
+
+    def test_a_failed_check_and_a_failed_install(self):
+        for check, install, words in (("false", "true", "Checks failed"), ("true", "exit 3", "Install failed")):
+            self.facts(check, install)
+            self.assertEqual(self.run_checks()[0], 1)
+            self.assertIn(words, self.posts()[-1]["description"])
+            self.assertEqual(self.crew_reads(self.posts()[-1]), "failing")
+        self.assert_clean()
+
+    def test_a_conflict(self):
+        self.git(self.work, "checkout", "--quiet", "-B", "develop", "origin/develop")
+        self.commit("theirs", {"feature.txt": "other\n"})
+        self.git(self.work, "push", "--quiet", "origin", "HEAD:develop")
+        self.assertEqual(self.run_checks()[0], 1)
+        self.assertEqual(self.states(), ["failure"])
+        self.assertIn("Conflicts with develop", self.posts()[0]["description"])
+
+    def test_refusals(self):
+        self.pr_says(7, self.head, "someone/recipe-box")
+        code, out = self.run_checks()
+        self.assertEqual(code, 2)
+        self.assertIn("fork", out)
+        self.pr_says(7, self.head)
+        self.facts("true", where="github")
+        self.assertEqual(self.run_checks()[0], 2)
+        self.assertEqual(self.posts(), [])
+
+    def test_a_computer_problem_is_not_a_failed_check(self):
+        for check in ("exit 75", "no-such-command-here", "kill -KILL $$",
+                      "echo 'write: No space left on device'; exit 1"):
+            self.facts(check)
+            code, out = self.run_checks()
+            self.assertEqual(code, 1, out)
+            self.assertIn("then run this again", out)
+            self.assertEqual((self.posts()[-1]["state"], self.posts()[-1]["description"]),
+                             ("pending", local_checks.NOT_RUN))
+        self.assertNotIn("failure", self.states())
+        self.assertFalse((self.takeover / "local-checks.jsonl").exists())
+        self.assert_clean()
+
+    def test_the_same_code_is_not_run_twice(self):
+        count = self.home / "count"
+        self.facts(f"echo x >> '{count}'")
+        self.run_checks()
+        self.assertEqual(self.run_checks()[0], 0)
+        self.assertEqual((count.read_text(), self.states()), ("x\n", ["pending", "success", "success"]))
+        self.run_checks("--again")
+        self.assertEqual(count.read_text(), "x\nx\n")
+        self.facts(f"echo y >> '{count}'")
+        self.run_checks()
+        self.assertEqual(count.read_text(), "x\nx\ny\n")
+
+    def test_a_dry_run_posts_nothing(self):
+        self.assertEqual(self.run_checks("--dry-run")[0], 0)
+        self.assertEqual(self.posts(), [])
+        self.assertIn("$ test -f feature.txt", self.log())
+
+    def test_only_listed_variables_reach_the_commands(self):
+        self.facts("env", env=["WANTED"])
+        others = {name: "s3cret" for name in ("GH_TOKEN", "GH_PAT", "DATABASE_URL", "AWS_ACCESS_KEY_ID", "OTHER")}
+        self.assertEqual(self.run_checks(**others, WANTED="listed", LC_ALL="C")[0], 0)
+        log = self.log()
+        self.assertNotIn("s3cret", log)
+        for line in ("CI=1", "WANTED=listed", "LC_ALL=C", f"HOME={self.home}"):
+            self.assertIn(f"{line}\n", log)
+        self.facts("env", env=["A=b"])
+        self.assertEqual(self.run_checks()[0], 2)
+
+    def test_a_failure_inside_a_pipe_counts(self):
+        self.facts("false | cat")
+        self.assertEqual(self.run_checks()[0], 1)
+        self.assertEqual(self.states()[-1], "failure")
+
+    def test_a_pass_is_not_posted_once_the_head_or_base_moved(self):
+        later = json.dumps({"state": "open", "head": {"sha": "f" * 40, "repo": {"full_name": REPOSITORY}},
+                            "base": {"ref": "develop"}})
+        self.git(self.work, "checkout", "--quiet", "-B", "develop", "origin/develop")
+        self.commit("newer", {"newer.txt": "x\n"})
+        for check, words in ((f"echo '{later}' > '{self.home / 'pr-7.json'}'", "the pull request moved"),
+                             (f"git -C '{self.work}' push --quiet origin develop", "develop moved")):
+            self.pr_says(7, self.head)
+            self.facts(check)
+            code, out = self.run_checks()
+            self.assertEqual(code, 1, out)
+            self.assertIn(words, out)
+            self.assertEqual(self.states()[-1], "pending")
+            self.assertIn("Run again", self.posts()[-1]["description"])
+        self.assertNotIn("success", self.states())
+        self.assertEqual({post["sha"] for post in self.posts()}, {self.head})
+
+    def test_a_command_over_the_time_limit_is_stopped(self):
+        pid = self.home / "pid"
+        self.facts(f"trap '' TERM; sleep 60 & echo $! > '{pid}'; wait", minutes=0.02)
+        code, out = self.run_checks()
+        self.assertEqual(code, 1, out)
+        self.assertIn("time limit", out)
+        self.assert_gone(int(pid.read_text()))
+        self.assertEqual(self.posts()[-1]["description"], local_checks.NOT_RUN)
+        self.assert_clean()
+
+    def test_read_only_folders_left_behind_are_removed(self):
+        self.facts("mkdir -p cache/deep && touch cache/deep/file && chmod -R a-w cache")
+        for _ in range(2):
+            self.assertEqual(self.run_checks("--again")[0], 0)
+            self.assert_clean()
+
+    def test_what_is_printed_is_plain_text(self):
+        state = {"repository": REPOSITORY, "finished": {"profile": "/nowhere/\x1b[31mred\x07\nnext"}}
+        (self.takeover / "state.json").write_text(json.dumps(state))
+        code, out = self.run_checks()
+        self.assertEqual(code, 2)
+        self.assertTrue(out.rstrip("\n").isprintable(), repr(out))
+        self.assertNotIn("[31m", out)
+
+    def test_a_check_that_outlives_a_killed_script_keeps_its_locks(self):
+        started, go = self.home / "started", self.home / "go"
+        check = f"echo \"$PWD\" >> '{started}'; while [ ! -e '{go}' ]; do sleep 0.1; done"
+        for exclusive in (["port 5432"], []):
+            started.unlink(missing_ok=True)
+            go.unlink(missing_ok=True)
+            self.facts(check, exclusive=exclusive)
+            first = self.start("--again")
+            self.wait_for(started)
+            first.kill()
+            first.communicate()
+            second = self.start("--again")
+            # Exclusive: the second waits. Otherwise it takes another folder and leaves the first one's alone.
+            if exclusive:
+                self.assertIn("Waiting", second.stderr.readline())
+                time.sleep(0.5)
+            else:
+                for _ in range(600):
+                    if len(started.read_text().splitlines()) == 2:
+                        break
+                    time.sleep(0.1)
+            folders = started.read_text().splitlines()
+            self.assertEqual(len(set(folders)), 1 if exclusive else 2, folders)
+            self.assertTrue(Path(folders[0]).is_dir())
+            go.touch()
+            out, err = second.communicate(timeout=30)
+            self.assertEqual(second.returncode, 0, out + err)
+
+    def wait_for(self, path):
+        for _ in range(300):
+            if path.exists() and path.read_text().endswith("\n"):
+                return path.read_text()
+            time.sleep(0.1)
+        self.fail(f"{path.name} never appeared")
+
+    def assert_gone(self, pid):
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        self.fail("a child is still running")
+
+    def test_stopping_cleans_up_and_leaves_nothing_running(self):
+        pid = self.home / "pid"
+        self.facts(f"sleep 60 & echo $! > '{pid}'; wait")
+        for number in (signal.SIGTERM, signal.SIGINT):
+            pid.unlink(missing_ok=True)
+            process = self.start()
+            child = int(self.wait_for(pid))
+            process.send_signal(number)
+            out, _ = process.communicate(timeout=30)
+            self.assertEqual(process.returncode, 1, out)
+            self.assert_gone(child)
+            self.assertEqual(self.posts()[-1]["description"], local_checks.NOT_RUN)
+            self.assert_clean()
+
+    def test_leftovers_of_a_killed_run_are_cleaned_at_the_next(self):
+        pid = self.home / "pid"
+        self.facts(f"echo $PPID $$ > '{pid}'; sleep 60")
+        process = self.start()
+        self.wait_for(pid)
+        process.kill()
+        process.communicate()
+        group = os.getpgid(int(pid.read_text().split()[0]))
+        os.killpg(group, signal.SIGKILL)
+        self.assertEqual(len(self.git(self.app, "worktree", "list").splitlines()), 2)
+        self.facts("true")
+        self.assertEqual(self.run_checks()[0], 0)
+        self.assert_clean()
+
+    def test_an_exclusive_app_runs_one_check_at_a_time(self):
+        self.pull_request(8, {"other.txt": "x\n"})
+        busy = self.home / "busy"
+        self.facts(f"mkdir '{busy}' && sleep 1 && rmdir '{busy}'", exclusive=["port 5432"])
+        both = [self.start(number=number) for number in (7, 8)]
+        for process in both:
+            out, err = process.communicate(timeout=60)
+            self.assertEqual(process.returncode, 0, out + err)
+
+
+if __name__ == "__main__":
+    unittest.main()

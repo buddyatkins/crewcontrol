@@ -68,13 +68,17 @@ One on the Mac itself: **System Settings → General → Login Items**. Add Orca
 **5. Connect Linear, if you want it.**
 Skip this, or do it later for each app. Each app gets its own workspace in Linear. Make one there, then connect it in Orca under **Settings → Integrations → Linear**. You can connect several. If something else is needed, the Product Owner tells you when you start the app.
 
-**6. Tell the Product Owner about your first app.**
+**6. Give the bots their robot faces, if you like.**
+They are the robots you see in crew view. The pictures are in this folder, under `crew_view/faces/`, one with each bot's name. In Orca, open a bot's settings and choose its picture there.
+
+**7. Tell the Product Owner about your first app.**
 Open a **new** chat with it and say what you want, in your own words. It asks you before it puts anything online.
 
 ## How to tell it worked
 
 - The agent says the crew is ready. You can ask it to check again at any time.
 - In a new chat, ask the Product Owner: "What can you do for me?" It answers in plain words, as your one contact.
+- Say **"Show crew view"** to the agent. You get a live page with your crew at work. Before your first app, it offers a demo.
 
 "Ready" means everything is installed. Your first app is the real test, so start small.
 
@@ -104,7 +108,7 @@ If the crew's address is private, your Mac has to be signed in to GitHub before 
 
 ## What to know before you start
 
-- **New apps only.** The crew can't take over an app you already have.
+- **An app you already have** needs a developer who owns it and has stopped other work on it. [Taking it over](takeover/GUIDE.md) needs its code on GitHub, with no submodules and a main branch that isn't `develop`, and only tasks in Linear come along. This part is new and hasn't been used on a real app yet.
 - **While it's off, nobody watches your live app.** That goes for a sleeping Mac too.
 - **It acts as you.** Everything the bots do on GitHub and Linear carries your name.
 - **The bots have full access to your Mac.** The list of blocked actions catches slips. It isn't a security wall.

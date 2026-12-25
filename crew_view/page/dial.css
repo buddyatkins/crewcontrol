@@ -1,0 +1,47 @@
+/* inside the Project ring's own box. Colours come from theme.js, through the page */
+*,*::before,*::after{box-sizing:border-box;margin:0}
+:host{color:var(--ink);font-family:"Avenir Next",Avenir,system-ui,sans-serif;font-weight:500;font-size:var(--f2);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+button{padding:0;font:inherit;color:inherit;border:0;background:none;text-align:left;cursor:pointer}
+button:focus-visible{outline:3px solid var(--track);outline-offset:3px;border-radius:4px}
+b{font-weight:700}
+#tip{position:fixed;z-index:19;background:var(--tip);color:var(--onTip);border-radius:4px;padding:7px 13px;font-size:16px;line-height:1.25;pointer-events:none;white-space:nowrap}
+#tip b{display:block;font-weight:600}
+#tip span{font-size:15px}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0;overflow:visible}
+#art{position:absolute;left:0;top:0;overflow:visible}
+#art text{font-family:inherit;fill:var(--ink);font-weight:500;pointer-events:none}
+#art .open text,#art [data-tip] text{pointer-events:auto}
+#art [data-tip],#art .open{cursor:pointer}
+#art .open:focus{outline:none}
+#art .open:focus-visible text,#art .open:hover text{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.fade{animation:fade .45s .12s both}
+:host(.moving) .fade{animation-delay:.75s}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+#art .t{transition:opacity .16s}
+#art.hov .t:not(.keep){opacity:.2}
+.th{display:none}.th.def{display:inline}
+.hov .th{display:none}.hov .th.on{display:inline}
+#back{position:absolute;left:30px;font-weight:700;font-size:17px;padding:9px 20px 9px 15px;border-radius:4px;background:var(--chip);color:var(--ink);display:flex;align-items:center;gap:8px;z-index:5}
+#back:hover{background:var(--rule)}
+#back svg{width:16px;height:16px}
+#list{position:absolute}
+#list h1{font-size:32px;letter-spacing:-.02em;line-height:40px;white-space:nowrap}
+#list h1 span{font-weight:500;font-size:20px;letter-spacing:0;color:var(--ink2);margin-left:14px}
+#list h1 b{color:var(--ink)}
+#cols{columns:2;column-gap:36px;column-fill:balance;margin-top:8px}
+#cols h3{font-size:16px;font-weight:700;padding:7px 0 2px;break-after:avoid;break-inside:avoid}
+#cols h3 span{color:var(--ink2);font-weight:500;margin-left:5px}
+.tk{display:flex;align-items:baseline;gap:9px;font-size:15px;line-height:18px;padding:2px 8px 2px 4px;border-radius:3px;break-inside:avoid;cursor:default}
+.tk i{flex:none;align-self:flex-start;width:11px;height:15px;margin-top:2px;border-radius:1.500px;border:2px solid}
+.tk .num{flex:none;width:27px;color:var(--ink2);text-align:right}
+.tk .nm{flex:1}
+.tk .af{color:var(--ink2);white-space:nowrap}
+.tk .af b{color:var(--ink)}
+.tk.hot{background:var(--chip)}
+.tk.off{opacity:.35}
+.tk.did .nm{color:var(--ink2)}
+.tk .tag{font-weight:700}
+#pop{position:absolute;z-index:12;background:var(--panel);border-radius:6px;padding:14px 20px 16px;border:2px solid var(--ink);font-size:15.5px;line-height:25px;white-space:nowrap}
+#pop b{font-size:17px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

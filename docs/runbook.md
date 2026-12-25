@@ -39,7 +39,7 @@ python3 scripts/install_bots.py block <project folder>
 
 ## Setting up an app
 
-New projects only, for now. Taking over an app that already exists comes later (I-013), and the script refuses a folder with code in it. A README, a license or a `.gitignore` is fine. A GitHub repository that exists already must be private and completely empty.
+This is for new projects, and the script refuses a folder with code in it. For an app that already exists, see [Taking over an app](#taking-over-an-app). A README, a license or a `.gitignore` is fine. A GitHub repository that exists already must be private and completely empty.
 
 You can ask the Product Owner for a new app instead of running this yourself. It follows the same steps.
 
@@ -144,6 +144,10 @@ Each check asks GitHub and Orca, so it gets 120 seconds. Orca's normal limit is 
 
 Create a bot group room named `crew` with all eight bots. It keeps a record you can read. Handoffs are direct messages and don't depend on it.
 
+## Taking over an app
+
+For an app that already exists. Follow [takeover/GUIDE.md](../takeover/GUIDE.md). The crew must be ready first, and the person doing it is a developer who owns the app and has stopped other work on it. After an interruption, `python3 takeover/take_over.py status` says what's done and what's next. It's new and hasn't been used on a real app yet.
+
 ## Putting an app online
 
 A new app has no home on the internet until this is done. Until then the crew builds and checks features, tries them on your Mac with made-up data, and your final card says that nothing goes live. Hosting usually costs money each month.
@@ -200,6 +204,7 @@ Stopping, power cuts, bugs and cancelling have never been tried with live bots. 
 |---|---|
 | Start something new | Open a chat with the Product Owner. One chat per idea works best. |
 | Know what's happening, or what needs you | Ask the Product Owner, in any chat |
+| Watch the crew at work | Tell the Product Owner "show crew view". You get a live page, which stays on until you say "close crew view" or the Mac restarts. It only reads, and uses no AI. |
 | Report a bug | Tell the Product Owner what's wrong, in your own words. There's no design to approve. You still give the final OK before the fix goes live. |
 | Change your mind | Say what should be different, while it's being built or on the final card. Work on that idea is parked, it goes back to the design, and nothing goes on until a new plan is approved. |
 | Cancel something | Tell the Product Owner, at any stage. It checks that you mean it, then has the work stopped and cleaned up. Nothing is deleted. If it's on staging, the Release bot takes it back out. If it's already live, taking it out is a new idea. |
@@ -264,7 +269,7 @@ It leaves out the private files and the history, and signs with nobody's name. I
 - this computer's home folder or user name, or git's name or email;
 - anybody's key, email address, home folder or ticket number;
 - a word from `.local/private-words.txt`, also inside a longer word;
-- a file that isn't plain text, such as a picture, because it can't be searched;
+- a file that isn't plain text, because it can't be searched. Pictures listed in `scripts/pictures.sha256` may go along, because somebody looked at them. For a new or changed picture, look for anything private in it, then update its line: `shasum -a 256 <picture>`;
 - work that isn't committed, new files included.
 
 Make `.local/private-words.txt` first, with one on each line: your names, your company, your other apps. Without it the script stops. Nothing to keep private? Add `--no-list`. In a git worktree it uses the main folder's list.

@@ -436,6 +436,34 @@ Confirmed by T11: two new pull requests got their first review from the Builder'
 
 Affects: Architect, Builder, Project Manager and Reviewer souls, the plan and ticket templates, `bots/shared/watcher.md`, design.md Handoffs, runbook 0.7. The Monitor's live-check alert (runbook phase 5) has the same limit and is still open.
 
+### D-039 · In crew view, work is handed over in a relay
+Accepted · 2026-12-24 · owner
+
+On the Now view a clipboard stands for the ticket. When a ticket moves on, the one who has it runs to the next step, the next one hops on and takes the clipboard, and the first hops off. Figures no longer swap places or fade into each other.
+
+- **Sent back:** the clipboard gets a red cross, and the Reviewer runs it back to the Builder. Approved: a green tick.
+- **The release line** works the same way, with the feature on the clipboard.
+- **The small builder that waited at Build is gone.** Its chat opens from the ticket's card.
+
+Rejected, after watching all three side by side in `handoffs-1.html`: hatches in the line, where people climb in and out (slower), and everyone dozing at their own step (crowded with several tickets).
+
+Affects: `crew_view/page/`, `docs/crew-view/`, idea I-042.
+
+### D-040 · Crew view gets a crew of 24 robots, in light and dark
+Accepted · 2026-12-24 · owner
+
+The figures become robots in one style, blended from the three looks the owner liked most: Shop floor's machine bodies, Clocked on's limbs and personality, and Night shift's half-lit shading. Layout and information stay the same.
+
+- **Three robots for each role.** They share the role's colour, prop and theme, and differ in shape, face and how they travel.
+- **Light mode** on cool white (`#f7f9fb`), **dark mode** on charcoal (`#292a2f`). The robots are the same drawings in both.
+- **Motion has to be smooth.** Jerky, frame-by-frame movement was rejected.
+
+Rejected on the way: pixel art, cut paper, animals, people, beige backgrounds. The boards are `looks-1.html` to `looks-4.html`.
+
+The owner approved the full-page version on 2026-12-24, and it is now the real page.
+
+Affects: `crew_view/page/`, `docs/crew-view/`, idea I-043.
+
 ### D-041 · One contact: the Product Owner
 Accepted · 2026-12-24 · owner · who chases stalls amended by D-046, bugs by D-047
 
@@ -457,7 +485,23 @@ Not proven yet: two ideas at once in two chats, and a crew question landing in t
 
 Affects: every soul, `scripts/idea.py`, `scripts/card.py`, `scripts/install_bots.py`, `crewcontrol.py` (model and role), design.md, design.html, runbook, templates.
 
-D-042 and D-043 belong to crew view, and aren't in this log.
+### D-042 · One Linear project per feature, run by the bots
+Superseded by D-055 on 2026-12-24, before it was applied · owner
+
+Each feature gets its own Linear project, and its tickets live there. The bots create and update it. The owner doesn't manage tickets by hand: Linear is the crew's tool.
+
+Why: a ticket has only one project, so tickets group themselves without a hand-kept list. Alternative: labels, which are easier to forget.
+
+Affects, once applied: Architect and Project Manager souls, `templates/ticket.md`, `crew_view/sources.py`, design.md, runbook. Not applied yet; it goes with D-043.
+
+### D-043 · Crew view shows only what the systems and the crew's record prove
+Accepted · 2026-12-24 · owner · step 1 is built
+
+Orca and GitHub prove what they can. The ledger, written through `scripts/ledger.py` (D-044), keeps handovers, approvals, verdicts, incidents and cards. The page draws from the same roll call that wakes the Project Manager. The page shows how long each bot has been working and when it has gone quiet or stale, even though the Project Manager should catch it first. It must also run on someone else's computer. The plan is in `docs/crew-view/links.md`, which isn't in shared copies.
+
+Why: most of the page rests on ledger lines bots write by hand. Four approved features in the practice project would show as going live with no release started.
+
+Affects: `crew_view/`, `scripts/card.py`, the Product Owner's soul, `templates/ci/`, docs/crew-view.
 
 ### D-044 · Every handoff is a save point
 Accepted · 2026-12-24 · owner
@@ -577,7 +621,7 @@ The catch: everything the bots do in Linear shows as you. All bots also share on
 Affects: every soul, `scripts/ledger.py`, the `[linear]` section of the profile, design.md, runbook 0.5.
 
 ### D-050 · New projects first
-Accepted · 2026-12-24 · owner · creating a Linear team is replaced by D-055
+Accepted · 2026-12-24 · owner · creating a Linear team is replaced by D-055, new projects only by D-068
 
 For now the crew takes on only new projects. Taking over an app that already exists comes next (I-013).
 
@@ -730,6 +774,32 @@ Not tried yet with live bots.
 
 Affects: `scripts/fresh_code.py`, Architect, Builder, Reviewer, Release and Monitor souls, `templates/project.md`, `templates/environments.md`, `templates/release-notes.md`, `templates/ci/`, design.md Where things are saved, Data safety and The deploy contract.
 
+### D-060 · Crew view ships with CrewControl, and one command starts it
+Accepted · 2026-12-24 · lead agent · from the owner's request to package it
+
+`./crew-view` finds the app in the crew's own list, starts the page in the background and gives its address. The owner can also tell an agent "show crew view". Without an app there's a demo.
+
+- **It never starts by itself.** The owner asks for it (2026-12-24).
+- **Its guide ships with it,** in `crew_view/README.md`. The design history in `docs/crew-view` stays behind, because it holds real ticket titles.
+- **It reads less when nobody is looking,** so the crew keeps its share of Linear's hourly allowance.
+
+Why: someone else shouldn't need to know a path or a port to see their crew.
+
+Affects: `crew-view`, `crew_view/`, README.md, SETUP.md, AGENTS.md, design.md Oversight, the runbook and the Product Owner's soul.
+
+### D-061 · The bots in Orca get the robots' faces
+Accepted · 2026-12-24 · owner
+
+Each bot has one main robot: the one in crew view's top bar. The same robot's face is the bot's picture in Orca, and the page calls each bot by its own name. The other two robots of each family still appear on tickets.
+
+The pictures are in `crew_view/faces/`, made by `make.py` from the page's own drawings, so they ship with the crew.
+
+Rejected: one robot per bot everywhere (several tickets at once would look the same), and Orca's own mascots on the page.
+
+Not done yet: putting the pictures on the bots in Orca. No Orca command was found for it, so it's done in Orca's window.
+
+Affects: `crew_view/faces/`, `crew_view/page/now.js`, SETUP.md.
+
 ### D-062 · Changing course stops the old work
 Accepted · 2026-12-24 · lead agent, asked by the owner to improve the instructions
 
@@ -795,6 +865,55 @@ Why: a soul is loaded in every chat. The longest had grown to 4,800 words, which
 Risk: a bot that skips the file. The line in the soul says to read it before anything else. A test checks that every file named exists, and that the commands and ledger lines in souls, files and templates match the code.
 
 Affects: Product Owner, Architect, Project Manager, Builder and Release souls, `bots/shared/worker.md`, tests.
+
+### D-068 · Taking over an existing app is a separate pipeline
+Accepted · 2026-12-24 · owner · replaces the "new projects only" part of D-050
+
+Everything for it is in `takeover/`, starting at `takeover/GUIDE.md`. It turns an app with code on GitHub, and usually tickets in Linear, into an ordinary project that joins the crew paused. It looks first and writes outside a fresh clone only after the developer's yes. The task list is organized, nothing is deleted, and a ticket is closed only on proof that a second reader agreed with. The design is [takeover.md](takeover.md).
+
+Why: the owner said it's a side feature that must not interfere with what exists, so the policy, ledger, souls and new-app flow don't change. Stopping other work on the app is up to the app's owner, and the person setting it up is a developer.
+
+Not tried on a real app yet.
+
+Settles I-013. Affects: `takeover/`, `bots/product-owner/new-app.md`, the refusal texts in `scripts/new_project.py`, `AGENTS.md`, `README.md`, `SETUP.md`, design.md, runbook.
+
+### D-069 · A rare fourth robot for each job
+Accepted · 2026-12-24 · owner
+
+Each family gets a fourth robot that shows up very rarely. They are "the Originals": the first model of each robot, an old wind-up tin toy with a key turning in its back. The key turns while it works or walks, whirls when it's happy, and has run down when it's stuck.
+
+- **How rare:** about one ticket in a hundred, for each job. A ticket that meets one keeps it. If two tickets on screen would both meet the same one, only the first does. The Designer has no tickets of its own, so its Original only shows with `?rare`.
+- **They mean nothing.** An Original does the same work and shows the same facts, so nobody misses anything by not knowing.
+- **To see them:** add `?rare` to the page's address, before any `#`. The top bar then shows the Original of all eight bots, and each job on the line shows its own.
+
+The nine drawings, the idea of the Originals and the one in a hundred were the agent's choice; the owner asked for a set that shows up very rarely. The number is one line in `crew_view/page/robots.js`.
+
+The pictures of the bots in Orca (D-061) stay as they are, and so does the top bar without `?rare`.
+
+Rejected: gold robots, because amber on the page means "needs you".
+
+### D-070 · Now and then a robot does something unexpected
+Accepted · 2026-12-24 · owner
+
+Once in a while a robot that is busy plays a short scene of about five seconds, such as throwing its hammer up and catching it, and then carries on.
+
+- **How often:** one every 4 to 9 minutes on the whole page, never two at once.
+- **Never misleading:** only a robot that is working does it. One that is stuck, quiet, stale, resting or asking you something never does.
+- **Not for everyone:** it stays off when the Mac is set to reduce motion.
+- **To see them:** add `?antics` to the page's address, before any `#`. They then play one after another. `?rare&antics` works too.
+
+The scenes and how often they come were the agent's choice; the owner asked for rare animations that pop up every once in a while. The number is one line in `crew_view/page/robots.js`.
+
+Affects: `crew_view/page/robots.js`, `crew_view/page/crew-lib.js`, `crew_view/page/crew/`, `crew_view/README.md`. Extends D-040.
+
+### D-071 · A shared copy may hold pictures that were looked at
+Accepted · 2026-12-25 · lead agent · from the owner's request to make crew view part of CrewControl
+
+`scripts/share_copy.py` refuses any file it can't search for private details, so crew view's pictures stopped every shared copy. A picture may now go along if its fingerprint is in `scripts/pictures.sha256`. Somebody looks at the picture before adding it. If it changes, the copy stops until it's looked at again.
+
+Rejected: letting every picture through, because a screenshot can show a real name; and leaving the pictures out, because the README and the bots' faces need them.
+
+Affects: `scripts/share_copy.py`, `scripts/pictures.sha256`, runbook. Extends D-056.
 
 ## Phase 0 test results
 
