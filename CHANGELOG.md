@@ -15,7 +15,7 @@ Newest first. Each entry names the decisions it applies.
 
 - The Architect gets its own chat for each idea or bug, so one idea's planning no longer fills up another's (D-075).
 - The Project Manager, Builder, Release bot and Monitor keep one chat, and read the crew's record again before every important step.
-- Those four chats are shortened automatically at about 120,000 tokens, and every bot is told to read its instructions again after that (D-076). Run `./setup --yes` to get this.
+- Those four chats are shortened automatically at about 145,000 tokens, and every bot is told to check its instructions and the record after that (D-076). Run `./setup --yes` to get this.
 - Not tried live yet: a chat that fills up (T17), and two ideas planned at once (T18).
 
 ## 2026-12-25 · Crew view: the five little inspectors
