@@ -53,9 +53,11 @@ PERSONAL_BLOCKS = ROOT / ".local" / "blocked-actions.json"
 DEFAULT_BOTS_DIR = Path.home() / ".orca" / "bots"
 CHECK_SECONDS = 8
 NOT_OURS = "has instructions of its own"
-# These keep one chat for every idea, so theirs is shortened early: at this many tokens (D-076). Claude's own minimum is 100,000.
+# These keep one chat for every idea, so theirs is shortened early (D-076). Claude Code does it 35,000 to 40,000 tokens
+# before this number, and a chat that was just shortened already holds about 75,000.
 ONE_CHAT = ("ProjectManager", "Builder", "Release", "Monitor")
-CHAT_TOKENS = 120_000
+CHAT_TOKENS = 180_000
+OLD_CHAT_TOKENS = (120_000,)     # ours before: too tight, so it is replaced
 HOOK_MARK = "CrewControl: "      # how we recognise our own hook
 # First lines our souls had before. A bot made from an old card may still have only that.
 OLD_PURPOSES = (
@@ -245,7 +247,7 @@ def with_chat_settings(settings, folder, name):
     """A copy of a bot's settings with its chat's limit and the hook. A lower limit somebody chose is kept."""
     new = json.loads(json.dumps(settings))
     limit = new.get("autoCompactWindow")
-    if name in ONE_CHAT and not (isinstance(limit, int) and limit <= CHAT_TOKENS):
+    if name in ONE_CHAT and not (isinstance(limit, int) and limit <= CHAT_TOKENS and limit not in OLD_CHAT_TOKENS):
         new["autoCompactWindow"] = CHAT_TOKENS
     hooks = new.setdefault("hooks", {})
     others = [entry for entry in hooks.get("SessionStart", []) if not is_our_hook(entry)]

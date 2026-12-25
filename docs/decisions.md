@@ -981,13 +981,13 @@ Affects: every soul, `bots/project-manager/roll-call.md`, design.md (The crews, 
 ### D-076 · The one-chat bots' chats are kept short
 Accepted · 2026-12-25 · owner
 
-The Project Manager, Builder, Release bot and Monitor have their chat shortened automatically at about 120,000 tokens (`autoCompactWindow` in the bot's own settings). Right after any bot's chat was shortened, a hook in the same settings tells it to read the record again, and its soul too if it can't see it in full. `./setup --yes` installs both, and keeps a lower limit somebody chose.
+The Project Manager, Builder, Release bot and Monitor have their chat shortened automatically at about 145,000 tokens. The setting for that is `autoCompactWindow` = 180,000 in the bot's own settings, because Claude Code starts 35,000 to 40,000 tokens early. Right after any bot's chat was shortened, a hook in the same settings tells it to read the record again, and its soul too if it can't see it in full. `./setup --yes` installs both, and keeps a lower limit somebody chose.
 
-Why: within six hours the Project Manager and the Builder were at 192,000 and 195,000 tokens, and nothing had shortened them. The owner wants them smaller. A new chat starts at about 32,000, so 120,000 leaves room for a good stretch of work. Orca itself sends the full soul again after a shortening: it did in all seven chats that carried on after one. But it comes with a message, not at once. In one chat a background job woke the bot first, and the soul came six minutes later. The hook covers that gap, and Orca doesn't tell the bot to check the record.
+Why: within six hours the Project Manager and the Builder were at 192,000 and 195,000 tokens, and nothing had shortened them. The owner wants them smaller. A chat that was just shortened already holds about 75,000 with its soul, so this leaves about 70,000 for work. Orca itself sends the full soul again after a shortening: it did in all seven chats that carried on after one. But it comes with a message, not at once. In one chat a background job woke the bot first, and the soul came six minutes later. The hook covers that gap, and Orca doesn't tell the bot to check the record.
 
-Rejected: Claude's minimum of 100,000, because getting the soul and reading the record again would then come round too often; the same limit for the Architect and the Reviewer, whose chats hold one job each and need the room; and new Home Chats, because we found no command that starts one.
+Rejected: 120,000, which we tried first: the Project Manager's chat was shortened by hand, and again by itself at 81,000 less than two minutes later; Claude's minimum of 100,000, because getting the soul and reading the record again would then come round too often; the same limit for the Architect and the Reviewer, whose chats hold one job each and need the room; and new Home Chats, because we found no command that starts one.
 
-Not proven yet: that a bot shortened in the middle of a job keeps to its soul and the record (T17), and that chats which were already open take on the limit after Orca restarts.
+Not proven yet: that a bot shortened in the middle of a job keeps to its soul and the record (T17). A chat that is already open takes on the limit when it is resumed, not before.
 
 Affects: `scripts/install_bots.py`, design.md The crews, runbook. Extends D-075.
 
