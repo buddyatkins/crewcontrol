@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Score a change against the app's [quality] limits. Uses no AI, and runs none of the app's code.
 
-    python3 scripts/code_score.py <profile> <checkout> --base <commit> [--head <commit>] [--json]
+    python3 scripts/code_score.py <profile> <checkout> --base <commit> [--head <commit>] [--without-coverage] [--json]
 
 It scores what <head> (default HEAD) adds on top of <base>. Run the app's tests in that checkout
 first: the reports named in coverage_reports are read from it. Everything else is read from git.
+--without-coverage is for before the full check: tested lines are left out, and listed as not measured.
 
 Blocks: changed lines without a test, and new or worse Python functions that are too complex.
 To confirm by a reader: the same for Swift, and copied code. What nothing measured is listed too.
@@ -361,7 +362,7 @@ def tested(folder, added, tracked, limits):
 # ---------------------------------------------------------------- all of it
 
 
-def score(folder, base, head, limits):
+def score(folder, base, head, limits, coverage=True):
     repo = Repo(folder)
     head = repo.commit(head)
     base = repo.git("merge-base", repo.commit(base), head).decode().strip()
@@ -389,7 +390,8 @@ def score(folder, base, head, limits):
         (blockers if kind == ".py" else confirm).extend(found)
     if others:
         unmeasured.append(f"Complexity of {', '.join(sorted(others))} files")
-    said, untested, notes = tested(repo.folder, added, after, limits)
+    said, untested, notes = tested(repo.folder, added, after, limits) if coverage else \
+        ("not measured", [], ["Tested lines: the full check measures them"] if changed else [])
     copies = copied(texts, added, limits.copied_lines)
     return {"base": base, "head": head, "passed": not (blockers or untested), "changed_code_files": len(changed),
             "tested": said, "blockers": untested + blockers, "to_confirm": confirm + [f"Copied: {c}" for c in copies],
@@ -413,10 +415,12 @@ def main(argv=None):
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--base", required=True, help="the target branch's commit")
     parser.add_argument("--head", default="HEAD")
+    parser.add_argument("--without-coverage", action="store_true", help="leave tested lines to the full check")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
-        result = score(args.checkout, args.base, args.head, crewcontrol.load_profile(args.profile).quality)
+        result = score(args.checkout, args.base, args.head, crewcontrol.load_profile(args.profile).quality,
+                       coverage=not args.without_coverage)
     except (ScoreError, crewcontrol.PolicyError) as error:
         print(f"Can't score: {error}", file=sys.stderr)
         return 2

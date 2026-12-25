@@ -11,6 +11,11 @@ is scored against the profile's [quality] limits, and over a limit is a failed c
 exactly the same code, commands and limits is posted again without running, unless --again.
 --dry-run posts nothing.
 
+For an app where some things allow one run at a time, these checks take turns. One whose turn comes
+right after another pull request passed gives that one up to 5 minutes to be merged, and then
+tests with it: otherwise it would have to run again. When the checks fail while this Mac is
+overloaded, that's no result. The next run of the same code waits until it can run alone.
+
 The commands get only the usual variables (PATH, HOME and the like) and those named in
 checks.env. Each may take checks.minutes (default 60). A pass isn't posted when the pull request
 or its base moved in the meantime.
@@ -38,6 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import code_score  # noqa: E402
 import crewcontrol  # noqa: E402
+import heavy_run  # noqa: E402
 from save_docs import Repo, SaveError, reason_in  # noqa: E402
 
 CONTEXT = "crewcontrol/local-checks"
@@ -60,6 +66,7 @@ MACHINE = {"No space left on device": "the disk is full: free some space",
            "Device is locked": "the device is locked: unlock it",
            "User interaction is not allowed": "the Mac or its keychain is locked: unlock it"}
 TAIL = 4000     # bytes of output searched for those
+MERGE_WAIT = 300    # seconds a pull request that just passed gets to be merged, before the next one runs
 
 
 class Refused(Exception):
@@ -68,6 +75,10 @@ class Refused(Exception):
 
 class NotRun(Exception):
     """This Mac, the network or a person got in the way. It's no failed check."""
+
+
+class Overloaded(NotRun):
+    """The checks failed, but this Mac was too busy for that to say anything about the code."""
 
 
 def plain(text):
@@ -252,12 +263,12 @@ def limited(seconds, command):
     return code if code >= 0 else 128 - code
 
 
-def run_step(profile, command, tree, log, env, seconds, locks, stopped):
+def run_step(profile, options, command, tree, log, env, seconds, locks, stopped):
     """Run one command through heavy_run. Returns its exit code.
 
     heavy_run inherits the locks and lives as long as the command, so they stay taken even if
     this script is killed. heavy_run doesn't hand them on, so no daemon can keep them."""
-    child = subprocess.Popen([sys.executable, str(HEAVY_RUN), profile, "--", sys.executable,
+    child = subprocess.Popen([sys.executable, str(HEAVY_RUN), profile, *options, "--", sys.executable,
                               str(Path(__file__).resolve()), "--limited", str(seconds), command],
                              cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                              start_new_session=True, pass_fds=[lock.fileno() for lock in locks])
@@ -298,7 +309,11 @@ def run_checks(commands, log_path, step):
             code = step(command, log)
             if code:
                 log.seek(max(start, log.seek(0, os.SEEK_END) - TAIL))
-                problem = machine_problem(code, log.read().decode(errors="replace"))
+                output = log.read().decode(errors="replace")
+                problem = machine_problem(code, output)
+                if not problem and heavy_run.OVERLOADED in output:
+                    raise Overloaded("The checks failed while this Mac was overloaded, so that says nothing about the code "
+                                     f"yet. Run this again: it then waits until it can run alone. Output: {log_path}")
                 if problem:
                     raise NotRun(f"{problem[0].upper()}{problem[1:]}, then run this again. Output: {log_path}")
                 return name.capitalize() if name == "install" else "Checks"
@@ -315,28 +330,61 @@ def scored(copy, base, commit, limits, path):
     return result["passed"]
 
 
-def earlier(record, tree, commands, quality):
-    """The latest run of exactly this code with these commands and limits, if it passed."""
-    passed = None
+def runs(record):
+    """Every run so far, oldest first."""
     with contextlib.suppress(OSError):
         for line in record.read_text(encoding="utf-8").splitlines():
-            with contextlib.suppress(ValueError, TypeError, KeyError):
+            with contextlib.suppress(ValueError):
                 entry = json.loads(line)
-                if (entry["tree"], entry["commands"], entry["quality"]) == (tree, commands, quality):
-                    passed = entry if entry["result"] == "success" and Path(entry["score"]).is_file() else None
-    return passed
+                if isinstance(entry, dict):
+                    yield entry
 
 
-def check(folder, number, again, dry_run, stopped):
+def latest(record, tree, commands, quality):
+    """The latest run of exactly this code with these commands and limits, or an empty one."""
+    same = [entry for entry in runs(record)
+            if (entry.get("tree"), entry.get("commands"), entry.get("quality")) == (tree, commands, quality)]
+    return same[-1] if same else {}
+
+
+def let_it_merge(repository, record, number, tip, seconds, stopped):
+    """Wait while another pull request that just passed on this same base is still to be merged into it.
+    Returns whether it waited."""
+    said = False
+    while not stopped:
+        now = datetime.now(timezone.utc)
+        other = next((entry["pr"] for entry in runs(record)
+                      if entry.get("result") == "success" and entry.get("base") == tip and entry.get("pr") != number
+                      and (now - datetime.fromisoformat(entry["at"])).total_seconds() < seconds), None)
+        if other is None:
+            return said
+        try:
+            pull_request(repository, other)
+        except (Refused, NotRun):       # merged or closed; or GitHub is away, which the run itself will notice
+            return said
+        if not said:
+            print(f"Waiting: pull request {other} just passed and is about to be merged", file=sys.stderr, flush=True)
+            said = True
+        time.sleep(min(5, seconds))
+    return said
+
+
+def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=heavy_run.SETTLE, merge_wait=MERGE_WAIT):
     """Returns (exit code, the sentence to end with)."""
     repository, profile, limits, commands, exclusive, variables, minutes = settings(folder)
     quality = json.loads(json.dumps(asdict(limits)))
     if not shutil.which("git") or not (folder / ".git").exists():
         raise Refused(f"{folder} isn't a git clone of the app")
     repo = Repo(folder)
-    head, base = pull_request(repository, number)
-    tip = fetch(repo, number, head, base)
-    against = f"{base} {tip[:7]}"
+    record = folder / ".crewcontrol" / "takeover" / "local-checks.jsonl"
+
+    def look():
+        """What there is to check now."""
+        head, base = pull_request(repository, number)
+        tip = fetch(repo, number, head, base)
+        return head, base, tip, merged_tree(repo, tip, head), f"{base} {tip[:7]}"
+
+    head, base, tip, tree, against = look()
 
     def post(state, description):
         description = plain(description)
@@ -362,17 +410,28 @@ def check(folder, number, again, dry_run, stopped):
         post("success", description)
         return done(0, what)
 
-    tree = merged_tree(repo, tip, head)
-    if tree is None:
-        post("failure", f"Conflicts with {against}")
-        return done(1, f"Failed: {base} has conflicting changes, so merge it into the branch first,")
-    record = folder / ".crewcontrol" / "takeover" / "local-checks.jsonl"
-    before = None if again else earlier(record, tree, commands, quality)
-    if before:
+    def without_running():
+        """The answer, if it takes no run."""
+        if tree is None:
+            post("failure", f"Conflicts with {against}")
+            return done(1, f"Failed: {base} has conflicting changes, so merge it into the branch first,")
+        before = {} if again else latest(record, tree, commands, quality)
+        if before.get("result") != "success" or not Path(before["score"]).is_file():
+            return None
         code, sentence = passed(f"Passed on this Mac with {against} (same code as an earlier run)",
                                 "Passed earlier with the same code, so it wasn't run again,")
         return code, f"{sentence} Score: {before['score']}"
 
+    def save(result):
+        record.parent.mkdir(parents=True, exist_ok=True)
+        with open(record, "a", encoding="utf-8") as file:
+            file.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "pr": number, "head": head,
+                                   "base": tip, "tree": tree, "commands": commands,
+                                   "quality": quality, "score": str(score), "result": result}) + "\n")
+
+    answer = without_running()
+    if answer:
+        return answer
     post("pending", f"Running on this Mac with {against}")
     log = folder / ".crewcontrol" / "evidence" / "local-checks" / f"pr-{number}-{head[:7]}.log"
     score = log.with_suffix(".score.txt")
@@ -382,28 +441,42 @@ def check(folder, number, again, dry_run, stopped):
         identity = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
                     for what, value in (("NAME", "CrewControl"), ("EMAIL", "checks@localhost"))}
         repo.env.update(identity)
-        commit = repo.git("commit-tree", tree, "-p", tip, "-p", head, "-m", f"Local checks of pull request {number}")
-        turn = (locked(home / "locks" / f"local-checks-{name}.lock", stopped,
-                       "Waiting: another local check of this app is running") if exclusive
+        turn = (locked(heavy_run.app_lock(repository), stopped,
+                       "Waiting: another check of this app is running") if exclusive
                 else contextlib.nullcontext())
         env = {key: value for key, value in os.environ.items()
                if key in PASSED_ON or key in variables or key.startswith("LC_")}
         env["CI"] = "1"
-        with turn as app_lock, throwaway(repo, home / "local-checks" / name, commit, stopped) as (copy, copy_lock):
-            if stopped:
-                raise NotRun("It was stopped before it started")
-            locks = [lock for lock in (app_lock, copy_lock) if lock]
-            failed = run_checks(commands, log, lambda command, output: run_step(
-                profile, command, copy, output, env, minutes * 60, locks, stopped))
-            if not failed and not scored(copy, tip, commit, limits, score):
-                failed = SCORE
-        record.parent.mkdir(parents=True, exist_ok=True)
-        with open(record, "a", encoding="utf-8") as file:
-            file.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "pr": number, "head": head,
-                                   "base": tip, "tree": tree, "commands": commands,
-                                   "quality": quality, "score": str(score),
-                                   "result": "failure" if failed else "success"}) + "\n")
-    except BaseException:
+        with turn as app_lock:
+            if app_lock:        # it may have waited long: other work can have landed, or the same code can have run
+                newest = look()
+                if let_it_merge(repository, record, number, newest[2], merge_wait, stopped):
+                    newest = look()
+                if newest[0] != head:
+                    raise NotRun("The pull request moved while this waited its turn. If the new version is ready, run this again")
+                moved_on = newest[2] != tip
+                head, base, tip, tree, against = newest
+                answer = without_running()
+                if answer:
+                    return answer
+                if moved_on:
+                    post("pending", f"Running on this Mac with {against}")
+            options = ["--busy", str(busy), "--settle", str(settle)]
+            if latest(record, tree, commands, quality).get("result") == "overloaded":
+                options.append("--alone")
+            commit = repo.git("commit-tree", tree, "-p", tip, "-p", head, "-m", f"Local checks of pull request {number}")
+            with throwaway(repo, home / "local-checks" / name, commit, stopped) as (copy, copy_lock):
+                if stopped:
+                    raise NotRun("It was stopped before it started")
+                locks = [lock for lock in (app_lock, copy_lock) if lock]
+                failed = run_checks(commands, log, lambda command, output: run_step(
+                    profile, options, command, copy, output, env, minutes * 60, locks, stopped))
+                if not failed and not scored(copy, tip, commit, limits, score):
+                    failed = SCORE
+            save("failure" if failed else "success")
+    except BaseException as error:
+        if isinstance(error, Overloaded):
+            save("overloaded")
         with contextlib.suppress(NotRun):
             post("pending", NOT_RUN)
         raise
@@ -429,12 +502,16 @@ def main(argv=None):
     parser.add_argument("--pr", type=int, required=True)
     parser.add_argument("--again", action="store_true", help="run even if the same code passed before")
     parser.add_argument("--dry-run", action="store_true", help="run everything, post nothing")
+    parser.add_argument("--busy", type=float, default=heavy_run.BUSY, help=argparse.SUPPRESS)
+    parser.add_argument("--settle", type=float, default=heavy_run.SETTLE, help=argparse.SUPPRESS)
+    parser.add_argument("--merge-wait", type=float, default=MERGE_WAIT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     stopped = []
     before = {number: signal.signal(number, lambda number, _frame: stopped.append(number)) for number in STOP}
     try:
-        code, sentence = check(args.folder.expanduser().resolve(), args.pr, args.again, args.dry_run, stopped)
+        code, sentence = check(args.folder.expanduser().resolve(), args.pr, args.again, args.dry_run, stopped,
+                               args.busy, args.settle, args.merge_wait)
     except Refused as error:
         code, sentence = 2, f"Refused: {error}."
     except (NotRun, SaveError, OSError) as error:

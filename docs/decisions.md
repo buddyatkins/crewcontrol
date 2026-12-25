@@ -295,7 +295,7 @@ Why: fresh eyes alone don't clear most stuck changes. With nobody to make the te
 Changes D-006's three rounds to two. `max_ci_attempts` stays at 3. Affects: `max_review_rounds` default, design.md escalation ladder, four souls, templates.
 
 ### D-027 · Two heavy test runs at once
-Accepted · 2026-12-23 · owner
+Accepted · 2026-12-23 · owner · extended by D-077
 
 At most `max_heavy_runs` (default 2) full test runs or app builds run at once on the computer, across every crew and project. The rest wait their turn.
 
@@ -991,6 +991,34 @@ Not proven yet: that the bot really reads its soul again after the hook, in live
 
 Affects: `scripts/install_bots.py`, design.md The crews, runbook. Extends D-075.
 
+### D-077 · Workers test their own change, the review runs the full check, and the Mac sets the pace
+Proposed · 2026-12-25 · from the owner's request
+
+A worker tests only what its own ticket changes. The Reviewer runs the full check, as the last step of the review. The Architect plans many light tickets and few heavy ones, and the Project Manager runs the light ones side by side and the heavy ones one at a time.
+
+- **Who starts the full check, and when.** The Reviewer, once reading and trying have found nothing that blocks. It needs nobody else for it, so a review never waits for a result that nobody is making. A version that goes back for another reason costs no run, and the run comes just before the merge, so other work rarely lands in between.
+- **Once per version.** `local_checks.py` looks again when its turn comes: the same code that passed meanwhile isn't run, a version that was replaced isn't either, and newer work on the target branch is tested with it. A pull request that just passed gets up to 5 minutes to be merged first, or every merge would make the next run worthless.
+- **App builds and simulators** go through the same queue as the full check, for workers, the Reviewer and the Release bot. `--exclusive` also keeps two runs of one app off the same simulator or screen.
+- **Light or heavy** is a line in the ticket and a column in the plan. Heavy means it can't be proven without a simulator, a browser or the screen. It decides only the order of work. The queue is what limits the load, so a wrong label can't overload the Mac.
+- **A version that only failed the full check** counts as a failed check (`max_ci_attempts`), not as a failed review. Before, those failures were found and counted while building. Counting them as reviews would send tickets to the Architect after two.
+- **An overloaded Mac.** `heavy_run.py` measures the load. If the checks fail while it's above 8 for each core, nothing is posted as failed or passed. The next run of that code waits until it can run alone, and its result counts. The same test failing both times is a real failure. If the Mac is still too busy, there's no verdict, and the Project Manager holds new builders back.
+
+Why: the owner said that the Mac's processor is the bottleneck. Measured that day on one app: a full check took 7 to 9 minutes with one builder and 12 to 13 with three, when it failed twice on existing simulator tests at a load above 110. The two busiest workers started about 50 app builds and simulator runs that the queue never saw. Two of eight full checks were spent on versions that reading then sent back.
+
+What stays: nothing merges without a passed full check on the exact combination, every change gets its independent review and score, and no limit in a profile changes.
+
+Rejected:
+- **The Builder or the Project Manager starts the full check** when a pull request opens. It would run on versions that the review sends back, and again after every merge in between.
+- **The full check first, then the readers,** as before. It finds a broken change sooner, but spends the Mac's time to save the plan's.
+- **Running a failed test again until it passes.** That hides real faults. There is one second run, of everything, and it's named in the verdict.
+- **The policy refusing a second heavy ticket.** The queue already limits the load, and it would need a new reading.
+
+For the owner to choose, not built in: running only the affected parts for each ticket (I-055), and blocking app builds outside the queue with a rule in the block list.
+
+Not proven yet: the limit of 8 for each core, because the load of a healthy full check was never measured (each run's log now shows it); that workers keep to the queue; and how much time it saves (T19).
+
+Affects: `bots/shared/worker.md`, Builder, Reviewer, Architect and Project Manager souls, `bots/release/set-up.md`, `takeover/crew.md`, ticket, plan and verdict templates, `heavy_run.py`, `local_checks.py`, `code_score.py`, `ledger.py`, design.md Who tests what. Extends D-027 and D-073.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
@@ -1013,6 +1041,7 @@ Affects: `scripts/install_bots.py`, design.md The crews, runbook. Extends D-075.
 | T16 | Does cancelling an idea in the middle of a build stop its workers and close its open changes, with nothing deleted? | Not run | |
 | T17 | When a coordinator's chat fills up, does the bot keep its instructions and carry on from the record, with nothing done twice? | Not run | |
 | T18 | With two ideas being planned at once, does each message reach the right Architect chat? | Not run | |
+| T19 | With several builders at once, does each version get one full check, do app builds stay in the queue, and does the load stay below the limit? | Not run | |
 
 ## Reviews before the first live run
 

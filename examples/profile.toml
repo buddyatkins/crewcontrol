@@ -35,7 +35,7 @@ max_builders = 1        # builders working at once that haven't opened a pull re
 max_open_prs = 2        # pull requests open at once, counting builders still working
 max_review_rounds = 2   # failed reviews before the Architect steps in and a fresh builder takes over
 max_ci_attempts = 3     # failed automated-check attempts before the Architect steps in
-max_heavy_runs = 2      # full test runs at once on this computer, across all crews
+max_heavy_runs = 2      # full checks, app builds and simulators at once on this computer, across all crews
 stall_minutes = 20      # minutes without progress before a step counts as stuck and a bot chases it
 
 # Who runs each role: "<agent> <model> <effort>".

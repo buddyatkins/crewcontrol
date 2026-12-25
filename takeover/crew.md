@@ -11,23 +11,23 @@ For all eight bots, before any work on it. Your soul still holds: this says only
 - **Use what was decided.** Read the earlier designs the facts name before you ask or design anything. Never ask the owner something that is answered there.
 - `<takeover>/app.md` describes the app on the day it was taken over. Where the code says something else, the code is right.
 - **Leave the rest alone.** No rewrites, no mass reformatting, and no new library when the app has one that does it.
-- **One at a time:** before you use something the facts list as "only one run at a time", look whether it's free. Wait, and never stop somebody else's.
+- **One at a time:** before you use something the facts list as "only one run at a time", look whether it's free. Wait, and never stop somebody else's. `heavy_run.py --exclusive` does the waiting, for the simulator and the screen too.
 - Pull requests up to the number in the facts, and merges from before the takeover, are never the crew's work.
 
 ## Checks that run on this Mac
 
-Only if the facts say so. `python3 <crewcontrol>/takeover/local_checks.py <project> --pr <n>` checks the pull request merged with the newest target branch, and posts the result on it. Without that result nothing can merge. Run it in the background, because it can take long. It waits its turn by itself: don't put `heavy_run.py` in front.
+Only if the facts say so. `python3 <crewcontrol>/takeover/local_checks.py <project> --pr <n>` is the full check: it tests the pull request merged with the newest target branch, and posts the result on it. Without that result nothing can merge. Run it in the background, because it can take long. It waits its turn by itself: don't put `heavy_run.py` in front.
 
 | Pull request | Who runs it | When |
 |---|---|---|
-| A ticket's, or a quick fix's | The worker who opened it | After opening it and after every push, before a review is asked for. It takes the place of the full run before the push, and of `gh pr checks --watch` |
-| A set-up ticket's, a take-out, a release, or production back into staging | Release | After opening it and after every push |
-| A whole feature's, into staging | Project Manager | After opening it, and each time a fix lands in its feature branch. Then ask for the verdict |
-| Any of these, in a review or a retest | Reviewer | As its own full check run. The same code that passed before isn't run again |
+| Every one that gets a review: a ticket's, a set-up ticket's, a quick fix's, a take-out, a whole feature's | Reviewer | As the last step of the review, and in a retest. The same code that passed before isn't run again |
+| One without a review: a release, or production back into staging | Release | After opening it and after every push |
 
-It also scores the change against the `[quality]` limits in the profile, and fails over a limit. The last line it prints names the file with the score.
-
-"Couldn't run on this Mac" isn't a failed check. Do what it says, then run it again.
+- **Nobody else runs it, and nobody waits for its result before asking for a review.** A pull request without a result is ready for its review.
+- The one exception: Release may run it on a set-up ticket that changes the check itself, to prove it. The review then uses that result.
+- It also scores the change against the `[quality]` limits in the profile, and fails over a limit. The last line it prints names the file with the score, and the target commit it ran with.
+- It lets a pull request that just passed be merged first, for up to 5 minutes, so that the next one is tested with it.
+- "Couldn't run on this Mac" isn't a failed check. Do what it says, then run it again. If the Mac was overloaded, the next run waits until it can run alone.
 
 ## Product Owner
 
@@ -62,7 +62,7 @@ It also scores the change against the `[quality]` limits in the profile, and fai
 ## Builder
 
 - Add to every brief: the rules from `rules.md` that matter here, the nearest existing example to copy, the checks that fail already, and what only one run at a time may use. Say that the worker follows the app's own agent files for code, and that the brief and `worker.md` win over them. No repairs along the way: what a worker notices goes in the pull request.
-- If the checks run on this Mac, the brief gives the full command from the table above. Quick tests of what changed come before the push.
+- If the checks run on this Mac, the brief says that the full check is the Reviewer's, and names the quick tests to run instead. Anything the facts list as "only one run at a time" goes through `heavy_run.py` with `--exclusive`.
 
 ## Reviewer
 

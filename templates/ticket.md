@@ -6,14 +6,15 @@
 - [ ] <observable result; mirror the design doc's "When I …, I see …" where it applies. For a bug: what the owner should see instead>
 - [ ] <…>
 - [ ] <what must stay as it is>
-- [ ] Checks below pass on the PR head
+- [ ] The full check passes in the review
 
 **Owned files / areas:** `<path/or/glob>`, `<…>`
 <No other open ticket may own these. Touching anything else is scope drift. The first ticket also brings in the design and plan files, below.>
 
 **Depends on:** <TEAM-122, … or "none"> <set as Linear `blocks` relations>
 
-**Checks to run:** `<test command>`, `<lint/typecheck>`, <manual check if any>
+**Mac load:** <light | heavy: what needs the simulator, browser or screen> <light: quick tests of its own code prove it. Heavy ones are built one at a time.>
+**Tests while building:** `<only the tests of what this ticket changes>`, `<lint/typecheck of the same>`, <heavy only: the UI tests it's about, or what to try by hand> <never the full check: the Reviewer runs that>
 
 **Size:** <small | regular | large> <picks the worker model from the profile>
 **Expected change:** about <n> lines <aim for under 1,000, not counting generated files; split the ticket if it will be well over>

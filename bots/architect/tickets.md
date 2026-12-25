@@ -8,6 +8,8 @@ For the Architect. `<crewcontrol>`, `<project>` and `<profile>` are in the proje
 
 It can be built by someone who reads nothing else. Give exact names, values and messages, never "handle errors properly". Say what must *not* change. If two builders could read a line differently, rewrite it.
 
+Say under **Mac load** whether it's light or heavy (see Light and heavy tickets in your soul), and give the exact tests to run while building: only those of what it changes. Never list the full check there.
+
 ## When a plan or a design changes
 
 Do this first, before you create anything. Approving a plan releases every unfinished ticket the idea has, so an old one left behind gets built.

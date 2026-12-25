@@ -410,6 +410,16 @@ class Mirror(LinearCase):
         self.record(line("tickets_created", tickets=["T-1"]), *other, line("verdict"))
         self.assertIn("Next: the Builder", self.shown(line("verdict", verdict="FIX"))[1]["T-1"])
 
+    def test_a_version_that_only_failed_the_full_check_is_no_failed_review(self):
+        failed, first = line("verdict", verdict="FIX", check_failed=True), line("verdict", verdict="FIX", head=B)
+        self.assertEqual(ledger.failed_versions([first, failed], "T-1"), {(7, B)})
+        self.assertFalse(ledger.out_of_rounds([first, failed], "T-1", 2))
+        self.assertTrue(ledger.out_of_rounds([first, failed | {"check_failed": False}], "T-1", 2))
+        # A design-level problem is one, whatever the check said.
+        self.assertEqual(ledger.failed_versions([failed | {"verdict": "BLOCK"}], "T-1"), {(7, A)})
+        self.record(line("tickets_created", tickets=["T-1"]), first)
+        self.assertIn("Next: the Builder", self.shown(failed)[1]["T-1"])
+
     def test_a_set_up_ticket_is_the_release_bots(self):
         self.record(line("tickets_created", tickets=["T-1"], setup=["T-1"]))
         for event, state, who in ((line("ticket_started", kind="setup"), "In Progress", "the Release bot started this"),

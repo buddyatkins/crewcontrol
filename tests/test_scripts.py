@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import signal
 import subprocess
@@ -13,6 +14,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
+import crewcontrol  # noqa: E402
 import heavy_run  # noqa: E402
 import review_waiting  # noqa: E402
 from crewcontrol import Branches, parse_profile  # noqa: E402
@@ -33,6 +35,10 @@ class HeavyRun(unittest.TestCase):
         return [sys.executable, str(ROOT / "scripts/heavy_run.py"), PROFILE,
                 "--slots-dir", str(self.slots), "--", *command]
 
+    def with_options(self, *options, command=("true",)):
+        line = self.command(*command)
+        return [*line[:3], *options, *line[3:]]
+
     def test_passes_the_exit_code_through(self):
         self.assertEqual(subprocess.run(self.command(sys.executable, "-c", "raise SystemExit(7)")).returncode, 7)
 
@@ -48,6 +54,38 @@ class HeavyRun(unittest.TestCase):
         self.assertEqual(run.returncode, 0)
         held.pop().close()
 
+
+    def test_alone_waits_for_every_other_heavy_run(self):
+        held = [heavy_run.take_slot(self.slots, 2) for _ in range(2)]
+        held.pop(0).close()     # one place is free, which is enough for any other run
+        run = subprocess.Popen(self.with_options("--alone", "--settle", "0"), stderr=subprocess.PIPE, text=True)
+        self.assertIn("runs alone", run.stderr.readline())
+        self.assertIsNone(heavy_run.take_slot(self.slots, 1))       # nobody can get in front of it any more
+        held.pop().close()
+        run.communicate(timeout=15)
+        self.assertEqual(run.returncode, 0)
+
+    def test_exclusive_waits_for_the_apps_full_check(self):
+        with tempfile.TemporaryDirectory() as home:
+            repository = crewcontrol.load_profile(PROFILE).repository
+            with mock.patch.dict(os.environ, {"HOME": home}):
+                held = heavy_run.take(heavy_run.app_lock(repository))
+            run = subprocess.Popen(self.with_options("--exclusive"), stderr=subprocess.PIPE, text=True,
+                                   env={**os.environ, "HOME": home})
+            self.assertIn("simulator or screen", run.stderr.readline())
+            slot = heavy_run.take_slot(self.slots, 1)       # it holds up nobody else meanwhile
+            self.assertIsNotNone(slot)
+            slot.close()
+            held.close()
+            run.communicate(timeout=15)
+            self.assertEqual(run.returncode, 0)
+
+    def test_it_says_when_a_failure_may_be_the_computers_fault(self):
+        for busy, code, expected in (("0", "1", True), ("0", "0", False), ("1e9", "1", False)):
+            done = subprocess.run(self.with_options("--busy", busy, command=("/bin/sh", "-c", f"exit {code}")),
+                                  capture_output=True, text=True)
+            self.assertEqual((done.returncode, heavy_run.OVERLOADED in done.stderr), (int(code), expected), done.stderr)
+            self.assertIn("highest load", done.stderr)
 
     def test_stopping_it_stops_the_command_and_frees_the_slot(self):
         for number in (signal.SIGTERM, signal.SIGHUP):

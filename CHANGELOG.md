@@ -2,6 +2,15 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-25 · Lighter testing
+
+- Proposed, and waiting for the owner's 👍 (D-077).
+- A worker tests only what its own ticket changes. The Reviewer runs the full check at the end of each review, once per version.
+- Tickets are light or heavy. Light ones are built side by side, heavy ones one at a time.
+- App builds and simulators use the same queue as full checks. When tests fail while the Mac is overloaded, that's no failure and no pass: the check runs again, alone.
+- Every full check's log now ends with how busy the Mac was.
+- Not tried live yet (T19).
+
 ## 2026-12-25 · Long chats
 
 - The Architect gets its own chat for each idea or bug, so one idea's planning no longer fills up another's (D-075).

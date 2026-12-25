@@ -94,7 +94,7 @@ GitHub may refuse these rules on a private repository unless the account has a p
 Check the profile, `.local/<project>.toml`:
 
 - plan usage caps;
-- limits. It starts with one builder at a time. `max_heavy_runs` is how many full test runs this computer can take at once;
+- limits. It starts with one builder at a time. `max_heavy_runs` is how many full checks, app builds and simulator runs this computer takes at once;
 - models. `python3 crewcontrol.py models .local/<project>.toml` lists them.
 
 The project stays paused until the last set-up step. While it's paused its crew counts as stopped, and the roll calls wake nobody. From then on the crew builds, one builder at a time. The limits are instructions for now; nothing enforces them yet.

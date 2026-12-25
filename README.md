@@ -123,7 +123,7 @@ AI agents working in this repository start with [AGENTS.md](AGENTS.md).
 | **Doing the work** | |
 | `save_docs.py` | Saves a design and its plan to GitHub |
 | `fresh_code.py` | Gets an up-to-date copy of an app's code for the bots to read |
-| `heavy_run.py` | Queues full test runs, so they don't overload the computer |
+| `heavy_run.py` | Queues full checks, app builds and simulators, so they don't overload the computer |
 
 </details>
 

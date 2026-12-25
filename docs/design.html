@@ -277,22 +277,22 @@
   </div>
   <div class="crew" style="--stage: var(--c-plan)">
     <h3>Architect</h3><div class="model muted">Opus 5.6 · high · with a critic</div>
-    <p>Designs everything needed, has a second model pick it apart up to 3 times, writes every ticket and keeps them small, and sums it up on one page.</p>
+    <p>Designs everything needed, has a second model pick it apart up to 3 times, writes every ticket and keeps them small, with many that need only quick tests, and sums it up on one page.</p>
     <div class="never">Never asks you technical questions</div>
   </div>
   <div class="crew" style="--stage: var(--c-pm)">
     <h3>Project Manager</h3><div class="model muted">Sonnet · medium</div>
-    <p>Runs the tickets to done. Manages every handoff between Builder and Reviewer, merges, and prepares the cards that need you.</p>
+    <p>Runs the tickets to done, light ones side by side and heavy ones one at a time. Manages every handoff between Builder and Reviewer, merges, and prepares the cards that need you.</p>
     <div class="never">Never codes or makes technical calls</div>
   </div>
   <div class="crew" style="--stage: var(--c-build)">
     <h3>Builder</h3><div class="model muted">Sonnet lead · Opus 5.6 workers</div>
-    <p>One worker and private workspace per ticket. Fixes what the Reviewer finds, then asks for another look. A fresh worker takes over when one gets stuck.</p>
+    <p>One worker and private workspace per ticket. Tests only what the ticket changes. Fixes what the Reviewer finds, then asks for another look. A fresh worker takes over when one gets stuck.</p>
     <div class="never">Never merges or changes the plan</div>
   </div>
   <div class="crew" style="--stage: var(--c-review)">
     <h3>Reviewer</h3><div class="model muted">Opus 5.6 · high · five readers</div>
-    <p>Checks every pull request, tries to break it, and checks what five readers find: correctness, tests, maintainability, design and security. A script scores the code. Adds screenshots to your acceptance pack, and takes them all for an app that isn't online.</p>
+    <p>Checks every pull request, tries to break it, and checks what five readers find: correctness, tests, maintainability, design and security. A script scores the code. Runs the full check last, before anything can pass. Adds screenshots to your acceptance pack, and takes them all for an app that isn't online.</p>
     <div class="never">Never edits the code</div>
   </div>
   <div class="crew" style="--stage: var(--c-release)">
@@ -588,6 +588,21 @@
 </table>
 </div>
 <p class="note muted">A step that was cut off may start again from its beginning. Steps that were finished aren't repeated. The Release bot's set-up steps for a new app are saved the same way. All this has been reviewed and simulated, but not tried with live bots yet.</p>
+
+<h2>Who tests what</h2>
+<p class="note muted">Your Mac's processor is the limit when several builders work at once, so each test has one place.</p>
+<div class="scroll">
+<table style="margin-top:12px">
+  <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+  <tbody>
+    <tr><th>Building</th><td>The ticket's worker</td><td>Quick tests of what its own ticket changes. A simulator or UI tests only for a heavy ticket, which is about them.</td></tr>
+    <tr><th>Review</th><td>Reviewer</td><td>Reads and tries the change first. If nothing blocks: the full check, on the change together with the newest work.</td></tr>
+    <tr><th>Other work landed first</th><td>Reviewer</td><td>The full check again, on the new combination</td></tr>
+    <tr><th>Whole feature, before the practice copy</th><td>Reviewer</td><td>The full check again, unless exactly the same code passed already</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note muted">Nothing merges without a passed full check. Full checks, app builds and simulators share one queue. When tests fail while the Mac is overloaded, that is no failure and no pass: the check runs once more, alone, and that result counts.</p>
 
 <h2>Limits the team works within</h2>
 <p class="note muted">For now each bot makes these checks itself, before it starts or merges anything. The plugin that will enforce them is planned, not built yet.</p>

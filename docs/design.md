@@ -169,7 +169,7 @@ Builder and Reviewer settle problems themselves. The ladder makes sure you hear 
 
    The Project Manager writes the card and the Product Owner brings it to you: what's stuck, why it matters to you, options with a recommendation, and what keeps moving while it waits. If the last round failed, the Architect turns your answer into a new ticket, and the old one is cancelled.
 
-The same ladder applies to failing automated checks (`max_ci_attempts`, default 3). A `BLOCK` verdict skips straight to step 2. A critical security finding also goes to you at once as a security alert.
+The same ladder applies to failing automated checks (`max_ci_attempts`, default 3). A version that only failed the [full check](#who-tests-what) counts there, not as a failed review. A `BLOCK` verdict skips straight to step 2. A critical security finding also goes to you at once as a security alert.
 
 The round after the Architect's call is labelled "Round 3 (after Architect call)".
 
@@ -323,6 +323,7 @@ The scripts and these files are read straight from the repository, so a change t
      - Can each ticket be built and checked on its own?
      - Does any file have more than one owner?
      - Is any ticket too big, or holding up most of the others?
+     - Is a ticket heavy that could be light, or called light when it needs the screen?
      - Is every risk contained?
      - Is this the simplest design that works?
      - Can every data change run with both the old and the new app, and can each piece be undone?
@@ -336,6 +337,7 @@ The scripts and these files are read straight from the repository, so a change t
   - Linear tickets with `blocks` relations, under one [main ticket](#tickets-in-linear) per idea.
 - **Changing course.** When it revises a plan, or a design changed, it goes through every unfinished ticket of the idea before it sends the plan (D-062).
 - **Small tickets.** A ticket should change no more than about 1,000 lines, not counting generated files. Bigger ones are split before work starts, because big changes get stuck in review. This is a rule for the bots, not something the policy enforces.
+- **Many light tickets, few heavy ones** (D-077). A light ticket is proven with quick tests. A heavy one needs a simulator, a browser or the screen. The Architect puts rules, data and server work in light ones, collects the UI tests in few heavy ones, and lets as little as possible wait for those. The ticket and the plan's table say which it is.
 - **Release safety in every plan.** Any change to stored data must work with both the old and the new version of the app, so a release can always be undone. The plan says how each piece is checked on staging and how it would be undone.
 - **New projects.** The first milestone of a foundation includes the project set-up tickets for the Release bot, marked as set-up. The first is the automatic checks. The others cover hosting, both copies of the app, the deploy pipeline and monitoring.
 - **Never.** Writes product code, starts builders, or asks you a technical question.
@@ -347,7 +349,7 @@ The scripts and these files are read straight from the repository, so a change t
 
 - **Job.** Run the approved ticket set to done, and manage every handoff between the building bots.
 - **Duties.**
-  - Start ready tickets in order, within policy limits, by messaging the Builder.
+  - Start ready tickets in order, within policy limits, by messaging the Builder. Light tickets side by side, heavy ones one at a time.
   - Track every ticket through the ledger and GitHub, and keep Linear matching.
   - Find each ticket's last save point, and chase whoever has it, from plan approval until it's live.
   - Run the wrap-up, the stop, the start-up and the clean-up of a cancelled idea.
@@ -367,32 +369,34 @@ The scripts and these files are read straight from the repository, so a change t
 
 - **Job.** Code ready tickets, with one worker and one worktree per ticket.
 - **Workers.** Each gets a brief written for someone who knows nothing about the app, and reads its rules in `bots/shared/worker.md`.
+- **Testing while building.** A worker tests only what its own ticket changes. It never runs the full check, and uses a simulator or UI tests only if its ticket is about them. App builds and simulators go through the shared queue.
 - **After a fix.** It asks the Reviewer for a re-review every time. After a second failed review it stops, waits for the Architect's call, and starts a fresh worker.
 - **Saving and restarting.** Workers commit after each working step. The Builder is the only bot that can stop, retry or message its workers, so the Project Manager asks it to. It first tries to continue a stopped worker, and starts a new one only when the old one has surely stopped. The new worker continues from the saved work, or starts the ticket again.
 - **In.** Start requests from the Project Manager, `FIX` verdicts, failing checks, and technical calls from the Architect.
-- **Out.** One pull request per ticket, targeting the feature branch (`develop` for a tweak or bug with one ticket, `main` for a quick fix), with passing checks, the ticket key, the full head SHA and check evidence.
+- **Out.** One pull request per ticket, targeting the feature branch (`develop` for a tweak or bug with one ticket, `main` for a quick fix), with the tests of its own change, the ticket key, the full head SHA and what was seen for each criterion. Checks that run on GitHub have passed.
 - **Never.** Merges, deploys, edits another ticket's owned files, or changes the plan without the Architect.
 - **Orca features.**
   - `orchestration worker-start --task … --worktree new-child --agent … --model … --effort …`
-  - Each worker watches its own checks to the end and reports a failure.
+  - If the checks run on GitHub, each worker watches its own to the end and reports a failure.
   - `send --to dispatch:<id>` sends the first fix back to the original worker. Each follow-up returns a new dispatch ID; all of them are released at clean-up.
 - **Model.** Sonnet, medium effort, as coordinator. Workers on Opus 5.6, medium effort.
 - **Permission.** Full access, with the block list (see [Policy](#policy)). Its instructions keep edits inside its worktrees.
 
 ### Reviewer
 
-- **Job.** Check every pull request, run the tests, try to break it, and return one verdict per head. At the end, produce the evidence for your acceptance pack.
+- **Job.** Check every pull request, try to break it, run the full check, and return one verdict per head. At the end, produce the evidence for your acceptance pack.
 - **In.**
   - A review request from the Builder for every new pull request, and a re-review request after every fix.
   - A retest request from the Project Manager when other work has landed.
   - A sweep every 30 minutes, in case something was missed. A script checks first and wakes the Reviewer only if something is waiting. It leaves out cancelled work, and a version whose checks are failing or still running, unless its review was asked for.
 - **Tests the real combination.** It tests each change merged with the latest version of its target branch, not on its own.
 - **Tries to break it,** and blocks only on what [can do harm](#when-the-team-gets-stuck-the-escalation-ladder). If a check fails because of the computer or an outside service, it tries once more, and then gives no verdict and tells the Project Manager.
+- **Runs the full check last,** once per version, when reading and trying have found nothing that blocks. See [Who tests what](#who-tests-what).
 - **Out.**
   - A verdict per head from the [verdict template](#verdict), with its round number, sent to the Builder.
   - On `PASS`, it messages the Project Manager instead.
   - On round 2 without a pass, it messages the Architect.
-  - For the whole feature's pull request into `develop`, an **integration verdict**: the full test suite, and a check that nothing else in the app broke.
+  - For the whole feature's pull request into `develop`, an **integration verdict**: the full check on the whole feature, and a check that nothing else in the app broke.
   - For an app that isn't online, a walk through every acceptance example on a local copy, with screenshots, as part of the integration verdict. For one that's online, the Monitor owns the checklist and the Reviewer may add screenshots from staging.
 - **Five readers.** Read-only workers, each in its own workspace made from the pull request's branch, look at one subject each: correctness, tests, maintainability, design and docs, and security. Two run on Codex, so not every check has the same blind spots. A change gets the ones it needs. Correctness, tests and security look at every code change; a change to text alone gets one reader. If one is refused or can't run, the Reviewer reads that subject itself and says so. It checks every finding against the cited code before it goes into the verdict.
 - **A score, without AI.** `scripts/code_score.py` measures what the change adds against the profile's `[quality]` limits: changed lines that a test runs (at least 80%), branches in a function (at most 10), how hard a function is to follow (at most 15), and copied blocks (5 lines or more). Tested lines and Python functions over a limit block by themselves. Copied code and Swift functions are confirmed by the maintainability reader, because counting alone can be wrong there. It says what it couldn't measure. The script and the limits are outside the app's code, so a change can't loosen its own check. The coverage report itself comes from the app's tests, so the tests reader looks for code that was left out of it.
@@ -450,6 +454,23 @@ The scripts and these files are read straight from the repository, so a change t
 - **Helpers.** Short-lived read-only watcher workers (`bots/shared/watcher.md`) do the narrow watching jobs.
 - **Model.** Sonnet, medium effort. Watchers run on Sonnet at low effort.
 - **Permission.** Full access, with the block list (see [Policy](#policy)). Its instructions keep it read-only.
+
+### Who tests what
+
+The Mac's processor is the limit when several builders work at once, so each test has one place (D-077).
+
+| When | Who | What |
+|---|---|---|
+| Building | The ticket's worker | Quick tests of what its own ticket changes. A simulator or UI tests only for a heavy ticket, which is about them |
+| Review | Reviewer | Reads and tries the change first. If nothing blocks, it runs the **full check**: every end-to-end test, on the change merged with the newest target branch |
+| Other work landed before the merge | Reviewer | The full check again, on the new combination |
+| Whole feature, before staging | Reviewer | The full check again, unless exactly the same code passed already |
+
+- **Nothing merges without a passed full check.** The Reviewer starts it itself, so a review never waits for somebody else to.
+- **Once per version.** A version that goes back for another reason doesn't get one. The same code isn't run twice. For an app whose checks run on this Mac, the next check gives a change that just passed 5 minutes to be merged, and then tests with it.
+- **Failed the full check.** The same worker fixes it. It counts as a failed check (`max_ci_attempts`), not as a failed review.
+- **One queue.** Full checks, app builds and simulators all go through `scripts/heavy_run.py`: at most `max_heavy_runs` at once. `--exclusive` keeps two runs of one app off the same simulator or screen.
+- **An overloaded Mac.** When tests fail while the Mac is overloaded, that is no failure and no pass. The check runs once more, alone, and that result counts. If the Mac is still too busy, there's no verdict, and the Project Manager holds new builders back until the check has run.
 
 ### Models at a glance
 
@@ -519,8 +540,8 @@ Orca bots act as you. **Your own Linear changes never start a bot rule, and your
 | Product Owner → Monitor | You say the live app is down or data is at risk: your exact words. Or: "undo the last release". | Urgent direct message |
 | Product Owner → Designer or Architect, a cancelled idea before the plan's approval | Stop: the idea is dropped | Direct message |
 | Product Owner → Project Manager, a cancelled idea after it | `cancel_requested` is recorded, then `@ProjectManager`, which has the Builder stop workers and close pull requests | Direct message |
-| Checks → Builder | The worker watches its checks and reports a failure | Worker report |
-| Reviewer → Builder | `FIX` verdict with `@Builder` | Direct message |
+| Checks on GitHub → Builder | The worker watches its checks and reports a failure | Worker report |
+| Reviewer → Builder | `FIX` verdict with `@Builder`, also when only the full check failed | Direct message |
 | Reviewer → Project Manager | `PASS` verdict with `@ProjectManager` | Direct message |
 | Reviewer → Project Manager, whole feature | The integration verdict, whatever the result | Direct message |
 | Project Manager → Architect, whole feature | It didn't pass: "Fix tickets needed", with the verdict link | Direct message |
@@ -757,7 +778,7 @@ Both deploys skip a version that's no longer the newest, and a waiting undo or d
 - Risks, and how each is contained
 - Checking and undoing: how each piece is checked on staging and undone, and which files change stored data
 - Scope and explicit out-of-scope
-- Ticket table: key, title, size, depends on, owned files, and which acceptance example it serves
+- Ticket table: key, title, size, Mac load, depends on, owned files, and which acceptance example it serves
 - Milestones, for foundation work
 
 #### Plan brief
@@ -779,7 +800,8 @@ Linear issue body. Keep the human part short and put agent detail in a collapsib
 - Acceptance criteria as a checklist
 - Owned files or areas. No two open tickets own the same file.
 - Depends on, using Linear `blocks` relations
-- Checks to run
+- Mac load: light, or heavy and why
+- Tests to run while building: only those of what the ticket changes
 - Size: small, regular or large. This picks the worker model from the profile.
 - Expected change, under about 1,000 lines
 - Links to the design doc and the plan
@@ -892,9 +914,9 @@ Add `.crewcontrol/` to the project's `.gitignore`.
 - **Plan limits.** A percentage-of-plan cap for Claude and one for Codex, from `orca account list --json`. Reaching one blocks new work on that plan. Unknown or stale readings count as blocked. There's no dollar limit (D-037).
 - **Changing a limit, or stopping only releases** (`releases_paused`). Only you can. The Project Manager changes that one setting in the profile, on your exact words from the Product Owner (D-057).
 - **Capacity.** `max_builders`, and `max_open_prs` counting builders that don't have a pull request yet. One quick fix may start beyond `max_builders`.
-- **Computer load.** `max_heavy_runs` (default 2) full test runs or app builds at once on this computer, across every crew and project. `scripts/heavy_run.py` makes the rest wait their turn. It works only when checks are started through it, so the souls require that.
+- **Computer load.** `max_heavy_runs` (default 2) full checks, app builds or simulator runs at once on this computer, across every crew and project. `scripts/heavy_run.py` makes the rest wait their turn. It works only for what is started through it, so the souls and the workers' rules require that.
 - **Code limits.** `[quality]` in the profile. The policy doesn't decide on them: the Reviewer's score does, and for an app whose checks run on this Mac the checks fail over a limit.
-- **Review rounds.** `max_review_rounds` (default 2) and `max_ci_attempts` (default 3). Past the limit, a new worker start for that ticket is refused until the Architect records a call. A `FIX` found in a retest doesn't count, and nor does a check run that was cancelled or went stale, though it still blocks a merge.
+- **Review rounds.** `max_review_rounds` (default 2) and `max_ci_attempts` (default 3). Past the limit, a new worker start for that ticket is refused until the Architect records a call. A `FIX` found in a retest doesn't count, and one that only failed the full check counts as a check attempt instead. A check run that was cancelled or went stale counts as nothing, though it still blocks a merge.
 - **Merge rules.**
   - Nothing cancelled is merged, whether it's a ticket or a whole idea.
   - Nothing of a reopened idea is merged until a new plan is approved, and no worker or set-up step starts on its tickets. Taking it out of staging, a quick fix to the live app and copying that fix back still go ahead (D-062).
@@ -1029,7 +1051,7 @@ crewcontrol/
   scripts/setup_crew.py  the checks behind ./setup
   scripts/install_bots.py   proposes the bots, installs souls and the block list
   scripts/share_copy.py  makes a clean copy to give to someone else
-  scripts/heavy_run.py   shared queue for full test runs
+  scripts/heavy_run.py   shared queue for full checks, app builds and simulators
   scripts/code_score.py  scores a change against the app's limits; swift_score.py counts Swift for it
   scripts/review_waiting.py   precheck for the review sweep
   scripts/snapshot.py    takes the live readings
@@ -1106,7 +1128,8 @@ These are technical checks the crew runs. They aren't decisions for you.
 | Review loops never converge | Small tickets, a clear bar for what blocks, two rounds, then the Architect and a fresh builder, then a Blocked card |
 | A change is opened or fixed and nobody reviews it | The Builder always asks for the review, and the sweep catches a miss within about 40 minutes |
 | Two changes pass alone but break together | Each is tested with the latest version, and again if other work lands before the merge |
-| Too many test runs overload the computer | `max_heavy_runs` and the shared queue |
+| Too many test runs overload the computer | Workers test only their own change, heavy tickets go one at a time, and `max_heavy_runs` with the shared queue covers app builds too |
+| A worker starts something heavy outside the queue | Its rules forbid it, but nothing stops it. A failure on an overloaded Mac never counts as a failed check. |
 | You get asked technical questions anyway | The plain-language rule is in every soul. The Product Owner is the only bot that writes to you. |
 | Work from a rejected design gets built | Parking the idea, and the Architect going through every unfinished ticket (D-062) |
 | A bot skips a procedure file | The soul says in bold to read it first. A test checks that every file named exists. |

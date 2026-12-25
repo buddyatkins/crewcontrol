@@ -76,7 +76,7 @@ None of it is committed. It may hold private text.
 ```
 
 - `kind`: `website`, `server`, `mac`, `mobile`, `tool` or `library`.
-- `checks.where`: `github` (they run on pull requests), `local` (run on this Mac by `local_checks.py`) or `none` (the first ticket adds them). `checks.today`: `passing`, `failing` or `unknown`. Optional, for `local`: `checks.minutes`, after which a check is stopped (60), and `checks.env`, the names of extra variables it needs. It gets no others.
+- `checks.where`: `github` (they run on pull requests), `local` (run on this Mac by `local_checks.py`, which the Reviewer starts) or `none` (the first ticket adds them). `checks.today`: `passing`, `failing` or `unknown`. Optional, for `local`: `checks.minutes`, after which a check is stopped (60), and `checks.env`, the names of extra variables it needs. It gets no others.
 - `exclusive`: what only one run at a time may use. `designs`: folders with earlier designs and decisions. A command that doesn't exist is null.
 
 ## The task list

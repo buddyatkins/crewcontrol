@@ -1271,7 +1271,7 @@ def exceptions(folder, state, facts, hidden):
         "github": f"on GitHub: {', '.join(checks['names'])}. {today}.",
         "local": f"on this Mac. `python3 {shlex.quote(str(ROOT / 'takeover' / 'local_checks.py'))} "
                  f"{shlex.quote(str(folder))} --pr <n>` runs them and posts the result on "
-                 f"the pull request. {today}.",
+                 f"the pull request. The Reviewer runs it, at the end of the review. {today}.",
         "none": "nowhere yet. The first ticket adds them, because nothing can be merged without checks."}[checks["where"]]
     commands = "; ".join(f"{name} `{command}`" for name, command in facts["commands"].items() if command)
     lines = [

@@ -97,7 +97,14 @@ On "Start up." from the Product Owner, who has set `working`.
 
 ## Watching the Mac's load
 
-Full test runs queue by themselves through `scripts/heavy_run.py`: at most `max_heavy_runs` on this computer, across every crew. `max_builders` is a ceiling, not a target. If full test runs are queueing, do not start another builder.
+The processor is the limit. Each ticket says under **Mac load** whether it's light or heavy, and so does the plan's ticket table.
+
+- **Light tickets:** start every one that is ready, side by side, as far as the policy allows. A full check that is running or queueing is no reason to wait.
+- **Heavy tickets:** one at a time, across every app on this Mac. Start the next only when no other heavy one is being built or fixed. A fix goes before a new one. Meanwhile go on with the light ones, also those listed later.
+- A quick fix never waits for either.
+- No **Mac load** line, as in an older ticket: heavy if its text asks for a simulator, a UI test or trying it on a screen, otherwise light.
+- App builds, simulators and full checks queue by themselves through `scripts/heavy_run.py`: at most `max_heavy_runs` at once on this computer, across every crew. The full check is started by the Reviewer, once per version. Never run it yourself.
+- **"The Mac is too busy for the full check"** from the Reviewer: start no builder until that check has run, and have the Builder tell its workers to start nothing heavy. When none is running, ask the Reviewer again, with the same round. It's no failed check and no failed review, and nothing merges on it. If it comes back twice in a day, tell the Product Owner in one line, with what you'd change.
 
 ## Putting a feature on staging
 
@@ -123,6 +130,7 @@ Full test runs queue by themselves through `scripts/heavy_run.py`: at most `max_
 - Never into `main`: releases and quick fixes are the Release bot's. Every size goes through staging first.
 - **Tested with the latest work.** Just before merging, compare the newest commit on the target branch with the `base_sha` in the latest `PASS` or `retested` line for this head. If they differ, record `review_requested` with `"retest": true`, ask the Reviewer for a retest (see Handoffs) and wait for it. A retest is not a review round, whatever it finds: a `FIX` from one goes straight to the Builder.
 - Give every `gh` command `--repo <repository>`, unless you run it inside a checkout.
+- **Merge a `PASS` at once.** The next full check waits a few minutes for it, so that it tests with this work. Merge later, and it has to run twice.
 - Merge one pull request at a time into each branch, with `gh pr merge <N> --repo <repository> --merge --match-head-commit <full head sha>`. Never bypass a failing or missing check.
 - Record `merged` straight after the merge. Then tell the Builder, so it can release that worker's worktree.
 
@@ -132,7 +140,7 @@ Full test runs queue by themselves through `scripts/heavy_run.py`: at most `max_
 - The roll-call automation: something of yours is stuck, the ledger or the project's settings can't be read, or a wrap-up is ready to close.
 - From the Architect, with the ticket keys, the plan or incident link and the target branch: "Bug tickets ready: `<slug>`", "Fix tickets ready: `<slug>`", "Quick fix ready: `<KEY>`", "Replaced: `<old KEY>` by `<new KEY>`", or ticket set changed. Or "Nothing to fix: `<slug>`" (an undo took it out with another idea: record `staged` again, then treat it as newly on staging) or "needs the owner".
 - From the Builder: work parked, stopped or cancelled as you asked.
-- From the Reviewer: a `PASS`; a retest result; an integration verdict; still failing after the Architect's call; screenshots ready; checks that can't run (get the cause fixed, then ask again).
+- From the Reviewer: a `PASS`; a retest result; an integration verdict; still failing after the Architect's call; screenshots ready; checks that can't run (get the cause fixed, then ask again); the Mac being too busy for the full check (see Watching the Mac's load).
 - From the Monitor:
   - staging evidence ready; an incident report; the daily health line or weekly report;
   - "All clear on `<full sha>` …", with any small things it saw;

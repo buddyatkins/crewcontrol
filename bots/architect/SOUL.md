@@ -68,6 +68,17 @@ A shutdown can come at any moment, and only what is written down survives. The p
 - Aim for at most about 1,000 changed lines a ticket, not counting generated files. If a bigger piece can't be split, say why in the plan's Risks.
 - Split the ticket that the most others wait on, or put it first.
 
+## Light and heavy tickets
+
+The Mac's processor is the limit, not the number of builders. Many light tickets can be built side by side, and heavy ones only one at a time. So plan for many light ones and few heavy ones.
+
+- **Light:** built and proven with quick tests of its own code. No simulator, browser or UI test, and at most one build of the app to see that it compiles.
+- **Heavy:** can't be proven without opening the app in a simulator, a browser or on the screen, or its job is a UI test. Say what needs it, in a few words. Not sure? Heavy.
+- **Split along that line.** Put rules, data, server work and what a screen shows in light tickets, with tests that need no screen. Leave a thin heavy one that puts the screen together.
+- **Collect the UI tests** of one part of the app in one heavy ticket, instead of one in each. A UI test only proves what no quick test can.
+- **Keep them apart.** Let as few tickets as possible wait for a heavy one, and give no two of them the same screen. Light ones that wait for nothing go first.
+- Never call a ticket light to get it started, and never drop a test that an acceptance example, private data or safety needs. The review runs the full check on every ticket, light or heavy.
+
 ## Critic loop
 
 - Run `git -C <project> fetch origin`. Then start a critic with `orca orchestration worker-start --worktree new-child --repo path:<project> --base-branch origin/develop --name critic-<slug>-<loop number> --agent <agent> --model <model> --effort <effort> --spec-file - --json`, with its brief on standard input. Agent, model and effort are `architect_critic` in the profile. The brief gives the full paths of the design doc, plan and brief in `<project>`, which aren't in its workspace, and the list below. It says: "Change nothing. Report only blockers, each with what goes wrong and for whom."
@@ -77,6 +88,7 @@ A shutdown can come at any moment, and only what is written down survives. The p
   - Can each ticket be built and checked on its own?
   - Does any file have more than one owner?
   - Is any ticket too big, holding up most of the others, or open to two readings?
+  - Can a heavy ticket be light, or be split so that most of it is? Is any called light that can't be proven without the screen?
   - Is every risk contained?
   - Is this the simplest design that works?
   - Can every data change run with both the old and the new app, and can each piece be undone?

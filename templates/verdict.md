@@ -1,6 +1,6 @@
 <!-- Written by the Reviewer once per pull request head; posted on the pull request, then recorded in the ledger, then sent to the next bot as a direct message (links, not pasted logs). A new head needs a new verdict. Post only a finished one: a review that was cut off starts again. -->
 
-## Verdict: <PASS | FIX | BLOCK> · <TEAM-123> · Round <n> of 2 <found in a retest: add "· Found in a retest" and keep the round number of the PASS>
+## Verdict: <PASS | FIX | BLOCK> · <TEAM-123> · Round <n> of 2 <found in a retest: add "· Found in a retest" and keep the round number of the PASS. Only the full check failed: add "· Failed the full check" and keep the round number>
 
 - **PR:** <link>  ·  **Head:** `<full 40-character SHA>`  ·  **Base:** `<feature/<slug> | develop | main>`  ·  **Tested with base at:** `<full SHA of the newest commit on the base>`
 - **Ticket:** <link>  <after an Architect call: write "Round 3 (after Architect call <link>)">
@@ -11,7 +11,7 @@
 2. <…>
 
 ### Readers
-<One row for each reader the change needed. If one was refused or couldn't run, write "read by the Reviewer" and why. No readers: say which check failed first, and that nobody has read the change yet.>
+<One row for each reader the change needed. If one was refused or couldn't run, write "read by the Reviewer" and why. No readers: say that it didn't merge or was over a limit, and that nobody has read the change yet.>
 | Subject | Model | Blockers confirmed | Rejected, and why |
 |---|---|---|---|
 | <correctness / tests / maintainability / design / security> | <agent, model, effort> | <n, or "none"> | <finding: not reachable / already handled at file:line / misread> |
@@ -24,7 +24,7 @@
 ### Tests run
 | Check | Result | Evidence |
 |---|---|---|
-| `<command>` | <pass / fail> | <link to log or CI run> |
+| Full check | <pass / fail / not run: blockers were found first> <if the first run failed on an overloaded Mac: which tests, and that the second run, alone, counts> | <link to log or CI run> |
 | <each way you tried to break it, also what held> | <…> | <screenshot or note link> |
 | <app that isn't online, integration verdict only: each acceptance example, on a local copy> | <works / doesn't> | <screenshot in .crewcontrol/evidence/<slug>/> |
 
@@ -35,6 +35,7 @@
 ### Next
 <Pick exactly one line.>
 - FIX in round 1 → @Builder (@Release for a set-up ticket) fix the blockers above on this PR, then ask for a re-review; next verdict is round 2 of 2.
+- FIX because the full check failed → @Builder (@Release for a set-up ticket) fix the failed tests above on this PR, then ask for a re-review; the round number stays the same, and it counts as a failed check.
 - FIX found in a retest → @Builder (@Release for a set-up ticket) fix the blockers above on this PR, then ask for a re-review; the round number stays the same.
 - PASS → @ProjectManager ready to merge at `<SHA>` once checks pass.
 - Round 2 without PASS, or BLOCK on a design-level problem → @Architect needs a technical call: <one-line question>.

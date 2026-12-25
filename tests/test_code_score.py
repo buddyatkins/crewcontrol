@@ -41,8 +41,8 @@ class CodeScoreTest(unittest.TestCase):
         self.git("commit", "--quiet", "--allow-empty", "-m", "x")
         return self.git("rev-parse", "HEAD")
 
-    def score(self, base=None, **limits):
-        return code_score.score(self.app, base or self.base, "HEAD", Quality(**limits))
+    def score(self, base=None, coverage=True, **limits):
+        return code_score.score(self.app, base or self.base, "HEAD", Quality(**limits), coverage)
 
     def test_a_new_complex_function_blocks_and_an_old_one_does_not(self):
         old = self.commit({"a.py": BRANCHY.format(name="old")})
@@ -112,6 +112,13 @@ class CodeScoreTest(unittest.TestCase):
         self.assertIn("src/a.py: 4, 5", self.score(**limits)["blockers"][0])
         self.cobertura([1], "src/other.py")
         self.assertIn("Not in any coverage report: src/a.py", self.score(**limits)["blockers"][0])
+
+    def test_before_the_full_check_tested_lines_are_left_out(self):
+        self.commit({"src/a.py": "a = 1\n"})
+        self.assertFalse(self.score(coverage_reports=("coverage.xml",), coverage_folders=("src",))["passed"])
+        result = self.score(coverage=False, coverage_reports=("coverage.xml",), coverage_folders=("src",))
+        self.assertTrue(result["passed"], result)
+        self.assertIn("the full check measures them", result["not_measured"][-1])
 
     def test_lcov_with_full_paths_and_a_report_in_a_subfolder(self):
         self.commit({"web/src/a.ts": "a\nb\n"})

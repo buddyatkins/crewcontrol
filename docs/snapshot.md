@@ -69,7 +69,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `review_rounds` | Whole number ≥ 0, or `null` | Versions so far that failed review. One that had passed and fails a retest doesn't count |
+| `review_rounds` | Whole number ≥ 0, or `null` | Versions so far that failed review. One that had passed and fails a retest doesn't count, and nor does one that only failed the full check (`"check_failed": true` in its verdict): that's in `ci_attempts` |
 | `ci_attempts` | Whole number ≥ 0, or `null` | Versions so far whose automated checks failed, in its open and closed pull requests. Running the same version again doesn't count, cancelled checks don't either, and versions replaced by a force-push aren't seen. Unknown for a pull request with more than 100 commits |
 | `architect_call_recorded` | `true`/`false`; missing or `null` counts as `false` | The Architect has recorded a decision for this ticket |
 | `cancelled` | `true`/`false`; missing or `null` counts as `false` | The ticket or its design was cancelled, or the Architect decided to drop it. It can't start or merge |

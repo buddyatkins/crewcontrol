@@ -42,13 +42,13 @@ flowchart LR
 - **Out:** <explicitly not doing; match the design doc's Out of scope plus any technical exclusions>
 
 ## Tickets
-<Every acceptance example must appear in the last column at least once. No file appears in two open tickets. Split any ticket likely to change more than about 1,000 lines. The ticket most others wait on goes first. Fill in every column before creating tickets; the key is — until the ticket exists, and is written here as soon as it does. The title is the ticket's exact title. The main ticket is never a row in the table.>
+<Every acceptance example must appear in the last column at least once. No file appears in two open tickets. Mac load is light when quick tests prove the ticket, and heavy when it needs a simulator, a browser or the screen: aim for many light ones, and few heavy ones that hold up nobody. Split any ticket likely to change more than about 1,000 lines. The ticket most others wait on goes first. Fill in every column before creating tickets; the key is — until the ticket exists, and is written here as soon as it does. The title is the ticket's exact title. The main ticket is never a row in the table.>
 
 **Main ticket:** <TEAM-100, — until it exists, or "none, a single ticket">
 
-| Key | Title | Size | Worked by | Depends on | Owned files | Serves acceptance example |
-|---|---|---|---|---|---|---|
-| <TEAM-123, or —> | <outcome> | <small \| regular \| large> | <Builder \| Release for set-up> | <keys, titles until the keys exist, or —> | `<path/or/area>` | <#1, #3> |
+| Key | Title | Size | Mac load | Worked by | Depends on | Owned files | Serves acceptance example |
+|---|---|---|---|---|---|---|---|
+| <TEAM-123, or —> | <outcome> | <small \| regular \| large> | <light \| heavy: why> | <Builder \| Release for set-up> | <keys, titles until the keys exist, or —> | `<path/or/area>` | <#1, #3> |
 
 ## Milestones
 <Foundation only. Each milestone gets its own G2 and G3. Only the one being planned has tickets; later ones say —. Mark the last one.>

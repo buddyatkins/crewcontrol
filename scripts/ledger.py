@@ -312,7 +312,7 @@ OPTIONAL = {
     "tickets_created": {"parent": _maybe(_key), "setup": _keys, "quick_fix": _switch, "milestone": _maybe(_text),
                         "incident": _maybe(_text)},
     "review_requested": {"integration": _switch, "retest": _switch}, "merged": {"merge_back": _switch},
-    "verdict": {"integration": _switch},
+    "verdict": {"integration": _switch, "check_failed": _switch},
     "released": {"backup": _maybe(_text)}, "rolled_back": {"incident": _maybe(_text)},
     "hotfix_released": {"incident": _maybe(_text)}, "policy_refused": {"ticket": _maybe(_key)},
 }
@@ -501,20 +501,21 @@ def main_states(profile, events):
 
 
 def review_history(events, ticket):
-    """(the versions of a ticket's code that failed review, did the latest verdict fail in a retest?)
+    """(the versions of a ticket's code that failed review, was the latest FIX no failed review?)
     One version is one round. A version that had passed and fails in a retest isn't a failed review:
-    other work broke it."""
-    failed, passed, retest = set(), set(), False
+    other work broke it. Nor is one that only failed the full check: its failed result on the pull
+    request counts as a check attempt, which has a limit of its own."""
+    failed, passed, other = set(), set(), False
     for event in events:
         if event["event"] != "verdict" or event.get("ticket") != ticket:
             continue
         version, ok = (whole(event.get("pr")), event.get("head")), event.get("verdict") == "PASS"
-        retest = not ok and version in passed
+        other = not ok and (version in passed or event.get("check_failed") is True and event.get("verdict") == "FIX")
         if ok:
             passed.add(version)
-        elif not retest:
+        elif not other:
             failed.add(version)
-    return failed, retest
+    return failed, other
 
 
 def failed_versions(events, ticket):
@@ -523,10 +524,10 @@ def failed_versions(events, ticket):
 
 def out_of_rounds(events, ticket, limit):
     """Does its latest verdict need the Architect, or the owner after the Architect's call? A fix found
-    in a retest goes back to the same worker, within the limits the policy has."""
-    failed, retest = review_history(events, ticket)
+    in a retest or by the full check goes back to the same worker, within the limits the policy has."""
+    failed, other = review_history(events, ticket)
     called = any(e["event"] == "architect_call" and e.get("ticket") == ticket for e in events)
-    return len(failed) >= limit + (retest and called)
+    return len(failed) >= limit + (other and called)
 
 
 def comment(event, ticket, events, profile, number=None, setup=False):

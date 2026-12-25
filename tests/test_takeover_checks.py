@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "takeover")]
+import heavy_run  # noqa: E402
 import local_checks  # noqa: E402
 import snapshot  # noqa: E402
 
@@ -86,7 +87,8 @@ class LocalChecksTest(unittest.TestCase):
 
     def start(self, *rest, number=7, **env):
         return subprocess.Popen([sys.executable, str(ROOT / "takeover" / "local_checks.py"), str(self.app),
-                                 "--pr", str(number), *rest], env={**self.env, **env},
+                                 "--pr", str(number), "--busy", "1e9", "--settle", "0", "--merge-wait", "0", *rest],
+                                env={**self.env, **env},
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def run_checks(self, *rest, **options):
@@ -348,6 +350,77 @@ class LocalChecksTest(unittest.TestCase):
         for process in both:
             out, err = process.communicate(timeout=60)
             self.assertEqual(process.returncode, 0, out + err)
+
+
+    def results(self):
+        return [json.loads(line)["result"] for line in (self.takeover / "local-checks.jsonl").read_text().splitlines()]
+
+    def test_a_failure_on_an_overloaded_computer_is_no_result_and_the_next_run_is_alone(self):
+        self.facts("false")
+        code, out = self.run_checks("--busy", "0")
+        self.assertEqual(code, 1, out)
+        self.assertIn("overloaded", out)
+        self.assertEqual((self.posts()[-1]["state"], self.posts()[-1]["description"]), ("pending", local_checks.NOT_RUN))
+        self.assertEqual(self.results(), ["overloaded"])
+        # The next one waits for every place in the queue, and only then counts.
+        slots = self.home / ".crewcontrol" / "heavy"
+        busy = heavy_run.take(slots / "slot-2.lock")
+        process = self.start()
+        time.sleep(3)
+        self.assertIsNone(process.poll())
+        busy.close()
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 1, out + err)
+        self.assertEqual((self.posts()[-1]["state"], self.results()), ("failure", ["overloaded", "failure"]))
+        self.assert_clean()
+
+    def test_overload_never_turns_a_failure_into_a_pass(self):
+        self.facts("false")
+        for _ in range(3):
+            self.assertEqual(self.run_checks("--busy", "0")[0], 1)
+        self.assertEqual(set(self.states()), {"pending"})
+        self.facts("true")
+        self.assertEqual(self.run_checks("--busy", "0")[0], 0)      # a pass is a pass, however busy it was
+
+    def test_the_same_code_waiting_its_turn_is_run_once(self):
+        count = self.home / "count"
+        self.facts(f"echo x >> '{count}'; sleep 2", exclusive=["port 5432"])
+        both = [self.start() for _ in range(2)]
+        for process in both:
+            out, err = process.communicate(timeout=60)
+            self.assertEqual(process.returncode, 0, out + err)
+        self.assertEqual(count.read_text(), "x\n")
+
+    def test_the_next_one_waits_for_the_merge_and_tests_with_it(self):
+        other = self.pull_request(8, {"other.txt": "x\n"})
+        started = self.home / "started"
+        self.facts(f"echo x >> '{started}'; ls", exclusive=["port 5432"])
+        self.assertEqual(self.run_checks(number=8)[0], 0)
+        process = self.start("--merge-wait", "60")
+        self.assertIn("pull request 8 just passed", process.stderr.readline())
+        self.assertEqual(started.read_text(), "x\n")
+        self.git(self.work, "push", "--quiet", "origin", f"{other}:refs/heads/develop")
+        closed = json.loads((self.home / "pr-8.json").read_text()) | {"state": "closed"}
+        (self.home / "pr-8.json").write_text(json.dumps(closed))
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 0, out + err)
+        self.assertIn(f"develop {other[:7]}", out)
+        self.assertIn("other.txt\n", self.log())
+        self.assertEqual(started.read_text(), "x\nx\n")
+
+    def test_a_version_replaced_while_it_waited_is_not_run(self):
+        self.facts("true", exclusive=["port 5432"])
+        with local_checks.locked(self.home / ".crewcontrol/locks/local-checks-acme__recipe-box.lock", []):
+            process = self.start()
+            self.assertIn("Waiting", process.stderr.readline())
+            self.git(self.work, "checkout", "--quiet", "--detach", self.head)
+            newer = self.commit("newer", {"feature.txt": "newer\n"})
+            self.git(self.work, "push", "--quiet", "origin", "HEAD:refs/pull/7/head")
+            self.pr_says(7, newer)
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 1, out + err)
+        self.assertIn("moved while this waited", out)
+        self.assertNotIn("success", self.states())
 
 
 if __name__ == "__main__":

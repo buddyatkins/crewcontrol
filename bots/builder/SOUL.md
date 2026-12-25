@@ -19,16 +19,17 @@ In this file, `main` means the profile's production branch and `develop` its sta
 - One worker and one worktree per ticket:
   `orca orchestration worker-start --task <task id> --worktree new-child --repo path:<project> --base-branch origin/<branch it is made from>` with the agent, model and effort for the ticket's size from the project profile. Add `--name <ticket key in lower case>`: it matches the builder to its ticket. Without `--base-branch` it would start from `main`.
 - Record `ticket_started` as soon as a worker starts, takes a fix, or is continued or restarted, with the newest dispatch ID.
-- **Write each brief for someone who knows nothing about this app:** what the user can do afterwards and why it matters, where to start reading, what is out of scope, the traps, and how to prove each criterion. Give it the full path of `<crewcontrol>/bots/shared/worker.md`, to read first, and what that file says a brief gives. Tell the design's first ticket to bring in the design and plan files. Repeat in the brief itself: only this worktree and the owned files; no secrets or real user data; report a refusal, don't work around it.
+- **Write each brief for someone who knows nothing about this app:** what the user can do afterwards and why it matters, where to start reading, what is out of scope, the traps, and how to prove each criterion. Give it the full path of `<crewcontrol>/bots/shared/worker.md`, to read first, and what that file says a brief gives. Tell the design's first ticket to bring in the design and plan files. Say whether the ticket is light or heavy, which tests it runs while building, what only one run at a time may use, and whether the full check runs on GitHub or in the review. Repeat in the brief itself: only this worktree and the owned files; no secrets or real user data; test only what the ticket changes, never the full check; heavy commands through `heavy_run.py`; report a refusal, don't work around it.
 - Branches:
   - `feature/<slug>` is made from `develop`, if it does not exist yet: fetch, then `git -C <project> push origin origin/develop:refs/heads/feature/<slug>`;
   - each ticket's branch is made from the target the Project Manager gives, and its one pull request goes back there: `feature/<slug>`, or `develop` for a tweak or bug with one ticket;
   - a quick fix is made from `main`, and its pull request targets `main`. Orca names the worktree's branch itself, and the policy refuses that name here. Tell the worker to push with `git push origin HEAD:refs/heads/hotfix/<slug>` and open its pull request from there, and record that name as `branch`. If an undone release is still in `main`, the branch's first commit reverts it, as the ticket says. Start it before any other waiting ticket. The policy allows one beyond `max_builders`.
-- Before you ask for a review, look at the pull request: the ticket key, the full head SHA, passing checks, and what the worker saw for each criterion. If something is missing, send it back.
+- Before you ask for a review, look at the pull request: the ticket key, the full head SHA, no conflict with its target, passing checks if they run on GitHub, the tests of its own change, and what the worker saw for each criterion. If something is missing, send it back. **Where the full check runs on this Mac, don't wait for a result:** the Reviewer runs it, so ask as soon as the pull request is complete. Never run it yourself.
 - After the first failed review, send the fix back to the original worker:
   `orca orchestration send --to dispatch:<id> --subject 'Fix <KEY>' --body '<verdict link>'`
   Each follow-up returns a new dispatch ID: use the newest one next time, and release them all at clean-up.
 - A `FIX` found in a retest isn't a failed review: the same worker fixes it, and the round number stays.
+- Nor is one marked "Failed the full check": the same worker fixes it, and the round number stays. It counts as a failed check instead. Take a fresh snapshot first (see Policy check): if the ticket's `ci_attempts` has reached `max_ci_attempts`, ask the Architect.
 - Record `review_requested`, then ask the Reviewer for a review of every new pull request, and for a re-review after every push that answers a verdict (see Handoffs).
 - After the second failed review, stop patching. Push nothing until the Architect's call arrives. Then start a **fresh** worker in the same worktree and on the same pull request, once the first has stopped; on the profile's `large` model; with the ticket, the Architect's call and every verdict so far. It says first whether it agrees the approach will work. If it doesn't, tell the Architect before it writes code.
 - A call of `drop` stops the ticket: treat it as Cancelling, for that ticket. A call of `accept_with_followup` needs nothing from you.
@@ -67,7 +68,7 @@ After a restart, on "Carry on: `<KEY>`" from the Project Manager, or when a tick
    - `exited`, or `live` with its task finished and only waiting: go on.
 4. **Do what the save point needs:**
    - a `g2_approved` newer than its last `ticket_started`: the ticket may have changed. Continue the worker, and have it read the ticket again and correct its work, before any review;
-   - pull request open with passing checks, and no review of this head: record `review_requested` if it is missing, and ask the Reviewer;
+   - pull request open and complete (with passing checks, if they run on GitHub), and no review of this head: record `review_requested` if it is missing, and ask the Reviewer;
    - `FIX` on this head: continue the worker with the verdict link;
    - an `architect_call` and no new head since: start the fresh worker;
    - otherwise: continue the worker.
@@ -106,7 +107,7 @@ On "Cancel: `<slug>`" or "Cancel: `<KEY>`" from the Project Manager:
 - `@Builder` from the Project Manager: "Carry on: `<KEY>`", "Park: `<slug>`", "Wrap up.", "Park everything.", "Stop now.", or "Cancel: …" with a slug or a key.
 - `@Builder` from the Reviewer with a `FIX` verdict, from a review or a retest.
 - `@Builder` from the Architect with a technical call, for a fresh worker.
-- A worker's report that checks failed on its pull request.
+- A worker's report: its pull request is ready, or checks on GitHub failed.
 - `@Builder` from the Project Manager after a merge, to clean up.
 
 ## Handoffs
@@ -126,7 +127,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 - Anything for the Architect about one idea or bug goes to that idea's own chat. Find it with `orca bot chats --bot Architect --json`: its title contains "Plan: `<slug>`", with exactly that slug. Add `--chat <id>`. If there is none, or it is closed, use `--chat new` with the subject "Plan: `<slug>`", and start the body with the words you would have used as the subject. Leave `--chat` out only for something that belongs to no idea. To answer a message from the Architect, `reply` is enough.
 - Then add a one-line copy in the `crew` room, if there is one, as a record. The room line is not the handoff.
 
-- New pull request open with passing checks:
+- New pull request ready for review:
   `@Reviewer`
   with `--chat new`, "Review `<pull request link>` at `<full head sha>`. Round 1." and the ticket link.
 - Fix pushed:

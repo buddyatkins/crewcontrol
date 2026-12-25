@@ -43,7 +43,7 @@ The bots find each other by these names, so don't change them.
 | | Architect | The checks keep failing, or a ticket isn't clear |
 | | ProjectManager | Work is parked, stopped or cancelled as asked |
 | **Reviewer** | Builder | What to fix |
-| | ProjectManager | It passed, a whole feature's result, or it still fails after the Architect's decision |
+| | ProjectManager | It passed, a whole feature's result, it still fails after the Architect's decision, or the Mac is too busy for the full check |
 | | Architect | It failed twice, or the approach itself is wrong |
 | | Release | Its verdict on a set-up ticket or on taking a feature out, or a quick fix it tested again |
 | | Monitor | The screenshots are ready |
@@ -65,8 +65,8 @@ Two more, for every bot:
 1. You tell the **Product Owner**. It passes your words to the **Designer**.
 2. The Designer's pictures come back to you through the Product Owner, until you press 👍 **Looks right**.
 3. The **Architect** writes a plan and tickets. The Product Owner approves the plan if it matches your design. Otherwise it asks you.
-4. The **Project Manager** starts the tickets, in order. The **Builder** has each one coded.
-5. The **Reviewer** checks each change, with up to five readers for one subject each and a script that scores the code. After two failed tries the Architect decides what to do. If the next try fails too, you get a card.
+4. The **Project Manager** starts the tickets: those that need only quick tests side by side, those that need a simulator or the screen one at a time. The **Builder** has each one coded and tested on its own.
+5. The **Reviewer** checks each change, with up to five readers for one subject each and a script that scores the code. Last comes the full check, with every test there is. After two failed tries the Architect decides what to do. If the next try fails too, you get a card.
 6. The finished feature goes onto the private copy. The **Monitor** checks it there, and you try it.
 7. You press 👍 **Ship it**. The **Release** bot puts it live, and the Monitor watches closely for 30 minutes.
 

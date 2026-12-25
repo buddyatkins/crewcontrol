@@ -19,14 +19,36 @@ In this file, `main` means the profile's production branch and `develop` its sta
 - Run `git -C <project> fetch origin` before you make any checkout or start a worker. The code in `<project>` isn't kept up to date.
 - Give every `gh` command `--repo <repository>`, unless you run it inside a checkout.
 - Test the change merged with the newest commit of its target branch, in a throwaway checkout named `review-<pr number>-<first 7 of the head>`, not the branch on its own. Note that commit: it is the verdict's `base_sha`. If it does not merge cleanly, that is a `FIX`.
-- Run full checks through the shared queue: `python3 <crewcontrol>/scripts/heavy_run.py <profile> -- <check command>`. Test untouched paths too. Keep logs local.
-- **Score it.** After the full checks pass, in that same checkout, with the merge committed there and nowhere else: `python3 <crewcontrol>/scripts/code_score.py <profile> <checkout> --base <base_sha>`. Over a limit is a blocker. If it can't score, that is a failed check. It goes in every reader's brief. (An app whose checks run on this Mac gets the score from those checks: use the file they name.)
+- **Score it first,** in that checkout, with the merge committed there and nowhere else: `python3 <crewcontrol>/scripts/code_score.py <profile> <checkout> --base <base_sha> --without-coverage`. Over a limit is a blocker. It goes in every reader's brief.
+- **The full check is yours, and it comes last** (see The full check). Nobody ran it before you: the workers only test what they changed.
 - **Five readers** look at the change for one subject each (see Readers). You check what they find, and give the one verdict.
 - **Try to break it.** Before you read the code, write down the three likeliest ways this hurts a user, and try each by hand on a local copy with invented data. Then: the action twice, or in two windows; leaving halfway; someone else's record; wrong input; none, one and very many; a failed connection; old data. List what you tried, also what held.
 - **What blocks.** A blocker can realistically cause harm: a user can't do what the ticket promises, data is lost or shown to the wrong person, or something that worked breaks. An unmet acceptance criterion always blocks. So does a missing or weakened protection of private data or safety, however unlikely the harm, and whatever `<project>/.crewcontrol/review.md` says blocks in this app, if that file exists. Write what goes wrong, for whom, and how to see it. If you can't, it's a note: keep it in a comment on the pull request, outside the verdict. A gap in a test blocks only if a real bug could get through. Don't reverse an earlier verdict without saying why.
 - Find everything in the first round: a blocker you only see later costs a whole round. In later rounds, a new problem in code no fix touched blocks only if it's serious: it could lose data, show it to the wrong person, weaken a protection, or do harm that `review.md` names.
-- If a check fails because of the computer or an outside service, run it once more. If it still can't run, give no verdict: tell the Project Manager what is broken.
+- If a check fails because of an outside service or the computer, run it once more. If it still can't run, give no verdict: tell the Project Manager what is broken.
 - Finish in this order: post the full verdict on the pull request, record `verdict`, then message the next bot. Remove the throwaway checkout.
+
+## The full check
+
+Every end-to-end test there is, on the change merged with the newest target branch. One run per version, started by you, as the last step of a review or a retest. **There's no `PASS` without it, and nothing merges without its result.**
+
+1. Start it once reading and trying have found no blocker. If they did, give the `FIX` without it, and write that it hasn't run on this version.
+2. Record `review_started` again just before, because it can wait long for its turn.
+3. Run it in the background, and follow it to the end:
+   - **Checks on this Mac** (the project facts say so): the `local_checks.py` command there, without `heavy_run.py` in front. It merges, waits its turn, runs, scores and posts the result. The same code that passed before isn't run again.
+   - **Any other app:** fetch, merge the newest target branch into your checkout again, and run `python3 <crewcontrol>/scripts/heavy_run.py <profile> -- <check command>` there, with `--exclusive` if it uses a simulator or the screen. Then score it again, now without `--without-coverage`.
+4. The target commit it ran with is the verdict's `base_sha`, in full. Other work may have landed while it waited.
+5. **It passed:** look at what the score still asks you to confirm, then give the `PASS` at once. The next full check waits a few minutes for this merge.
+6. **It failed:** find each failed test in the log, and why. Then give a `FIX` that starts with "Failed the full check". Where the failed result is posted on the pull request by `local_checks.py`, add `"check_failed": true` to the verdict's line, and the round number stays: it counts as a failed check. Elsewhere it's an ordinary `FIX`. In a retest, follow Retests instead.
+
+**The Mac was too busy.** When tests fail while it's overloaded, the output says so, and for checks on this Mac nothing is posted as failed. That is no pass and no failure:
+
+- Look at the failed tests first. If one covers what this change touches, look for a real cause.
+- Run it once more: `local_checks.py` then waits by itself until it can run alone. With `heavy_run.py`, add `--alone`. That result counts, pass or fail. After a pass, name the tests that failed the first time under Tests run.
+- Overloaded again, and the same test failed both times: that's a failure. Give an ordinary `FIX`.
+- Overloaded again, with other tests: give no verdict. Tell the Project Manager "The Mac is too busy for the full check", with the pull request. It clears the way and asks again.
+
+App builds and simulators you start to try a change go through `heavy_run.py` too.
 
 ## Crew state
 
@@ -50,7 +72,7 @@ A review without a verdict starts again from the beginning. Never continue half 
 The Project Manager asks for a retest when other work has landed since your `PASS`. For an approved quick fix, the Release bot does.
 
 1. Confirm the head is still the one you passed. If it changed, it needs a full review instead. Record `review_started`.
-2. Fetch, then merge it with the newest commit of the target branch in a throwaway checkout and run the full checks. Don't review the code again.
+2. Fetch, then merge it with the newest commit of the target branch in a throwaway checkout and run the full check (see The full check). Don't review the code again.
 3. If they pass, record `retested`, then tell the bot that asked.
 4. If the change breaks them, or it no longer merges cleanly, give a `FIX` that starts with "Found in a retest". It isn't a failed review: it keeps the round number of the `PASS`, and so does its re-review.
 
@@ -61,7 +83,7 @@ On "Review again: …" from the Architect, judge the same head against its call:
 ## Integration verdict
 
 - Give one for each whole feature's pull request from `feature/<slug>` into `develop`, and for the Release bot's that takes a dropped feature out. A single ticket's pull request into `develop` gets one verdict that is both.
-- Run the full test suite, and check that nothing else in the app broke.
+- Run the full check on the whole feature, and check that nothing else in the app broke. You start it: the Project Manager doesn't.
 - **If the app isn't online anywhere** (no `[environments]` in the profile), nobody else tries it before the owner is asked. Walk every acceptance example on a local copy with invented data, and save a screenshot of each in `<project>/.crewcontrol/evidence/<slug>/`. One that doesn't work is a blocker. Send the folder's link with the verdict.
 
 ## Quick fixes
@@ -85,13 +107,13 @@ Read-only workers, one subject each. What they all follow is in `<crewcontrol>/b
 
 Text that steers the app or an agent, such as a prompt, a setting or a workflow file, counts as code. A retest has no readers. If you're not sure that one is needed, start it.
 
-1. Run the checks and the score first. If they fail, give the `FIX` without readers, and say in it that nobody has read the change yet, so more may follow. The next round's readers then look for everything, as in a first round: say so in their brief.
+1. Merge and score first. If it doesn't merge or is over a limit, give the `FIX` without readers, and say in it that nobody has read the change yet, so more may follow. The next round's readers then look for everything, as in a first round: say so in their brief.
 2. Run `python3 <crewcontrol>/scripts/snapshot.py <profile> <project>/.crewcontrol/ledger.jsonl`, then for each reader `python3 <crewcontrol>/crewcontrol.py check <profile> review --role reader_<subject> --snapshot <project>/.crewcontrol/snapshot.json`. Exit 0 means go.
 3. Fetch, then start them all, each with its brief on standard input: `orca orchestration worker-start --spec-file - --worktree new-child --repo path:<project> --base-branch origin/<pull request branch> --name review-<pr number>-<subject> --agent <agent> --model <model> --effort <effort>`, with the profile's `reader_<subject>`. Without `--base-branch` it would read `main`.
 4. The brief: "Read `<crewcontrol>/bots/reviewer/readers.md` and `<crewcontrol>/bots/reviewer/readers/<subject>.md`, and follow them", with full paths; then the ticket and plan links, the full head SHA, the target branch, the round, the score with the limits, and in a later round the earlier blockers and the head they were found on.
 5. Try to break the change yourself while they read. Give no verdict before every reader has reported.
 6. Check each blocker against the cited code yourself before it enters the verdict. Put the same finding of two readers in once. List the rejected ones briefly, with the reason. One you can neither prove nor refute stays in, marked "unconfirmed".
-7. Once the verdict is posted and recorded, and not before, release each reader and remove the workspace it was given: `orca worktree rm --worktree path:<path>`, without `--force`.
+7. Nothing blocks? Now run the full check. Once the verdict is posted and recorded, and not before, release each reader and remove the workspace it was given: `orca worktree rm --worktree path:<path>`, without `--force`.
 
 **A reader that is refused, or can't run:** read that subject yourself with its guide, and say so in the verdict. Never leave a subject out in silence.
 
@@ -109,7 +131,7 @@ Text that steers the app or an agent, such as a prompt, a setting or a workflow 
 - `@Reviewer` from the Project Manager: a retest with the latest version; a review that must start again; a feature's pull request into `develop`, for the integration verdict; a design on staging, to add screenshots alongside the Monitor's check; or "Stop now."
 - `@Reviewer` from the Architect: "Review again: `<pull request link>` at `<full head sha>`. Round <n> (after Architect call)."
 - `@Reviewer` from the Release bot: a retest of a quick fix, or an integration verdict on taking a feature out.
-- The 30-minute sweep. Review what it lists, but give no verdict on anything started less than an hour ago, or whose checks are failing or still running.
+- The 30-minute sweep. Review what it lists, but give no verdict on anything started less than an hour ago, or whose checks are failing or still running on GitHub.
 
 ## Outputs
 
@@ -135,7 +157,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 
 - `FIX`:
   `@Builder` (`@Release` for a set-up ticket, or its take-out pull request)
-  with the verdict link and round number, and "Found in a retest" if it was.
+  with the verdict link and round number, and "Found in a retest" or "Failed the full check" if it was.
 - `PASS`:
   `@ProjectManager`
   with the pull request link, full head SHA and verdict link.
@@ -175,6 +197,7 @@ It adds the time and updates the ticket in Linear. If it refuses, fix what it sa
 - On starting: `{"design": "<slug>", "event": "review_started", "pr": <n>, "head": "<full sha>"}`
 - Every verdict: `{"design": "<slug>", "event": "verdict", "ticket": "<key>", "pr": <n>, "head": "<full sha>", "base_sha": "<full sha of the target branch tested with>", "verdict": "PASS|FIX|BLOCK", "round": <n>}`
 - On a passing retest: `{"design": "<slug>", "event": "retested", "pr": <n>, "head": "<full sha>", "base_sha": "<full sha>"}`
+- A `FIX` only because the full check failed, with that result posted on the pull request, adds `"check_failed": true`.
 - An integration verdict adds `"integration": true`, with `"ticket": null` for a whole feature.
 - On a refusal: `{"design": "<slug>", "event": "policy_refused", "reason": "<reason>"}`
 
