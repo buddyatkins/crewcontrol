@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import re
@@ -79,6 +81,46 @@ class HeavyRun(unittest.TestCase):
             held.close()
             run.communicate(timeout=15)
             self.assertEqual(run.returncode, 0)
+
+    def test_it_counts_the_simulators_a_run_uses(self):
+        test = "xcodebuild test-without-building -scheme App -destination platform=iOS Simulator,id="
+        def table(*commands):
+            return [(10, 1, "bash", "bash trial.sh"),
+                    *((20 + n, 10, command.split()[0], command) for n, command in enumerate(commands)),
+                    (90, 1, "xcodebuild", test + "somebody-elses")]
+
+        def said(*commands, exclusive=True):
+            return heavy_run.not_allowed(heavy_run.started_by(10, table(*commands)), exclusive)
+        self.assertIsNone(said(test + "A"))
+        self.assertIn("--exclusive", said(test + "A", exclusive=False))
+        self.assertIn("2 simulators", said(test + "A", test + "B"))
+        self.assertIn("2 simulators", said(test + "A -destination platform=iOS Simulator,name=iPad"))
+        nested = [(10, 1, "xcodebuild", test + "A"), (11, 10, "xcodebuild", test + "A")]
+        self.assertIsNone(heavy_run.not_allowed(nested, True))
+        for harmless in ("xcodebuild build-for-testing -destination generic/platform=iOS Simulator",
+                         "xcodebuild build -destination platform=iOS Simulator,name=iPhone",
+                         "xcodebuild test -destination platform=macOS,arch=arm64", f"grep {test}A log"):
+            self.assertIsNone(said(harmless, exclusive=False), harmless)
+
+    def test_a_script_with_two_simulators_is_stopped_with_all_it_started(self):
+        left = self.slots / "left"
+        script = f"(sleep 9; touch '{left}') & (sleep 9; touch '{left}') & wait"
+        real = heavy_run.processes()
+        self.assertIn(os.getpid(), [row[0] for row in real])
+
+        def pretend():
+            return [(a, b, "xcodebuild", "xcodebuild test -destination platform=iOS Simulator,id=A")
+                    if program == "sleep" else (a, b, program, command) for a, b, program, command in heavy_run_processes()]
+        heavy_run_processes, before = heavy_run.processes, [signal.getsignal(number) for number in heavy_run.STOP]
+        try:
+            with mock.patch("heavy_run.processes", pretend), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(heavy_run.run(["/bin/bash", "-c", script], [], [], exclusive=True), 2)
+        finally:
+            for number, handler in zip(heavy_run.STOP, before):
+                signal.signal(number, handler)
+        self.assertIn("2 simulators at once", said.getvalue())
+        time.sleep(5)
+        self.assertFalse(left.exists())
 
     def test_it_says_when_a_failure_may_be_the_computers_fault(self):
         for busy, code, expected in (("0", "1", True), ("0", "0", False), ("1e9", "1", False)):

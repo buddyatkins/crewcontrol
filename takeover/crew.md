@@ -23,6 +23,7 @@ Only if the facts say so. `python3 <crewcontrol>/takeover/local_checks.py <proje
 | Every one that gets a review: a ticket's, a set-up ticket's, a quick fix's, a take-out, a whole feature's | Reviewer | As the last step of the review, and in a retest. The same code that passed before isn't run again |
 | One without a review: a release, or production back into staging | Release | After opening it and after every push |
 
+- **One side or everything.** If the facts divide the app into sides, a pull request into `feature/<slug>` gets only the side it changes, plus the check that compares the contract. Everything runs when it changes more than one side, the contract, the set-up or a file no side names, and for every other target branch. The script decides from the changed files, and the result says which it was. Nobody can ask for less, and a pass of one side never lets anything into staging or production.
 - **Nobody else runs it, and nobody waits for its result before asking for a review.** A pull request without a result is ready for its review.
 - The one exception: Release may run it on a set-up ticket that changes the check itself, to prove it. The review then uses that result.
 - It also scores the change against the `[quality]` limits in the profile, and fails over a limit. The last line it prints names the file with the score, and the target commit it ran with.
@@ -57,12 +58,12 @@ Only if the facts say so. `python3 <crewcontrol>/takeover/local_checks.py <proje
   - `ticket_cancelled` closes a reused ticket for good. If its wish is still alive, make a new ticket for it under the feature.
 - The smallest change that fits the app. The plan names what else uses the code it changes. Where tests are weak, the first ticket adds one that pins down what the app does today.
 - Until `ops/environments.md` has the date of a restore test, plan no change to stored data, payments or sign-in in a hosted app without that test as a ticket before it.
-- A ticket that changes how the app is checked or run needs a set-up ticket right after it, without a pull request: Release corrects the takeover's `facts.json`.
+- A ticket that changes how the app is checked or run needs a set-up ticket right after it, without a pull request: Release corrects the takeover's `facts.json`. So does one that adds a folder, or makes one side use files of the other, if the facts divide the app into sides.
 
 ## Builder
 
 - Add to every brief: the rules from `rules.md` that matter here, the nearest existing example to copy, the checks that fail already, and what only one run at a time may use. Say that the worker follows the app's own agent files for code, and that the brief and `worker.md` win over them. No repairs along the way: what a worker notices goes in the pull request.
-- If the checks run on this Mac, the brief says that the full check is the Reviewer's, and names the quick tests to run instead. Anything the facts list as "only one run at a time" goes through `heavy_run.py` with `--exclusive`.
+- If the checks run on this Mac, the brief says that the full check is the Reviewer's, and names the quick tests to run instead. Anything the facts list as "only one run at a time" goes through `heavy_run.py` with `--exclusive`, one simulator at a time.
 
 ## Reviewer
 

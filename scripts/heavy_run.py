@@ -10,6 +10,9 @@ this is stopped, it stops the command too.
 
 --exclusive is for what only one run of this app may use at a time, such as a
 simulator or the screen. It also waits for the app's full check, and holds that up.
+A command that runs tests in a simulator without --exclusive is stopped, and so is one
+that uses two simulators at once, also when a script of its own starts them. That can only
+be seen for Xcode's own tests. The app's full check in local_checks.py arranges its own.
 --alone waits until no other heavy run is left and the computer has calmed down,
 for up to 10 minutes. The last line says how busy the computer was, because a
 test that fails on an overloaded one says little about the code.
@@ -18,6 +21,7 @@ test that fails on an overloaded one says little about the code.
 import argparse
 import fcntl
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -34,6 +38,8 @@ CORES = os.cpu_count() or 1
 BUSY = 8 * CORES        # load average from which a failed test may be the computer's fault
 CALM = 2 * CORES        # what --alone waits for
 SETTLE = 600            # seconds, at most
+FULL_CHECK = "--limited"     # how local_checks.py starts the app's own check. It holds the app's lock already
+DEVICE = re.compile(r"(?<!generic/)platform=\w+ Simulator\b")
 OVERLOADED = "heavy_run: this computer was overloaded"      # local_checks.py looks for it
 
 
@@ -92,9 +98,49 @@ def take_turn(args, profile, stopped):
     return held
 
 
-def run(command, stopped, loads):
+def processes():
+    """[(process, its parent, program, whole command)] for everything on this computer, or nothing if it can't be read."""
+    try:
+        done = subprocess.run(["ps", "-Aww", "-o", "pid=,ppid=,ucomm=,command="], capture_output=True, text=True,
+                              errors="replace", timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    lines = [line.split(None, 3) for line in done.stdout.splitlines()]
+    return [(int(line[0]), int(line[1]), line[2], line[3]) for line in lines if len(line) == 4]
+
+
+def started_by(root, table):
+    """The rows of `root` and of everything it started."""
+    children, found, todo = {}, [], [root]
+    for row in table:
+        children.setdefault(row[1], []).append(row[0])
+    rows = {row[0]: row for row in table}
+    while todo:
+        number = todo.pop()
+        found += [rows[number]] if number in rows else []
+        todo += children.pop(number, [])
+    return found
+
+
+def simulators(rows):
+    """How many simulators these processes run tests in now. One xcodebuild started by another is the same test."""
+    xcode = {number for number, _, program, _ in rows if program == "xcodebuild"}
+    return sum(len(DEVICE.findall(command)) for number, parent, _, command in rows
+               if number in xcode and parent not in xcode and re.search(r"\stest(-without-building)?(\s|$)", command))
+
+
+def not_allowed(rows, exclusive):
+    """Why this run has to stop, or None."""
+    count = simulators(rows)
+    if count > 1:
+        return f"it uses {count} simulators at once. Test on one after the other"
+    return "it uses a simulator. Start it again with --exclusive" if count and not exclusive else None
+
+
+def run(command, stopped, loads, exclusive=False):
     """Run it, and pass on a signal to stop. stopped: the signals so far. loads: how busy it was, for the caller."""
     child = subprocess.Popen(command)
+    watched = FULL_CHECK not in command
 
     def pass_on(number, _frame):
         stopped.append(number)
@@ -112,6 +158,18 @@ def run(command, stopped, loads):
             except subprocess.TimeoutExpired:
                 pass
             loads.append(os.getloadavg()[0])
+            rows = started_by(child.pid, processes()) if watched and code is None else []
+            why = not_allowed(rows, exclusive)
+            if why:
+                print(f"heavy_run: stopped, because {why}. Shut down the simulators it left on",
+                      file=sys.stderr, flush=True)
+                for number, *_ in rows:     # a script doesn't pass the signal on to what it started
+                    try:
+                        os.kill(number, signal.SIGTERM)
+                    except OSError:
+                        pass
+                child.wait()
+                return 2
     except KeyboardInterrupt:       # Ctrl-C reaches the command by itself
         child.terminate()
         child.wait()
@@ -145,7 +203,7 @@ def main(argv=None):
         return 128 + stopped[0]
     loads = []
     try:
-        code = run(args.command, stopped, loads)
+        code = run(args.command, stopped, loads, args.exclusive)
     except OSError as error:
         print(f"error: can't run {args.command[0]} ({error.strerror})", file=sys.stderr)
         return 127

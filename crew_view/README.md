@@ -53,9 +53,12 @@ Beside the Reviewer stand its readers, small robots that each check one subject.
 |---|---|
 | On the left, playing, yellow light | Still reading |
 | On the right, green light | Found nothing that has to be fixed |
-| On the right, red light, with a few words | Found a problem. The Reviewer still checks it. |
-| On the right, no colour | Finished, but didn't say how it went |
+| On the right, red light, holding a paper | Found a problem, and queues at the Reviewer's desk |
+| The Reviewer bent over a paper on its desk, with a magnifying glass | It's checking whether that problem is real. The one who brought it acts it out, and its words show. The papers take turns until the Reviewer has decided, which can take a while. |
+| On the right, no colour | Finished, but the page doesn't know how it went |
 | Red ones running back along the line | The ticket goes back, and they bring the builder the note |
+
+Under the title it says how far the review is, such as "Checking 2 claims". A red light isn't a failed review: only the Reviewer decides that.
 
 Point at one to see which it is. Not every change needs all five.
 

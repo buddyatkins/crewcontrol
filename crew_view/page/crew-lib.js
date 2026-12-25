@@ -6,7 +6,8 @@ const CREW={};
 const MARK={red:'#b4483f',ok:'#2b6f5b'}; /* on the clipboard; its paper is pale in both modes */
 const ROLL=184,STEP=small=>small?16:11.5; /* wheels and tracks: units per loop, a whole number of tread plates */
 const PAUSE=2600; /* ms of stillness the player adds after every work loop; tables are written without it */
-const LOOP={work:7000,walk:0,hold:6800,take:0,stand:7600,rest:0,stuck:6800,cheer:1500,antic:5000}; /* ms per loop; 0 = no loop of its own (walk goes by distance) */
+const LOOP={work:7000,walk:0,hold:6800,take:0,stand:7600,rest:0,stuck:6800,cheer:1500,antic:5000,check:7000}; /* ms per loop; 0 = no loop of its own (walk goes by distance) */
+const CHECK={take:.1,give:.9}; /* when the Reviewer takes a paper and gives it back, in parts of its `check` loop. The one who brings it goes by the same clock */
 const THEMES={
  light:{mode:'light',small:false,
   bg:'#f7f9fb',ink:'#242b3c',ink2:'#586178',amber:'#875603',amberLine:'#e0b052',go:'#2b6f5b',track:'#242b3c',trackTodo:'#a6afc0',back:'#7d69b0',btn:'#e2b659',btnText:'#242b3c',
@@ -201,7 +202,7 @@ const kit=(t,kind)=>{
   return (m.propAt==='back'?prop():'')+(h&&m.stowed>.02?m.body(at(26*(1-m.stowed),16*(1-m.stowed),0,holster(...h))):'')+(m.boardAt==='back'?brd():'')
    +q.under+m.body(q.body)
    +arm(m.J(L),m.L,{...tab.arm,...tab.armL,bend:m.lb,elbow:m.eL,hand:m.lh,a:m.la,z:((tab.armL||{}).z||1)*m.hand('lh')})
-   +(m.propAt==='front'?prop():'')+(m.boardAt==='front'?brd():'')
+   +(m.propAt==='front'?prop():'')+(m.boardAt==='front'?brd():'')+(q.front?q.front():'')
    +arm(m.J(R),m.R,{...tab.arm,...tab.armR,side:'dark',bend:m.rb,elbow:m.eR,hand:m.rh,a:m.ra,z:((tab.armR||{}).z||1)*m.hand('rh')})};
  return {t,S,c,tint,pale,paper,line:I,bg:t.bg,rim:t.rim,LW,RW,at,rot,scale,turn,box,disc,poly,clip,half,litSide,part,lit,dark,plate,rod,fine,cut,both,rivets,patch,hazard,checks,eye,slot,smile,teeth,joint,ik,hand,arm,boot,leg,stand,stride,wheel,track,triTrack,roller,key,board,carry,F,keys,wave,blink,spin,step,gait,play,legs,holster,figure};
 };

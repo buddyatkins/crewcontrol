@@ -78,6 +78,7 @@ The Mac's processor is the limit, not the number of builders. Many light tickets
 - **Collect the UI tests** of one part of the app in one heavy ticket, instead of one in each. A UI test only proves what no quick test can.
 - **Keep them apart.** Let as few tickets as possible wait for a heavy one, and give no two of them the same screen. Light ones that wait for nothing go first.
 - Never call a ticket light to get it started, and never drop a test that an acceptance example, private data or safety needs. The review runs the full check on every ticket, light or heavy.
+- **An app divided into sides** (`checks.sides` in the takeover's `facts.json`): a ticket on its way into `feature/<slug>` gets the check of the side it changes, so a break on the other side shows up on the whole feature. Where you can, keep a ticket to one side: one that touches two, or the contract between them, runs everything. When a ticket adds a folder, or makes one side read the other's files, plan the set-up ticket that corrects the sides.
 
 ## Critic loop
 

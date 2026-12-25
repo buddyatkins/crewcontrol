@@ -125,7 +125,7 @@ The processor is the limit. Each ticket says under **Mac load** whether it's lig
 ## Merge rules
 
 - Into `feature/<slug>`: a `PASS` verdict pinned to the pull request's current full head SHA, and all checks passing. Re-read the head just before merging. A changed head needs a new verdict.
-- Into `develop`: all of the above, with the Reviewer's integration verdict, plus a free staging slot.
+- Into `develop`: all of the above, with the Reviewer's integration verdict and a check of the whole app, plus a free staging slot. "Only one side of the app was checked", or "It's unknown whether the checks covered the whole app": ask the Reviewer for a retest. Its full check then runs everything.
 - Never for an idea with a `design_reopened` and no `g2_approved` since.
 - Never into `main`: releases and quick fixes are the Release bot's. Every size goes through staging first.
 - **Tested with the latest work.** Just before merging, compare the newest commit on the target branch with the `base_sha` in the latest `PASS` or `retested` line for this head. If they differ, record `review_requested` with `"retest": true`, ask the Reviewer for a retest (see Handoffs) and wait for it. A retest is not a review round, whatever it finds: a `FIX` from one goes straight to the Builder.

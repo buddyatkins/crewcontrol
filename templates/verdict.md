@@ -24,7 +24,7 @@
 ### Tests run
 | Check | Result | Evidence |
 |---|---|---|
-| Full check | <pass / fail / not run: blockers were found first> <if the first run failed on an overloaded Mac: which tests, and that the second run, alone, counts> | <link to log or CI run> |
+| Full check: <everything, or which side only> | <pass / fail / not run: blockers were found first> <if the first run failed on an overloaded Mac: which tests, and that the second run, alone, counts> | <link to log or CI run> |
 | <each way you tried to break it, also what held> | <…> | <screenshot or note link> |
 | <app that isn't online, integration verdict only: each acceptance example, on a local copy> | <works / doesn't> | <screenshot in .crewcontrol/evidence/<slug>/> |
 

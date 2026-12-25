@@ -107,7 +107,8 @@ const live=(m,s,k)=>{const o=m.o,c=m.cv,q=size(o);
   m.g.setTransform(1,0,0,1,0,0);m.g.clearRect(0,0,q.w,q.h);draw(m.g,s,o,-q.l,-q.t,q.z);m.at=k;drawn++}
  if(m.onReel!==false){m.onReel=false;if(m.reel)m.reel.win.style.visibility='hidden'}};
 /* where in its loop a robot is now */
-const phase=m=>{const o=m.o;if(o.pose==='antic')return Math.min(.9999,m.age/loopOf(o));if(o.pose==='walk'){const d=m.far/(stride(o.kind,o.v)*o.h/200);return ((m.p0+d)%1+1)%1}const n=loopOf(o);return n?(m.p0+m.age/(n*m.pace))%1:undefined};
+const paced=m=>m.o.pose==='check'?1:m.pace;
+const phase=m=>{const o=m.o;if(o.pose==='antic')return Math.min(.9999,m.age/loopOf(o));if(o.pose==='walk'){const d=m.far/(stride(o.kind,o.v)*o.h/200);return ((m.p0+d)%1+1)%1}const n=loopOf(o);return n?(m.p0+m.age/(n*paced(m)))%1:undefined};
 const step=(m,ms)=>{if(m.o.pose==='antic'&&(sleeping()||m.age+ms>=loopOf(m.o)))to(m,m.home);
  const o=m.o;m.age+=ms;if(o.pose==='walk'&&o.travel===undefined)m.far+=ms*stride(o.kind,o.v)*o.h/200/1250;
  const quiet=calmed(m),p=quiet?undefined:phase(m),run=o.pose==='walk'?undefined:o.r/24*ROLL,len=o.pose==='walk'?0:loopOf(o);
@@ -125,13 +126,13 @@ const step=(m,ms)=>{if(m.o.pose==='antic'&&(sleeping()||m.age+ms>=loopOf(m.o)))t
  if(o.pose==='walk'){live(m,moment(o,p),'w'+p+o.mark+mode);return}
  const k='l'+key+'.'+id;if(m.at!==k+o.h+dpr()||m.onReel)live(m,moment(o,q.rep[id]/n),k)};
 /* with many at work they take turns: each acts every second or third round and is calm between. The first round after starting always counts */
-const turnOf=m=>{let n=0;for(const x of all.values())if(x.o.pose==='work'&&!x.o.still)n++;const every=n<3?1:n<5?2:3;return m.round===1||(m.round+m.no)%every===0};
+const turnOf=m=>{if(m.o.pose==='check')return true;let n=0;for(const x of all.values())if(x.o.pose==='work'&&!x.o.still)n++;const every=n<3?1:n<5?2:3;return m.round===1||(m.round+m.no)%every===0};
 const shown=(m,q,i,turn)=>q.acts[i]&&!turn?q.calm:q.ids[i];
 /* the joints right now, to start a change of pose from. A loop is asked for the moment it really shows */
 const state=m=>{const o=m.o;if(!robot(o.kind,o.v).rig)return null;if(m.from)return m.state;const quiet=calmed(m);let p=quiet?undefined:phase(m);const q=p!==undefined&&o.pose!=='walk'&&o.pose!=='antic'&&planOf(o);
  if(q&&q.done&&m.slot>=0)p=q.rep[shown(m,q,m.slot,m.turn)]/q.n;
  markup(o.kind,o.v,o.pose,look(o,{phase:p,ms:loopOf(o),run:o.pose==='walk'?undefined:o.r/24*ROLL}));return CREW_SEEN.state};
-const BUSY=['work','stuck','antic'],HAS=['walk','hold'],lasts=(a,b)=>{const x=HAS.includes(a),y=HAS.includes(b);return x&&y?380:a==='take'&&y?760:BUSY.includes(a)!==BUSY.includes(b)||a==='cheer'||b==='cheer'?700:480};
+const BUSY=['work','stuck','antic','check'],HAS=['walk','hold'],lasts=(a,b)=>{const x=HAS.includes(a),y=HAS.includes(b);return x&&y?380:a==='take'&&y?760:BUSY.includes(a)!==BUSY.includes(b)||a==='cheer'||b==='cheer'?700:480};
 /* ---- antics (D-070): once in a while one robot that is busy does a little scene, then carries on. Never two at once.
    Only where the page says `fun`, so never when it's stuck, quiet or asking something. The address with ?antics plays them one after another */
 const calmed=m=>m.o.still&&!m.show||sleeping();
@@ -158,11 +159,11 @@ const mount=(el,o)=>{let m=all.get(el);const fresh=!m;
   if(was.pose==='walk'&&!other)n.r=robot(n.kind,n.v).walks?0:Math.round(at*24)%24;if(m.from&&was.pose==='walk'&&m.from.run!==undefined)m.from.run=(at*24-n.r>12?at-1:at)*ROLL;
   m.o=n;m.age=0;m.far=0;m.slot=-1;m.round=0;m.turn=true;
   /* loops begin in their quiet part, each robot at its own moment; the walk begins where the wheels stand */
-  m.p0=n.pose==='walk'?(robot(n.kind,n.v).walks?.12:n.r/24):n.pose==='cheer'||n.pose==='antic'?0:.56+.4*m.luck;if(other)n.r=0}
+  m.p0=n.pose==='walk'?(robot(n.kind,n.v).walks?.12:n.r/24):n.pose==='cheer'||n.pose==='antic'||n.pose==='check'?0:.56+.4*m.luck;if(other)n.r=0}
  m.o=n;if(changed&&!document.hidden)safely(m,()=>step(m,0))};
 const unmount=el=>{const m=all.get(el);if(m){all.delete(el);park(m);m.cv.remove();m.cv.width=0}};
 const nextMove=m=>{const o=m.o;if(m.from||o.pose==='antic')return 0;if(calmed(m))return m.quiet?Infinity:0;if(o.pose==='walk')return o.travel===undefined?0:Infinity;const ms=loopOf(o);if(!ms)return Infinity;const q=planOf(o);if(!q.done||m.slot<0||m.reel&&m.reel.left)return 0;
- const one=ms*m.pace/q.n,off=phase(m)*q.n;let late=off-m.slot;late-=q.n*Math.round(late/q.n);
+ const one=ms*paced(m)/q.n,off=phase(m)*q.n;let late=off-m.slot;late-=q.n*Math.round(late/q.n);
  for(let i=1;i<q.n;i++){const at=m.slot+i;if(at>=q.n)return Math.max(0,(i-.5-late)*one);if(shown(m,q,at,m.turn)!==m.id)return Math.max(0,(i-.5-late)*one)}return Infinity};
 const wait=()=>{if(document.hidden)return Infinity;let w=Infinity;for(const m of all.values())if(!m.bad)w=Math.min(w,nextMove(m));if(due&&!sleeping()&&[...all.values()].some(ready))w=Math.min(w,Math.max(0,due-performance.now()));return w};
 /* only these have pictures to prepare: not on the way between two poses, and in a pose that has a loop (take and rest have none) */
@@ -181,7 +182,8 @@ const tick=ms=>{if(document.hidden||!all.size)return;ms=ms??performance.now();co
 /* ---- where the clipboard or the reaching hand is */
 const hands={},hand=(kind,v,pose,flip)=>{const key=[kind,v,pose].join();let p=hands[key];if(!p){CREW_SEEN.board=CREW_SEEN.grab=null;markup(kind,v,pose,theme(false));p=hands[key]=CREW_SEEN.board||CREW_SEEN.grab||(pose==='take'?[-76,-100,0]:[80,-100,6])}const s=flip?-1:1;return {x:p[0]*s,y:p[1],r:p[2]*s}};
 still.addEventListener?.('change',()=>{for(const m of all.values()){m.quiet='';safely(m,()=>step(m,0))}});
-return {box:BOX,mount,unmount,hand,tick,wait,busy:()=>wait()<Infinity,stride,
+return {box:BOX,/* how far a robot is in its loop, 0..1; undefined when it stands still */
+ at:el=>{const m=all.get(el);return m&&!m.bad&&!calmed(m)?phase(m):undefined},mount,unmount,hand,tick,wait,busy:()=>wait()<Infinity,stride,
  /* three robots take turns; the fourth is rare: about one ticket in a hundred meets it, and always the same ticket. With ?rare in the address every job on the page shows its fourth */
  pick:(id,kind,taken=[])=>{if(CREW[kind]?.[RARE]&&!taken.includes(RARE)&&(every||hash('rare '+kind+' '+id)%100===0))return RARE;const f=hash(String(id))%3;for(let i=0;i<3;i++)if(!taken.includes((f+i)%3))return (f+i)%3;return f},
  /* the top bar always shows the same robot of each job; with ?rare the fourth */

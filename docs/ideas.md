@@ -51,13 +51,14 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 | I-049 | Real deadlines on cards, with one-off automations | 2026-12-24 | Silence is never a yes today (D-066). Only for choices that are easy to reverse. |
 | I-050 | After an undo, run the live checks that belong to the version that's live | 2026-12-24 | Today the undone feature's own checks fail until its fix is live. The wrong guess would hide a real failure. |
 | I-051 | Try the whole set-up in a new Mac user account | 2026-12-24 | **High.** An hour or two of your time. Closes the open questions about the Create bot cards and a Mac that never had Orca. |
-| I-055 | A ticket's review runs only the parts of the full check that its change can affect, and everything runs once on the whole feature before staging | 2026-12-25 | Needs the owner's yes, because a ticket could then merge into its feature without a passed full check. See D-077. |
 | I-056 | Go through an app's test suite: what is slow, tested twice, or proves nothing | 2026-12-25 | The owner's idea. Every test that goes makes each full check shorter. |
+| I-057 | A hard block on app builds and simulators outside the queue | 2026-12-25 | Only the instructions keep them in it today. Rules in the block list for `xcodebuild`, `swift build`, `swift test` and `xcrun simctl boot` would catch the plain commands, but not a script that contains them. A small stand-in for `xcodebuild`, found first and refusing outside `heavy_run.py`, would catch both. See D-079. |
 
 ## Done
 
 | # | Idea | Became |
 |---|---|---|
+| I-055 | A ticket's review runs only the side of the app it changes, and everything runs on the whole feature before staging | D-079 |
 | I-054 | What the bots do when a chat gets too long | D-075 |
 | I-053 | Crew view: rare animations that pop up every once in a while | D-070 |
 | I-052 | Crew view: a fourth set of robots that shows up very rarely | D-069 |

@@ -108,6 +108,7 @@ For the others, missing or `null` is unknown. The collector lists every design i
 | `verdict` | `"PASS"`, `"FIX"`, `"BLOCK"` or `null` | Latest Reviewer verdict |
 | `verdict_sha` | Full commit SHA or `null` | Head the verdict was given on |
 | `checks` | `"passing"`, `"failing"`, `"pending"` or `null` | Required checks on the current head |
+| `checks_cover` | `"everything"`, `"part"` or `null` | What the passing checks ran. `"part"` is one side of the app: enough into a feature branch only. Read from the words of the `crewcontrol/local-checks` status. Checks on GitHub always count as everything. `null`: they aren't passing, or the status doesn't say |
 | `base_sha` | Full commit SHA or `null` | Newest commit on the target branch now. Not GitHub's `baseRefOid`, which goes out of date |
 | `tested_base_sha` | Full commit SHA or `null` | Target-branch commit the change was last tested with: `base_sha` in the latest `PASS` verdict or `retested` ledger line for this head |
 | `ticket` | Text or `null` | Ticket key. Omit for feature, release and back-merge pull requests. |

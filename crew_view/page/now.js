@@ -182,6 +182,8 @@ const reachOut=(b,h,side,top=1e9)=>{let m=0;b.forEach((q,r)=>{if(q&&r*10*h/200<t
 /* the Reviewer's inspectors stand beside it while it reviews. Not on the red plate of a stuck ticket */
 const watched=t=>t.readers?.length&&!t.stuck&&!t.architect&&t.stage===2&&doing(t)[0]==='review'&&(!t.relay||t.relay.done)?t.readers:null;
 const standing=t=>{const r=t.relay; return r&&!r.done&&!r.leave?[r.b||r.a,r.pose,r.s1]:[...doing(t),t.stage]};
+/* all have read and somebody found something: the Reviewer checks it at its desk */
+const poseOf=t=>{const does=doing(t)[1], crew=does==='work'&&!asking(t)&&watched(t);return crew&&Inspectors.checks(crew)?'check':does};
 /* a ticket that is stuck keeps its place, so its words may have to be smaller */
 function fit(t,X,bh,tx){const {s,fx}=geo,k=geo.k,w=t.tw+20*s,room=fx-24*s-X-tx,S=clamp(room/w,Math.min(1,k),k);return {S,dx:Math.max(0,w*S-room)}}
 const lapWords=t=>{const {s,k,phone}=geo,fs=phone?15:Math.max(15,15.5*s*Math.min(1.14,k)),txt='Sent back '+t.back+'×',fr=t.fresh?'Fresh eyes':'';U.font=font(600,fs);const tw=U.measureText(txt).width;return {fs,txt,fr,tw,w:tw+(fr?U.measureText(fr).width+14*s:0)}};
@@ -197,7 +199,7 @@ function rows(fl,{room,h,floor,lh}){
     let X=sx(st), S=k; const tx0=Math.max(h*.56,reachOut(b,h,side,up)+2*s)+6*s*k, o={b,X0:X,boxes:[]};
     if(t.stuck&&!left){const f=fit(t,X,h,tx0);S=f.S;X-=f.dx}
     const crew=watched(t); let more=0;
-    if(crew){const mh=Inspectors.tall(h), l=Math.max(h*.42,reachOut(b,h,-1,mh)+2*s), r=Math.max(h*.42,reachOut(b,h,1,mh)+2*s), low=Math.max(mh+5*s,(ta+tg/2)*k+2*s); more=Math.max(0,r+Inspectors.room(crew.length,h)+8*s-tx0);
+    if(crew){const mh=Inspectors.tall(h), l=Math.max(h*.42,reachOut(b,h,-1,mh)+2*s), r=Math.max(h*.42,reachOut(Inspectors.found(crew)?outline(kind,sibling(t.id,kind),'check'):b,h,1,mh)+2*s), low=Math.max(mh+5*s,(ta+tg/2)*k+2*s); more=Math.max(0,r+Inspectors.room(crew.length,h)+8*s-tx0);
       o.ins={left:l,right:r,low}; o.boxes.push({x0:X-l-Inspectors.room(Math.max(3,crew.length),h),x1:X-h*.4,y0:-h*.98,y1:0});
       if(!flat&&crew.some(x=>x.state==='problem'))o.boxes.push({x0:X+r,x1:X+r+240*s,y0:-low-24*s,y1:-low})}
     const tx=tx0+more; o.tx=tx;
@@ -413,16 +415,16 @@ function render(){
   fl.forEach((t,i)=>{
     const key='tok:'+t.id, stale=staleAt(t.stage), helped=t.stuck&&t.health!=='stale'&&(t.helper||gone('Orca'));
     t.stale=stale; t.tone=t.stuck&&!helped?'stop':'line';
-    const meta=asking(t)?`<span class="fn">${esc(t.f.name)}</span><b class="lg">Needs your answer</b>`:t.architect?`<span class="fn">${esc(t.f.name)}</span><span class="arch">Architect deciding</span>`:t.odd?`<span class="fn">${esc(t.f.name)}</span><span class="fix cut">${esc(t.odd)}</span>`:t.fix?`<span class="fn">${esc(t.f.name)}</span><span class="fix">Fixing</span>`:`${t.stage===2||failed(t)?`<span class="rd"><i class="fn"><i class="fnn">${esc(t.f.name)}</i>,&nbsp;</i>${roundOf(t)}</span>`:`<span class="fn">${esc(t.f.name)}</span>`}${t.cf&&t.stage<2?`<span>Checks ${Math.min(M.checks,t.cf+1)} of ${M.checks}</span>`:''}${t.note?`<span class="fix cut">${esc(t.note)}</span>`:''}`;
-    const late=t.health==='stale', say2=t.odd||t.note, about=asking(t)?`<b>${span(t.since)}</b>`:resting()||shut()&&t.health==='waiting'?`<b class="hold">${HELD}Stopped</b>`:t.held?`<b class="hold cut">${HELD}${esc(t.held)}</b>`:t.why?`<span class="hold cut">${esc(cap(t.why))}</span><b>${span(t.since)}</b>`:t.health==='working'||t.health==='quiet'?`<b class="${t.health}">${fare(t.health,t.healthSince)}</b>`:`<b>${span(t.since)}</b>`;
+    const meta=asking(t)?`<span class="fn">${esc(t.f.name)}</span><b class="lg">Needs your answer</b>`:t.architect?`<span class="fn">${esc(t.f.name)}</span><span class="arch">Architect deciding</span>`:t.odd?`<span class="fn">${esc(t.f.name)}</span><span class="fix cut">${esc(t.odd)}</span>`:t.fix?`<span class="fn">${esc(t.f.name)}</span><span class="fix">Fixing</span>`:`${fl.length<5&&watched(t)?`<span class="rd">${cap(roundOf(t))}</span><span class="now">${Inspectors.stand(t.readers)}</span>`:t.stage===2||failed(t)?`<span class="rd"><i class="fn"><i class="fnn">${esc(t.f.name)}</i>,&nbsp;</i>${roundOf(t)}</span>`:`<span class="fn">${esc(t.f.name)}</span>`}${t.cf&&t.stage<2?`<span>Checks ${Math.min(M.checks,t.cf+1)} of ${M.checks}</span>`:''}${t.note?`<span class="fix cut">${esc(t.note)}</span>`:''}`;
+    const late=t.health==='stale', say2=t.odd||t.note, about=asking(t)?`<b>${span(t.since)}</b>`:resting()||shut()&&t.health==='waiting'?`<b class="hold">${HELD}Stopped</b>`:t.held?`<b class="hold cut">${HELD}${esc(t.held)}</b>`:t.why?`<span class="hold cut">${esc(cap(t.why))}</span><b>${span(t.since)}</b>`:t.health==='working'&&fl.length<5&&watched(t)?`<b class="working">${span(t.healthSince).replace('now','')}</b>`:t.health==='working'||t.health==='quiet'?`<b class="${t.health}">${fare(t.health,t.healthSince)}</b>`:`<b>${span(t.since)}</b>`;
     const e=node(key,'button','tok'+(t.stuck?' stuck':'')+(helped?' helped':'')+(t.held?' held':'')+(stale?' stale':'')+(!phone&&lh<66*s?' tight':'')+(found===t.id?' found':'')+(t.flip?' left':''),
       `<span class="plate"></span><span class="txt"><span class="t"><span class="nm">${esc(t.title)}</span>${CHIP[t.kind]?`<i class="chip">${CHIP[t.kind]}</i>`:''}${!t.stuck&&fresh.get(t.id)?'<i class="new">New</i>':''}</span><span class="m"><span class="mm">${meta}</span>${t.stuck?'':about}${t.stuck&&fresh.get(t.id)?'<i class="new">New</i>':''}</span><span class="flag"><b>${late?fare('stale',t.healthSince):span(t.since)==='now'?'Just stuck':'Stuck '+span(t.since)}</b><small>${esc(t.stuck||'')}${late?'':', '+esc((gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase())}</small>${late&&!phone?'<span class="go chat">Open chat</span>':''}</span>${t.tag?`<span class="tag ${t.tag[1]||''}">${esc(t.tag[0])}</span>`:''}</span>`,
       ev=>{fresh.delete(t.id); detail(ev,t.title,[(CHIP[t.kind]?CHIP[t.kind]+' for ':'')+t.f.name+', '+(t.odd?t.odd.toLowerCase():t.fix?'fixing':t.architect?'the Architect is deciding':M.stages[t.stage]+(t.stage===2?', '+roundOf(t):'')),(t.back?'Sent back '+t.back+'×, ':'')+(late?fare('stale',t.healthSince).toLowerCase():(t.stuck?'stuck ':'here ')+span(t.since)),t.stuck?t.stuck+(late?'':', '+(gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase()):t.held||t.note||'',watched(t)&&t.readers.map(Inspectors.about).join('. ')||'',cap(t.why)||(t.health==='working'||t.health==='quiet'?fare(t.health,t.healthSince):'')].filter(Boolean),[[asking(t)?'Open question':late?'Open chat':(k=>k==='build'||k==='fresh'?'Open builder':'Open '+CHAT[k])(doing(t)[0]),()=>openFor(t)],t.stage>1&&t.kind!=='setup'&&['Open builder',()=>openBuilder(t)],t.pr&&['Open PR',t.pr],t.url&&['Open ticket',t.url],!t.f.upkeep&&['In project',()=>go('project',t.f.name)]].filter(Boolean),{kind:doing(t)[0],v:sibling(t.id,doing(t)[0]),pose:doing(t)[1],mark:markOf(t)})});
     /* a very long title ends in dots before it reaches the features */
-    t.space=phone?W-2*pad:((t.stage===3?sx(3)-pad:fx-24*s-sx(t.stage))-84*s-(watched(t)?Inspectors.room(t.readers.length,rh*k)-50*s:0))/k; e.style.setProperty('--tw',Math.round(phone?t.space-14-(CHIP[t.kind]?84:0):t.stuck?Math.max(230*s,Math.min(t.space-330*s,400*s)):t.space-(CHIP[t.kind]?86*s:0))+'px');
+    t.space=phone?W-2*pad:((t.stage===3?sx(3)-pad:fx-24*s-sx(t.stage))-84*s-(watched(t)?Inspectors.room(t.readers.length+(Inspectors.found(t.readers)?1:0),rh*k)-50*s:0))/k; e.style.setProperty('--tw',Math.round(phone?t.space-14-(CHIP[t.kind]?84:0):t.stuck?Math.max(230*s,Math.min(t.space-330*s,400*s)):t.space-(CHIP[t.kind]?86*s:0))+'px');
     e._t=e.querySelector('.txt'); e._p=e.querySelector('.plate'); e._m=e.querySelector('.m'); t.node=e;
     t.tw=e._t.offsetWidth; t.thh=e._t.offsetHeight; t.tt=e.querySelector('.t').offsetWidth; t.mw=e._m.offsetWidth-10;
-    if(!phone&&!t.stuck&&t.mw>t.space+30*s){const f=e.querySelector('.fnn,.mm>.fn');if(f){f.style.maxWidth=Math.max(40,f.offsetWidth-t.mw+t.space+30*s)+'px';t.mw=e._m.offsetWidth-10}}
+    if(!phone&&!t.stuck&&t.mw>t.space+30*s){const f=e.querySelector('.fnn,.mm>.fn');if(f){f.style.maxWidth=Math.max(40,f.offsetWidth-t.mw+t.space+30*s)+'px';t.mw=e._m.offsetWidth-10}else if(e.querySelector('.now')){e.classList.add('brief');e._c+=' brief';t.mw=e._m.offsetWidth-10}}
     t.fw=(e.querySelector('.fn')?.offsetWidth||0)+(e.querySelector('.mm>.fn')?11*s:0);
     if(late&&!phone&&!t.relay){const s=staleOf(t);if(s)chatButton('tok:'+t.id,()=>openStale(s),t.title)}
     if(t.relay) relayNodes(t.relay);
@@ -439,7 +441,7 @@ function render(){
     const on=watched(t), go=t.relay&&!t.relay.done&&t.relay.s0===2&&N.has('ins:'+t.id);
     if(on||go){
       const e=node('ins:'+t.id,'div','ins',''), h=geo.robot, mh=Inspectors.tall(h), I=t.ins||{left:h*.5,right:h*.55,low:mh+5*s}; e.onclick=ev=>{if(ev.target.closest('.mini'))openFor(t)};
-      Inspectors.show(e,t.readers,{h,...I,wide:phone?W-pad-sx(2)-I.right:Math.min(320*s,fx-24*s-sx(2)-I.right),quiet:resting()||t.health==='quiet'||!!t.stale,talk:!geo.flat&&!resting(),still:snap||page!=='now',leave:go&&(t.relay.notes?'carry':'go')});
+      Inspectors.show(e,t.readers,{h,...I,wide:phone?W-pad-sx(2)-I.right:Math.min(320*s,fx-24*s-sx(2)-I.right),quiet:resting()||t.health==='quiet'||!!t.stale,talk:!geo.flat&&!resting(),clock:()=>t.bot&&Robots.at(t.bot._in),still:snap||page!=='now',leave:go&&(t.relay.notes?'carry':'go')});
     }
   });
   /* ---- features, in both views, always at the end of the line */
@@ -642,7 +644,7 @@ function paint(){
     const {t,key,e,y,p,a}=l, P=pose(t), f=val(key+'.f'), flip=f>.5;
     if(flip!==!!t.flip){t.flip=flip;e.classList.toggle('left',flip);e._c=e._c.replace(/ left$/,'')+(flip?' left':'')}
     place(e,P.x,P.y,P.s); fade(e,P.o);
-    if(!t.relay&&t.bot){const [,does]=doing(t);stand(t.bot,{x:P.x,y:y-lineW/2,h:geo.robot,k:bh/geo.robot,busy:busyTweens(),pose:t.glad?'cheer':does,fun:does==='work'&&!t.glad&&!t.stuck&&!t.stale&&!asking(t),mark:markOf(t),o:(t.stale?.45:1)*val(key+'.in',1),sink:soft((p-.1)/.34),deep:lineW});if(p)hatch(P.x,y-lineW/2,bh,lineW,clamp(Math.min(p/.1,(.54-p)/.1),0,1))}
+    if(!t.relay&&t.bot){const [,does]=doing(t);stand(t.bot,{x:P.x,y:y-lineW/2,h:geo.robot,k:bh/geo.robot,busy:busyTweens(),pose:t.glad?'cheer':poseOf(t),fun:does==='work'&&!t.glad&&!t.stuck&&!t.stale&&!asking(t),mark:markOf(t),o:(t.stale?.45:1)*val(key+'.in',1),sink:soft((p-.1)/.34),deep:lineW});if(p)hatch(P.x,y-lineW/2,bh,lineW,clamp(Math.min(p/.1,(.54-p)/.1),0,1))}
     const ins=N.get('ins:'+t.id); if(ins){place(ins,sx(2),y-lineW/2,ins._tall?(t.relay?1:bh/ins._tall):1);ins.style.opacity=(t.stale?.45:1)*val(key+'.in',1)}
     const tx=val(key+'.tx',bh*.56+6*s*k)/P.s; let X=flip?-tx-t.tw:tx, Y=-(ta+tg/2);
     if(phone){X=pad-P.x+(t.stuck?10:0);Y=-(geo.rh*1.33+t.thh+4)}

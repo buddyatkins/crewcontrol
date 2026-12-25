@@ -224,7 +224,7 @@ DETAIL = """number title body state createdAt mergeable headRefName headRefOid b
  baseRef{target{oid}}
  commits(last:100){pageInfo{hasPreviousPage} nodes{commit{oid committedDate statusCheckRollup{contexts(first:50){
   pageInfo{hasNextPage} nodes{__typename
-   ... on StatusContext{context state isRequired(pullRequestNumber:%d)}
+   ... on StatusContext{context state description isRequired(pullRequestNumber:%d)}
    ... on CheckRun{name status conclusion startedAt isRequired(pullRequestNumber:%d)
     checkSuite{workflowRun{event workflow{name}}}}}}}}}}"""
 
@@ -280,6 +280,20 @@ def check_state(commit):
     return next((state for state in ("pending", "passing") if state in states), None)
 
 
+def checks_cover(commit):
+    """What passing checks covered: everything, part of the app, or None when that can't be told.
+    Only the checks on the owner's Mac can cover a part, and their status says which."""
+    contexts = (commit.get("statusCheckRollup") or {}).get("contexts")
+    if check_state(commit) != "passing" or contexts["pageInfo"]["hasNextPage"]:
+        return None
+    own = [node for node in contexts["nodes"]
+           if node["__typename"] == "StatusContext" and node["context"] == cc.LOCAL_CHECKS]
+    said = [node.get("description") or "" for node in own]
+    if all(words.startswith(cc.PASSED_EVERYTHING + " ") for words in said):
+        return "everything"
+    return "part" if all(re.match(r"Passed \S.* only on ", words) for words in said) else None
+
+
 def read_pull_request(node):
     commits = node["commits"]["nodes"]
     states = [check_state(commit["commit"]) for commit in commits]
@@ -291,6 +305,7 @@ def read_pull_request(node):
         "base_sha": full_sha(((node.get("baseRef") or {}).get("target") or {}).get("oid")),
         # Nothing merges on a cancelled check, but a newer push cancels the one before it, so it's no failed attempt.
         "checks": ("failing" if states[-1] == "cancelled" else states[-1]) if current else None,
+        "checks_cover": checks_cover(commits[-1]["commit"]) if current else None,
         # One failed version is one attempt. Unknown if older versions weren't read.
         "failed_versions": None if node["commits"]["pageInfo"]["hasPreviousPage"] else states.count("failing"),
         # For crew view only. The policy doesn't use these.
@@ -740,7 +755,8 @@ def assemble(profile, readings, now):
             open_prs += 1
         open_tickets.add(ticket)
         open_branches.add(head)
-        entry = {key: pr[key] for key in ("number", "title", "base", "base_sha", "head_branch", "head_sha", "checks")}
+        entry = {key: pr[key] for key in ("number", "title", "base", "base_sha", "head_branch", "head_sha", "checks",
+                                     "checks_cover")}
         entry |= {"ticket": ticket, "design": design, "verdict": None, "verdict_sha": None, "tested_base_sha": None,
                   "takes_out": bool(removed)}
         for event in events or []:

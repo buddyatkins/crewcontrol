@@ -38,11 +38,12 @@ If something you need is missing, or the ticket contradicts the code, ask the co
 7. Merge the newest target branch in (`git fetch origin`, then `git merge origin/<target branch>`), and run the tests of step 5 again if it brought anything.
 8. Commit, then score your change: `python3 <crewcontrol>/scripts/code_score.py <profile> . --base origin/<target branch>`. Over a limit, the full check fails: write the missing test, or make the function simpler. It counts tested lines from your own tests only. If you made no coverage report, add `--without-coverage`: the full check measures them. Never get round it by leaving code out of the measurement. Look at each copied block it lists, and use the code that was there first where you can.
 
-**Anything heavy goes through the queue:** building the app, starting a simulator or a browser, a UI test, or a whole test folder. Light tickets too, when they need to know that the app still builds.
+**Anything heavy goes through the queue:** building the app or a whole package, starting a simulator or a browser, a UI test, or a whole test folder. Light tickets too, when they need to know that the app still builds.
 
 `python3 <crewcontrol>/scripts/heavy_run.py <profile> -- <command>`
 
 - Add `--exclusive` before the `--` if the command uses a simulator, the screen or anything else your brief says only one run may use.
+- **One simulator at a time.** Never start two in one run, with `&`, with two devices in one command or with parallel testing (`-parallel-testing-enabled NO` turns that off). A script counts as one run. A run that breaks this, or uses a simulator without `--exclusive`, is stopped.
 - It waits for its turn, so run it in the background. A wait isn't a fault: carry on with something light, and never go round it.
 - Build once for several tries, not once per edit. Shut down the simulator or server you started when you're done.
 - If it ends with "this computer was overloaded", the failure may not be yours. Run it once more. If a test you didn't touch still fails, say so in the pull request and leave it to the full check.
