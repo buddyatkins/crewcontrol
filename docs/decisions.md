@@ -1019,6 +1019,19 @@ Not proven yet: the limit of 8 for each core, because the load of a healthy full
 
 Affects: `bots/shared/worker.md`, Builder, Reviewer, Architect and Project Manager souls, `bots/release/set-up.md`, `takeover/crew.md`, ticket, plan and verdict templates, `heavy_run.py`, `local_checks.py`, `code_score.py`, `ledger.py`, design.md Who tests what. Extends D-027 and D-073.
 
+### D-078 · A red inspector hands its paper to the Reviewer
+Accepted · 2026-12-25 · owner
+
+In crew view, a reader that found a problem stops at the Reviewer on its way to the right and hands over its paper. When all have read, the Reviewer holds the papers up one at a time, again and again, until there's a verdict. The one whose paper it is hops, and only its words show. Those that are done make a small move now and then. The words under the title say where the review is: "3 of 5 done reading", "Checking 2 claims" or "Trying it out".
+
+Why: the owner took this step for frozen, and the red lights for failed reviews. It can last long, because the Reviewer tests each claim itself.
+
+- **Only while it's true:** nothing moves when the Reviewer is quiet or stale, or when the Mac is set to reduce motion.
+- **What a reader said is remembered** until the verdict, because Orca drops a reader soon after it's done. After a restart of the page that is lost, and the reader is shown as finished, without a colour.
+- **With five tickets or more** the words under the title stay as they were.
+
+Affects: `crew_view/page/inspectors.js`, `now.js`, `style.css`, `crew_view/model.py`, `crew_view/sample.py`. Extends D-074.
+
 ### D-079 · A ticket is checked on the side it changes, and the whole feature on everything
 Accepted · 2026-12-25 · owner
 

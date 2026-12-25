@@ -252,6 +252,7 @@ def moments(day):
     yield "read", lambda: (day.read("Read shared links", design="fine", maintainability="fine",
                                     security="problem: A link can open a private page"),
                            day.read("Draw report charts", security="fine", tests="fine"))
+    yield "checking", lambda: None                   # the Reviewer looks their papers over
     yield "sent-back", lambda: day.verdict("Read shared links", "FIX")
     yield "approved", lambda: (day.log(0, "card_answered", "accounts", card="try-2", answer="Ship it"),
                                day.log(0, "g3_approved", "accounts"), day.talking.pop(("watch", "Accounts"), None))
