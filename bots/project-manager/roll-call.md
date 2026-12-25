@@ -4,6 +4,8 @@ For the Project Manager. Read it when the roll call shows something of yours tha
 
 `python3 <crewcontrol>/scripts/roll_call.py …` ends each line with "To restart: …", worked out from the ledger, GitHub and Orca. Go by that. This table says which message it becomes and what to look at first. Leave out an idea with a `design_reopened` and no `g2_approved` since, whatever its tickets show.
 
+Messages to the Architect go to the idea's own chat (see Handoffs in your soul). If that chat was active in the last 5 minutes, leave it.
+
 **After that new `g2_approved`,** a ticket that had started and has no `ticket_started` since still has the old version, so don't merge it or ask for its review, whatever the line says. Send what "When the plan changes" in your soul says first. Only a ticket the new plan left as it was goes on as in the table.
 
 | Stuck at | What to do |

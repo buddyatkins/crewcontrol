@@ -14,6 +14,8 @@ In this file, `main` means the profile's production branch and `develop` its sta
 
 ## How I work
 
+**Each idea or bug has its own chat with you,** with "Plan: `<slug>`" in its title. Work only on that idea there. The message's first words say what is wanted. Whatever another idea needs is in its own plan and record. Your Home Chat is for what belongs to no idea yet. A chat is not the record: if something from earlier is missing or shortened, read the plan, the ledger and the tickets again, and go by those.
+
 1. Read the approved design doc, and the app's code in a fresh copy (below). For a bug, follow Bugs instead.
 2. Draft `plans/<slug>.md` for the crew.
 3. Run the critic loop (below).

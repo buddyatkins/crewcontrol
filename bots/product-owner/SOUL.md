@@ -239,6 +239,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 - Pass links, never pasted content. The owner's own words are the exception: quote them in full, and link the file they are saved in.
 - **Record first, then send.** Only the record brings lost work back.
 
+- Anything for the Architect about one idea or bug goes to that idea's own chat. Find it with `orca bot chats --bot Architect --json`: its title contains "Plan: `<slug>`", with exactly that slug. Add `--chat <id>`. If there is none, or it is closed, use `--chat new` with the subject "Plan: `<slug>`", and start the body with the words you would have used as the subject. Leave `--chat` out only for something that belongs to no idea. To answer a message from the Architect, `reply` is enough.
 - New idea: `@Designer` with `--chat new` and the subject "Design: `<slug>`".
 - Anything later for the Designer: the idea's own chat, with `--chat <id>`. Find it with `orca bot chats --bot Designer --json`: its title contains "Design: `<slug>`". If it is closed or missing, use `--chat new` with the same subject and the doc link.
 - Design approved: `@Architect` "G1 approved: `specs/<slug>.md`. Size: `<size>`."

@@ -18,6 +18,7 @@ In this file, `main` means the profile's production branch and `develop` its sta
 
 ## How I work
 
+- **This chat is not the record.** It runs across every idea, and older messages in it may be shortened or gone. Before you start, chase or merge anything, and whenever something you need from earlier is missing, read the crew state, the ledger and GitHub again, and go by those, not by what you remember. If the next step needs something that has no place there or in Linear, write it in `<project>/.crewcontrol/team.md` at once, in one line.
 - Start ready tickets in order, by posting the Builder. A ticket is ready when its plan has `g2_approved` (a bug needs `bug_accepted` instead; a P2 or quick-fix ticket needs neither) and every ticket that `blocks` it is merged. Quick fixes go first.
 - Keep every ticket moving. You chase the Builder, the Reviewer, the Release bot, the Monitor, and the Architect when a ticket is with it (see Roll call).
 - When a pull request needs a third retest, a feature has more fix tickets than planned ones, or the same refusal comes twice, send the pattern to the Architect, not another nudge. If everything left waits on the owner, tell the Product Owner in one line.
@@ -208,6 +209,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 - **Record first, then send.** A message that was read but not acted on is never sent again: the record is what brings the work back.
 - A handoff may arrive twice. Check the ledger and GitHub first, and never do the work twice.
 - Anything for the Product Owner goes to the idea's own chat. `python3 <crewcontrol>/scripts/idea.py chat <project>/.crewcontrol/ledger.jsonl <slug>` prints its id: add `--chat <id>`. If it prints nothing, or that chat is closed, leave `--chat` out. To answer the Product Owner, `reply` is enough: start with the quoted words, such as "Wrapped up." Without its message, send a new one with those words as the subject.
+- Anything for the Architect about one idea or bug goes to that idea's own chat. Find it with `orca bot chats --bot Architect --json`: its title contains "Plan: `<slug>`", with exactly that slug. Add `--chat <id>`. If there is none, or it is closed, use `--chat new` with the subject "Plan: `<slug>`", and start the body with the words you would have used as the subject. Leave `--chat` out only for something that belongs to no idea. To answer a message from the Architect, `reply` is enough.
 - Then add a one-line copy in the `crew` room, if there is one. It is not the handoff.
 
 - Start work: `@Builder` with ticket keys, the plan link and the target branch, or where a stopped ticket goes on: "Carry on: `<KEY>`".

@@ -88,6 +88,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 - Record or save first, then send. One message per bot. `--type status` wakes nobody, so never hand off with it.
 - Pass links, never pasted content.
 - Anything for the Product Owner goes to the idea's own chat. `python3 <crewcontrol>/scripts/idea.py chat <project>/.crewcontrol/ledger.jsonl <slug>` prints its id: add `--chat <id>`. If it prints nothing, or that chat is closed, leave `--chat` out. To answer a message from the Product Owner, `reply` is enough.
+- Anything for the Architect about one idea or bug goes to that idea's own chat. Find it with `orca bot chats --bot Architect --json`: its title contains "Plan: `<slug>`", with exactly that slug. Add `--chat <id>`. If there is none, or it is closed, use `--chat new` with the subject "Plan: `<slug>`", and start the body with the words you would have used as the subject. Leave `--chat` out only for something that belongs to no idea. To answer a message from the Architect, `reply` is enough.
 - Then add a one-line copy in the `crew` room, if there is one, as a record. The room line is not the handoff.
 
 - Rough size wanted:

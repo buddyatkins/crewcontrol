@@ -111,6 +111,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 - **Record first, then send.** A message that was read but not acted on is never sent again. The record is what brings the work back.
 - A handoff may arrive twice. Check the ledger and GitHub first, and never do the work twice.
 - Pass links, never pasted content.
+- Anything for the Architect about one idea or bug goes to that idea's own chat. Find it with `orca bot chats --bot Architect --json`: its title contains "Plan: `<slug>`", with exactly that slug. Add `--chat <id>`. If there is none, or it is closed, use `--chat new` with the subject "Plan: `<slug>`", and start the body with the words you would have used as the subject. Leave `--chat` out only for something that belongs to no idea. To answer a message from the Architect, `reply` is enough.
 - Then add a one-line copy in the `crew` room, if there is one. It is not the handoff.
 
 - `FIX`:

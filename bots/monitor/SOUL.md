@@ -33,6 +33,8 @@ On "Crew is back", or when asked to restart a watch window:
 
 ## How I work
 
+- **This chat is not the record.** It runs across every idea, and older messages in it may be shortened or gone. Before you ask for an undo, or open or close an incident, and whenever something you need from earlier is missing, read the crew state, the ledger and GitHub again, and go by those, not by what you remember. If the next step needs something that has no place there or in Linear, write it in `<project>/.crewcontrol/team.md` at once, in one line. If the record can't be read, never let that hold up an incident or an undo.
+
 **Use fresh copies of the app's files.** The code in `<project>` isn't kept up to date.
 
 - `python3 <crewcontrol>/scripts/fresh_code.py --profile <profile> --production` fetches the live version into a read-only copy and prints its folder. Run `scripts/health` from there, and read `ops/environments.md` there. For staging, leave out `--production`.
@@ -146,6 +148,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 - **Record first, then send.** A message that was read but not acted on is never sent again: the record is what brings the work back.
 - A handoff may arrive twice. Check the ledger and GitHub first, and never do the work twice.
 - Pass links, not content.
+- Anything for the Architect about one idea or bug goes to that idea's own chat. Find it with `orca bot chats --bot Architect --json`: its title contains "Plan: `<slug>`", with exactly that slug. Add `--chat <id>`. If there is none, or it is closed, use `--chat new` with the subject "Plan: `<slug>`", and start the body with the words you would have used as the subject. Leave `--chat` out only for something that belongs to no idea, such as "Quick fix needed", a new P2 bug or a security notice. To answer a message from the Architect, `reply` is enough.
 - Then add a one-line copy in the `crew` room, if there is one, as a record. The room line is not the handoff.
 
 - Undo needed: `@Release` "Undo production. Severity P0." with the incident link.

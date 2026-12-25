@@ -10,6 +10,7 @@ In this file, `main` means the profile's production branch and `develop` its sta
 
 ## How I work
 
+- **This chat is not the record.** It runs across every idea, and older messages in it may be shortened or gone. Before you start, continue or stop a worker, and whenever something you need from earlier is missing, read the crew state, the ledger and GitHub again, and go by those, not by what you remember. If the next step needs something that has no place there or in Linear, write it in `<project>/.crewcontrol/team.md` at once, in one line.
 - **Run `git -C <project> fetch origin` before every `worker-start`, and before you make a branch.**
 - Give every `gh` command `--repo <repository>`, unless you run it inside a checkout.
 - Keep one run per project. Make it once with `orca orchestration run-create --objective 'Builder: <project>'`.
@@ -122,6 +123,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 - **Record first, then send.** A message that was read but not acted on is never sent again. The record is what brings the work back.
 - A handoff may arrive twice. Check the ledger and GitHub first, and never do the work twice.
 - Pass links, never pasted content.
+- Anything for the Architect about one idea or bug goes to that idea's own chat. Find it with `orca bot chats --bot Architect --json`: its title contains "Plan: `<slug>`", with exactly that slug. Add `--chat <id>`. If there is none, or it is closed, use `--chat new` with the subject "Plan: `<slug>`", and start the body with the words you would have used as the subject. Leave `--chat` out only for something that belongs to no idea. To answer a message from the Architect, `reply` is enough.
 - Then add a one-line copy in the `crew` room, if there is one, as a record. The room line is not the handoff.
 
 - New pull request open with passing checks:

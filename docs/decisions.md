@@ -915,6 +915,29 @@ Rejected: letting every picture through, because a screenshot can show a real na
 
 Affects: `scripts/share_copy.py`, `scripts/pictures.sha256`, runbook. Extends D-056.
 
+### D-072 · Long chats: the Architect gets one per idea, the coordinators rely on the record
+Accepted · 2026-12-25 · owner
+
+A chat can only hold so much. Designs and reviews already start in a new chat, but the Architect, Project Manager, Builder, Release bot and Monitor get nearly everything in their Home Chat, across every idea. Nothing says what they do when it fills up.
+
+- **The Architect gets a new chat for each idea or bug.** The first message about it, whoever sends it, starts the chat with `--chat new` and the subject "Plan: `<slug>`". Later ones go to the same chat, found by its title, as with the Designer today. If it's closed or missing, the sender starts a new one the same way. An undo names its idea, so it goes there too. Quick fixes, new bugs from the Monitor, and anything else that belongs to no idea yet still go to the Home Chat.
+- **The Project Manager, Builder, Release bot and Monitor keep one chat.** They get one shared rule instead: a chat is never the record. Before starting, merging, releasing or undoing anything, and whenever earlier messages are missing or shortened, they read the crew state, the ledger and GitHub again, and go by those.
+- **What matters is written down when it happens.** Something the next step needs that has no place in the ledger, GitHub or Linear goes in the project's team file, in one line.
+
+**For the owner:** nothing to click, and no new questions. More Architect chats show up in Orca.
+
+Why: planning is the work that reads most and is easiest to separate, because the design, plan and tickets are all saved. The save points (D-044) already let a bot carry on without its chat after a power cut. A full chat is the same problem, only quieter.
+
+Rejected:
+- **A new chat per idea for all of them.** The Project Manager decides the order of merges, the Builder keeps one run per project and counts its workers, and the Release bot must not ship in one chat while it undoes in another. Two chats of the same bot could do the same work twice.
+- **A new chat for every message.** Each one loads the bot's whole instructions and reads the project again.
+- **Bots compacting their own chats.** We found no Orca command for it, and a summary can drop an exact version or a "don't merge yet". If a chat is shortened automatically, the bot goes back to the record.
+- **Bots watching how full their chat is.** We know of no dependable way for them to see it.
+
+Not proven yet: what Orca does when a chat fills up, whether the bot's instructions survive it, and when Orca starts a new Home Chat (T17); and whether messages about one idea reach the right Architect chat (T18). If T17 shows that instructions get lost, the second point isn't enough, and those four need a planned fresh start at a quiet moment.
+
+Affects: every soul, `bots/project-manager/roll-call.md`, design.md (The crews, Handoffs), design.html, crew.md. Extends D-041 and D-044.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
@@ -935,6 +958,8 @@ Affects: `scripts/share_copy.py`, `scripts/pictures.sha256`, runbook. Extends D-
 | T14 | Do wrap up, stop now and start up work, with nothing lost and nothing done twice? | Not run | |
 | T15 | Does a bug go from the owner's words to staging without a design approval? | Not run | |
 | T16 | Does cancelling an idea in the middle of a build stop its workers and close its open changes, with nothing deleted? | Not run | |
+| T17 | When a coordinator's chat fills up, does the bot keep its instructions and carry on from the record, with nothing done twice? | Not run | |
+| T18 | With two ideas being planned at once, does each message reach the right Architect chat? | Not run | |
 
 ## Reviews before the first live run
 
