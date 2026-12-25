@@ -915,6 +915,46 @@ Rejected: letting every picture through, because a screenshot can show a real na
 
 Affects: `scripts/share_copy.py`, `scripts/pictures.sha256`, runbook. Extends D-056.
 
+### D-072 · Opus 5.6 replaces Opus high and Fable
+Accepted · 2026-12-25 · owner
+
+Every role that ran on Opus with high effort now runs on Opus 5.6 with medium effort: Product Owner, Designer, Release and the Builder's workers. The Architect and the Reviewer move from Fable to Opus 5.6, and stay on high effort. The profiles name the exact version, `claude-opus-5-6`, so a newer Opus is used only after a change here.
+
+Without Codex, the critic and the second opinion now run on Sonnet with high effort. Opus is now the Architect's and the Reviewer's own model, and those checks need a different one.
+
+Affects: design.md Models at a glance, `crewcontrol.py`, `examples/profile.toml`, `scripts/new_project.py`, SETUP.md.
+
+### D-073 · Five readers and a score for every change
+Accepted · 2026-12-25 · owner
+
+The Reviewer's one second opinion becomes five read-only readers with one subject each: correctness, tests, maintainability, design and docs, and security. A change gets the ones it needs. Correctness, tests and security read every code change. The Reviewer still tries to break the change, checks each finding and gives the one verdict.
+
+`scripts/code_score.py` scores what a change adds, without AI, against `[quality]` in the profile: 80% of changed lines tested, at most 10 branches and 15 for how hard a function is to follow, and copied blocks of 5 lines. The first ones block by themselves, for Python and wherever there is a coverage report. Copied code and Swift are confirmed by a reader. Only what a change adds or makes worse counts, so an app that was taken over isn't stuck on its old code.
+
+A missing or weakened protection of private data or safety always blocks, however unlikely the harm. In later rounds, a new problem in code no fix touched blocks only if it's serious. An app can say what matters most to it in `.crewcontrol/review.md`.
+
+Why: the owner had this in an app before the crew came, and wants it for every app. One reader with every subject misses more than five with one each. Numbers find what a tired reader skips.
+
+Rejected: installing a tool for each language, because the crew needs nothing but Python; blocking on every copied block, because declarations and test data repeat for good reasons; and keeping `reviewer_second` beside the five, because it would read everything twice. A profile that still has it is refused, with what to do.
+
+Cost: more of the Claude and Codex plans for each review, and a longer one. The first live review used four readers and found three real blockers (2026-12-25).
+
+Affects: design.md Reviewer and Models at a glance, Reviewer soul, `bots/reviewer/readers.md` and its guides, `worker.md`, verdict template, both set-up files, `crewcontrol.py`, `code_score.py`, `local_checks.py`, profile.
+
+### D-074 · The five readers are little robots beside the Reviewer
+Accepted · 2026-12-25 · owner
+
+In crew view, each of the Reviewer's readers is a small robot with a light on its head. While it reads, its light is yellow and it plays with the others on the Reviewer's left, like children do. When it's done it runs over to the right: green is fine, red found a problem. Only a red one says something by itself. Pointing at any of them shows who it is and how it's doing. When the ticket goes back, the red ones run to the builder and hand over the note.
+
+- **Where it comes from:** Orca knows which readers are at work. Each reader starts its last message with `Result: fine` or `Result: problem: <a few plain words>`. One that doesn't is shown as finished, without a colour.
+- **Not the verdict:** a red light is what that reader found. The Reviewer still checks it, and may reject it.
+- **Playing means reading:** they stand still when the Reviewer is quiet or stale, and when the Mac is set to reduce motion.
+- **With many tickets** the red ones don't speak by themselves; pointing still works.
+
+Rejected by the owner: traffic lights on a pole, names that are always shown, and "fine" said out loud. A growing tower needs rows that are too tall.
+
+Affects: `crew_view/page/inspectors.js`, `now.js`, `live.js`, `crew_view/model.py`, `crew_view/sample.py`, `bots/reviewer/readers.md`. Extends D-040 and D-073.
+
 ### D-075 · Long chats: the Architect gets one per idea, the coordinators rely on the record
 Accepted · 2026-12-25 · owner
 

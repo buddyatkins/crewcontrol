@@ -61,7 +61,7 @@ ROLL_CALL = "something that is yours needs a push. Do what your soul says for th
 PRECHECK_SECONDS = 120      # it asks GitHub and Orca; Orca's own limit is 60
 
 
-CLAUDE_INSTEAD = "claude opus high"     # not the reviewer's own model, so it's still a second opinion
+CLAUDE_INSTEAD = "claude sonnet high"     # not the reviewer's own model, so its readers still see with other eyes
 
 
 class SetupError(Exception):

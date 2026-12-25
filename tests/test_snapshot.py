@@ -235,11 +235,11 @@ class Builders(AssembleCase):
             workers = [{"projection": {"workspace": {"id": i}}} for i in
                        ("r::main", "r::b", "r::b", "r::n", "r::v", "o::x", "r::remote", "folder:1", None)]
             workers.append({"projection": {"workspace": {"id": "r::critic"}, "provider": {"id": "codex"}}})
-            # The second opinion, in a project that uses Claude alone.
-            spaces.append({"worktreeId": "r::/w/review-7-second", "repoId": "r", "displayName": "Second"})
+            # The Reviewer's readers, in a project that uses Claude alone.
+            spaces.append({"worktreeId": "r::/w/review-7-tests", "repoId": "r", "displayName": "Second"})
             spaces.append({"worktreeId": "r::/w/critic-dark-mode-1", "repoId": "r", "displayName": "Critic"})
             workers += [{"projection": {"workspace": {"id": i}, "provider": {"id": "claude"}}}
-                        for i in ("r::/w/review-7-second", "r::/remote/review-8-second", "r::/w/critic-dark-mode-1",
+                        for i in ("r::/w/review-7-tests", "r::/remote/review-8-maintainability", "r::/w/critic-dark-mode-1",
                                   "r::/remote/critic-login-2")]
             found = reader.builder_workspaces(spaces, workers, project, "claude")
             self.assertEqual([w["worktreeId"] for w in found], ["r::b", "r::n", "r::remote"])

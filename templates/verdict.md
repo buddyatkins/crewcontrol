@@ -10,12 +10,16 @@
 1. `<path/to/file.ext>:<line>` — <what goes wrong, and for whom> · **See it:** <steps, input or failing check> → **Fix:** <concrete change>
 2. <…>
 
-### Second-opinion findings (verified against the code)
-<If there was no second opinion, say so here, with the reason.>
-- `<file>:<line>` — <finding> — <confirmed how>
+### Readers
+<One row for each reader the change needed. If one was refused or couldn't run, write "read by the Reviewer" and why. No readers: say which check failed first, and that nobody has read the change yet.>
+| Subject | Model | Blockers confirmed | Rejected, and why |
+|---|---|---|---|
+| <correctness / tests / maintainability / design / security> | <agent, model, effort> | <n, or "none"> | <finding: not reachable / already handled at file:line / misread> |
 
-### Second-opinion findings rejected
-- <finding> — <reason: not reachable / already handled at file:line / misread>
+### Score
+- **Result:** <within the limits | over: which>  ·  **Tested lines:** <n of m changed lines, or "not measured">
+- **To confirm:** <each copied block or Swift function the score listed: blocker n, or why it's fine. "None.">
+- **Not measured:** <what the score says nothing about, and who judged it>
 
 ### Tests run
 | Check | Result | Evidence |

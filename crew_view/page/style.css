@@ -117,6 +117,23 @@ b{font-weight:700}
 #away button:hover{background:var(--rule)}
 #away button.ok{margin-left:calc(10px*var(--s));background:var(--track);color:var(--bg);font-weight:600}
 
+/* the Reviewer's inspectors. --u is the size of one unit of their drawing */
+.ins{z-index:5;width:0;height:0;pointer-events:none}
+.ins.behind{z-index:3}
+.ins .mini{position:absolute;left:0;bottom:0;width:0;height:0}
+.ins .pl{position:absolute;left:calc(-17px*var(--u));bottom:0;width:calc(34px*var(--u));height:calc(86px*var(--u));transform-origin:50% calc(100% - 40px*var(--u));pointer-events:auto;cursor:pointer}
+.phone .ins .pl{pointer-events:none}
+.ins svg{position:absolute;left:calc(-17px*var(--u));bottom:calc(-4px*var(--u));width:calc(68px*var(--u));height:calc(96px*var(--u));overflow:visible;pointer-events:none}
+.mini .bulb{fill:var(--trackTodo)}
+.mini .glow{fill:none;opacity:.28}
+.mini.working .bulb{fill:#f2c14e}.mini.working .glow{fill:#f2c14e}
+.mini.fine .bulb{fill:#4fbd88}.mini.fine .glow{fill:#4fbd88}
+.mini.problem .bulb{fill:#ea5f50}.mini.problem .glow{fill:#ea5f50;opacity:.4}
+.mini.running .leg.l{animation:trot .32s linear infinite alternate}
+.mini.running .leg.r{animation:trot .32s linear infinite alternate-reverse}
+@keyframes trot{from{transform:rotate(-42deg)}to{transform:rotate(42deg)}}
+.says{position:absolute;left:0;bottom:0;width:max-content;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:max(14px,calc(14px*var(--s)));font-weight:600;line-height:1.45;padding:0 .55em;border-radius:4px;background:var(--stopSoft);color:var(--stopInk)}
+
 /* the four steps */
 .station{display:flex;align-items:baseline;gap:.45em;white-space:nowrap;font-size:max(17px,calc(20px*var(--s)));line-height:1.2}
 .station span{font-weight:700}

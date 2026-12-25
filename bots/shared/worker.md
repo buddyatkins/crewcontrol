@@ -31,13 +31,14 @@ If something you need is missing, or the ticket contradicts the code, ask the co
 4. Add a test that fails without your change, in the project's test folders.
 5. Use the change as the user would, for every criterion, on a local copy. Try empty, wrong and repeated input too. Note what you saw.
 6. Run the project's checks once, at the end, not between edits: `python3 <crewcontrol>/scripts/heavy_run.py <profile> -- <check command>`. It waits for a free place, so the computer isn't overloaded. A quick test of a single file doesn't need it.
+7. Commit, then score your change: `python3 <crewcontrol>/scripts/code_score.py <profile> . --base origin/<target branch>`. Over a limit, the review fails: write the missing test, or make the function simpler. Never get round it by leaving code out of the measurement. Look at each copied block it lists, and use the code that was there first where you can. (If the checks run on this Mac through `local_checks.py`, they score it for you.)
 
 Keep the change to about 1,000 lines, not counting generated files. If it's clearly heading well past that, stop before you open the pull request and tell the coordinator, so the ticket can be split.
 
 ## The pull request
 
 - Open one, to the target branch. If your brief names a branch to push to, use `git push origin HEAD:refs/heads/<that branch>` and open the pull request from there.
-- Its body has the ticket key, the full head SHA (update it after each push), each check with its result, and what you saw for each criterion. Small things you noticed go there too. Don't open tickets.
+- Its body has the ticket key, the full head SHA (update it after each push), each check with its result, the score, and what you saw for each criterion. Small things you noticed go there too. Don't open tickets.
 - Before it is open, push as often as you like. After that, push only a complete fix: every push needs new checks and a new review.
 - Follow its checks to the end with `gh pr checks <N> --watch`, because nothing wakes you. If one fails, read the log and fix the cause, never the check. After the third failure, stop and report the log's link.
 - Finish by reporting the pull request, its full head SHA, the check results, and anything you aren't sure of.

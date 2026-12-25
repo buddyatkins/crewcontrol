@@ -43,20 +43,26 @@ CREW_STATES = ("working", "wrapping_up", "stopped")
 
 # Defaults from docs/design.md, "Models at a glance".
 DEFAULT_MODELS = {
-    "product_owner": "claude opus high",
-    "designer": "claude opus high",
-    "architect": "claude fable high",
+    "product_owner": "claude claude-opus-5-6 medium",
+    "designer": "claude claude-opus-5-6 medium",
+    "architect": "claude claude-opus-5-6 high",
     "architect_critic": "codex gpt-6.2-astra high",
     "project_manager": "claude sonnet medium",
     "builder": "claude sonnet medium",
-    "reviewer": "claude fable high",
-    "reviewer_second": "codex gpt-6.2-astra high",
-    "release": "claude opus high",
+    "reviewer": "claude claude-opus-5-6 high",
+    "reader_correctness": "codex gpt-6.2-astra high",
+    "reader_tests": "claude claude-opus-5-6 medium",
+    "reader_maintainability": "claude sonnet high",
+    "reader_design": "claude claude-opus-5-6 medium",
+    "reader_security": "codex gpt-6.2-astra high",
+    "release": "claude claude-opus-5-6 medium",
     "monitor": "claude sonnet medium",
     "monitor_watcher": "claude sonnet low",
 }
-DEFAULT_WORKERS = {size: "claude opus high" for size in SIZES}
+DEFAULT_WORKERS = {size: "claude claude-opus-5-6 medium" for size in SIZES}
 WORKER = "builder_worker"
+# The Reviewer's read-only specialists. Each has a guide in bots/reviewer/readers/.
+READERS = tuple(role for role in DEFAULT_MODELS if role.startswith("reader_"))
 
 # Which roles each crew can start. The first one is the default for `check`.
 CREW_ROLES = {
@@ -64,7 +70,7 @@ CREW_ROLES = {
     "plan": ("architect", "architect_critic"),
     "manage": ("project_manager", "product_owner"),
     "build": (WORKER, "builder"),
-    "review": ("reviewer", "reviewer_second"),
+    "review": ("reviewer", *READERS),
     "release": ("release",),
     "monitor": ("monitor", "monitor_watcher"),
 }
@@ -95,6 +101,7 @@ DEFAULT_BRANCHES = {"production": "main", "staging": "develop",
                     "feature_prefix": "feature/", "hotfix_prefix": "hotfix/"}
 DEFAULT_RELEASE = {"releases_paused": False, "hotfix_needs_owner": True,
                    "watch_minutes": 30, "live_check_minutes": 15}
+DEFAULT_QUALITY = {"changed_lines_tested_percent": 80, "cyclomatic": 10, "cognitive": 15, "copied_lines": 5}
 DEFAULT_LINEAR_STATES = {"ready": "Todo", "building": "In Progress", "fixing": "In Progress",
                          "review": "In Review", "merged": "Done", "cancelled": "Canceled"}
 CLOCK_SKEW_SECONDS = 60
@@ -102,7 +109,7 @@ SHA = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 
 PROFILE_KEYS = {
     "": {"project", "repository", "paused", "crews", "spend", "limits", "models", "merge",
-         "branches", "release", "environments", "linear"},
+         "branches", "release", "environments", "linear", "quality"},
     "crews": set(CREWS),
     "spend": {"plan_usage_cap_percent", "stale_after_seconds"},
     "limits": {"max_builders", "max_open_prs", "max_review_rounds", "max_ci_attempts",
@@ -115,6 +122,7 @@ PROFILE_KEYS = {
     "environments": set(ENVIRONMENTS),
     "environments.staging": {"url", "health_url"},
     "environments.production": {"url", "health_url"},
+    "quality": set(DEFAULT_QUALITY) | {"coverage_reports", "coverage_folders"},
     "linear": {"team", "workspace", "states"},
     "linear.states": set(DEFAULT_LINEAR_STATES),
 }
@@ -170,6 +178,17 @@ class Linear:
 
 
 @dataclass(frozen=True)
+class Quality:
+    """The limits scripts/code_score.py holds a change to. No decision here uses them."""
+    changed_lines_tested_percent: int = 80
+    cyclomatic: int = 10
+    cognitive: int = 15
+    copied_lines: int = 5
+    coverage_reports: tuple = ()  # files the app's checks write, Cobertura XML or lcov
+    coverage_folders: tuple = ()  # where the tested-lines limit holds
+
+
+@dataclass(frozen=True)
 class Profile:
     project: str
     paused: bool
@@ -192,6 +211,7 @@ class Profile:
     environments: dict = field(default_factory=dict)  # "staging"/"production" -> Environment
     repository: str | None = None
     stall_minutes: int = DEFAULT_STALL_MINUTES  # used by scripts/roll_call.py, not by a decision here
+    quality: Quality = field(default_factory=Quality)
     linear: Linear | None = None  # None: tickets aren't shown in Linear
 
     def model_for(self, role, size="regular"):
@@ -261,6 +281,28 @@ def _branch(value, where):
     return text
 
 
+def _paths(value, where):
+    if not isinstance(value, list):
+        raise PolicyError(f'{where} must be a list like ["server/coverage.xml"]')
+    for path in value:
+        _text(path, where)
+        if path.startswith(("/", "~")) or ".." in path.split("/"):
+            raise PolicyError(f"{where} must be paths inside the app's folder, not '{path}'")
+    return tuple(path.strip().rstrip("/") for path in value)
+
+
+def parse_quality(data):
+    quality = _table(data, "quality")
+    numbers = {key: _whole(quality.get(key, default), f"quality.{key}", 0 if key.endswith("percent") else 1)
+               for key, default in DEFAULT_QUALITY.items()}
+    if numbers["changed_lines_tested_percent"] > 100:
+        raise PolicyError("quality.changed_lines_tested_percent must be a whole number from 0 to 100")
+    paths = {key: _paths(quality.get(key, []), f"quality.{key}") for key in ("coverage_reports", "coverage_folders")}
+    if bool(paths["coverage_reports"]) != bool(paths["coverage_folders"]):
+        raise PolicyError("[quality] needs coverage_reports and coverage_folders together, or neither")
+    return Quality(**numbers, **paths)
+
+
 def parse_model(value, where):
     """Parse "<agent> <model> <effort>", for example "claude opus high"."""
     hint = f'{where} must look like "claude opus high" (agent, model, effort)'
@@ -288,7 +330,11 @@ def parse_profile(data):
         raise PolicyError(f"[crews] must list exactly {', '.join(CREWS)}")
     crews = {crew: _switch(crews[crew], f"crews.{crew}") for crew in CREWS}
 
-    models_in = _table(data.get("models", {}), "models")
+    models_in = data.get("models", {})
+    if isinstance(models_in, dict) and "reviewer_second" in models_in:
+        raise PolicyError("models.reviewer_second is now five readers: delete that line from [models]. To choose their "
+                          f"models, set {', '.join(READERS)}, as in examples/profile.toml")
+    models_in = _table(models_in, "models")
     workers_in = _table(models_in.get("builder_workers", {}), "models.builder_workers")
     models = {role: parse_model(models_in.get(role, default), f"models.{role}")
               for role, default in DEFAULT_MODELS.items()}
@@ -393,6 +439,7 @@ def parse_profile(data):
                               "limits.max_heavy_runs", 1),
         stall_minutes=_whole(limits.get("stall_minutes", DEFAULT_STALL_MINUTES),
                              "limits.stall_minutes", 1),
+        quality=parse_quality(data.get("quality", {})),
         linear=linear,
         models=models,
         builder_workers=workers,

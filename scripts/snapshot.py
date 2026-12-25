@@ -43,7 +43,8 @@ TAKE_OUT = re.compile(r"\s*Take out (`?)([A-Za-z0-9][\w-]*)\1\s*")      # the ti
 KIND = re.compile(r'"event"\s*:\s*"([a-z0-9_]*)')
 ABOUT_AN_IDEA = re.compile(r'"design"\s*:\s*"[a-z0-9]')
 WINDOWS = ("session", "weekly", "monthly")
-READERS = re.compile(r"review-\d+-second|critic-.+-\d+", re.IGNORECASE)     # workspaces of second opinions and critics
+READERS = re.compile(r"review-\d+-(second|correctness|tests|maintainability|design|security)|critic-.+-\d+",
+                     re.IGNORECASE)     # workspaces of the Reviewer's readers and of critics
 BUILDER_BOTS = (None, "Builder")    # who owns a workspace a builder works in
 DETAIL_BATCH = 10           # pull requests per GitHub request
 
@@ -180,7 +181,7 @@ def builder_workspaces(workspaces, workers, project, agent):
     for worker in workers:
         runs_on = ((worker.get("projection") or {}).get("provider") or {}).get("id")
         if runs_on and runs_on != agent:
-            continue        # the second-opinion reviewer and the critic run on the other one
+            continue        # the critic and some of the Reviewer's readers run on the other one
         place = ((worker.get("projection") or {}).get("workspace") or {}).get("id") \
             or (worker.get("resource") or {}).get("worktreeId")
         workspace = by_id.get(place)

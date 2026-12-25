@@ -56,6 +56,7 @@ class Day:
     def __init__(self, now):
         self.now, self.events, self.prs, self.building = now, [], {}, {}
         self.profile, self.problem, self.silent, self.dead, self.idle = PROFILE, None, {}, set(), {}
+        self.readers = {}           # title -> {subject: its result, or None while it reads}
         self.talking = {("design", "Sharing"): now - 25 * MIN, ("plan", "Offline"): now - 18 * MIN}    # chats at work
         self.keys, self.designs, number, commit = {}, [], 100, 1
         for slug, (name, merged, open_) in PLANS.items():
@@ -146,12 +147,18 @@ class Day:
         for kind in ("review_requested", "review_started"):
             self.log(ago, kind, pr["slug"], pr=pr["number"], head=pr["head_sha"], ticket=self.keys[title])
         self.talking["review", self.keys[title]] = self.now - ago
+        self.readers[title] = dict.fromkeys(model.SUBJECTS)
+
+    def read(self, title, **results):
+        """Some of the Reviewer's readers are done."""
+        self.readers[title].update(results)
 
     def verdict(self, title, result, ago=0):
         pr = self.prs[title]
         self.log(ago, "verdict", pr["slug"], ticket=self.keys[title], pr=pr["number"], head=pr["head_sha"],
                  base_sha=pr["base_sha"], verdict=result, round=1)
         self.talking.pop(("review", self.keys[title]), None)
+        self.readers.pop(title, None)
         if result != "PASS":
             self.building[title] = self.now - ago
 
@@ -174,6 +181,12 @@ class Day:
             workers.append({"dispatch": f"w-{key}", "liveness": "exited" if dead else "live",
                             "working": title in self.building and not dead,
                             "names": [key.lower()], "bot": "Builder"})
+        for title, results in self.readers.items():
+            for subject, result in results.items():
+                one = self.agent(self.keys[title], self.now - 2 * MIN, 0, result is None)
+                places.append({"worktreeId": f"harbor::review-{self.prs[title]['number']}-{subject}", "bot": "Reviewer",
+                               "createdAt": int(self.now * 1000),
+                               "agents": [one | {"lastAssistantMessage": result and f"Result: {result}"}]})
         bots = {crew: [self.agent(about, since) for (who, about), since in self.talking.items() if who == crew]
                 or [self.agent("", self.now - 2 * MIN, 2 * MIN, False)] for crew in model.BOTS}
         ledger = sources.Lines(self.events)
@@ -195,6 +208,7 @@ def morning(now):
     day.verdict("Export a report", "FIX", 40 * MIN)
     day.push("Export a report", "passing", 14 * MIN)
     day.review("Export a report", 12 * MIN)
+    day.read("Export a report", correctness="fine", design="fine")
     day.building.pop("Export a report", None)
     day.push("Draw report charts", "passing", 60 * MIN)
     day.review("Draw report charts", 45 * MIN)
@@ -223,6 +237,7 @@ def moments(day):
     yield "architect-decides", lambda: (day.log(0, "architect_call", "search", ticket=key["Save recent searches"],
                                                 call="change_approach"), day.start("Save recent searches", kind="retry"),
                                         day.talking.pop(("plan", key["Save recent searches"]), None))
+    yield "nearly-read", lambda: day.read("Export a report", tests="fine", security="fine", maintainability="fine")
     yield "passed", lambda: day.verdict("Export a report", "PASS")
     yield "merged", lambda: day.merge("Export a report")
     yield "check-failed", lambda: day.checks("Rank search results", "failing")
@@ -232,6 +247,11 @@ def moments(day):
     yield "fixed", lambda: (day.push("Draw report charts"), day.push("Rank search results"))
     yield "try", lambda: ask(day, "try-2", "try", "Accounts is ready", design="accounts")
     yield "reviewing", lambda: (day.review("Draw report charts"), day.review("Read shared links"))
+    yield "reading", lambda: (day.read("Read shared links", correctness="fine", tests="problem: Nobody tests an empty link"),
+                              day.read("Draw report charts", design="fine"))
+    yield "read", lambda: (day.read("Read shared links", design="fine", maintainability="fine",
+                                    security="problem: A link can open a private page"),
+                           day.read("Draw report charts", security="fine", tests="fine"))
     yield "sent-back", lambda: day.verdict("Read shared links", "FIX")
     yield "approved", lambda: (day.log(0, "card_answered", "accounts", card="try-2", answer="Ship it"),
                                day.log(0, "g3_approved", "accounts"), day.talking.pop(("watch", "Accounts"), None))

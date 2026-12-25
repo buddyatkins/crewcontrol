@@ -33,7 +33,7 @@ from crew_view import launch, model, sources  # noqa: E402
 
 FILES = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"), "/dial.css": ("dial.css", "text/css"),
          **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in (
-             "crew-lib", "theme", "robots", "now", "dial", "live",
+             "crew-lib", "theme", "robots", "inspectors", "now", "dial", "live",
              *(f"crew/{kind}" for kind in ("owner", "design", "plan", "manage", "build", "fresh", "review", "release",
                                             "watch")))}}
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",

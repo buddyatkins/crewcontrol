@@ -108,6 +108,37 @@ def features_of(designs, events):
 # ---------------------------------------------------------------- who is at work, as Orca shows it
 
 
+READER = re.compile(r"review-(\d+)-(correctness|tests|security|maintainability|design)(?:-\d+)?", re.IGNORECASE)
+SUBJECTS = ("correctness", "tests", "security", "maintainability", "design")
+RESULT = re.compile(r"^\W*result\W+(fine|problem)\b\W*(.*)$", re.IGNORECASE | re.MULTILINE)
+
+
+# Orca joins the lines of a message, so the report itself can follow on the same line
+REPORT = re.compile(r"\s+(?:[-–—*#>\d.]+\s*)*(?:blockers?|notes?|findings?)\b\W*\s[·|:\[(`]|\s[·|]\s|\s+[-–—*#>]*\*\*|\s\[|\s#", re.IGNORECASE)
+
+
+def reader_of(workspace):
+    """(pull request, subject) when one of the Reviewer's readers works here, or None. Its name says so."""
+    for name in (workspace.get("displayName"), str(workspace.get("worktreeId")).split("/")[-1].split("::")[-1]):
+        match = READER.fullmatch(name or "")
+        if match:
+            return int(match[1]), match[2].lower()
+    return None
+
+
+def reading(subject, agents):
+    """How far a reader is. Its last message starts with its result (bots/reviewer/readers.md)."""
+    last = max(agents, key=lambda a: a.get("updatedAt") or a.get("stateStartedAt") or 0, default=None)
+    state, says = "working", None
+    if last and last.get("state") == "done":
+        match = RESULT.search(last.get("lastAssistantMessage") or "")
+        state = match[1].lower() if match else "done"
+        if state == "problem":
+            says = " ".join(REPORT.split(match[2], maxsplit=1)[0].replace("`", "").split()).rstrip(" .…*-–—")
+            says = (says if len(says) <= 70 else says[:70].rsplit(" ", 1)[0] + "…") or None
+    return {"subject": subject, "state": state, "says": says}
+
+
 def mentions(said, name):
     """Does a text name this idea? One plain word, such as search, counts only where it's clearly a name."""
     if not text(name):
@@ -340,11 +371,19 @@ def draw(readings, profile, now, midnight, memory):
     done = {key: at for key, at in done.items() if key not in opened}
 
     # Who is building what
-    places, active, moved = {}, set(), {}
+    places, active, moved, readers = {}, set(), {}, {}
     for workspace in (orca or {}).get("workspaces", ()):
         if workspace.get("isArchived"):
             continue
         agents = workspace.get("agents") or []
+        reads = reader_of(workspace)
+        if reads:
+            crew.chats.setdefault("review", []).extend(agents)
+            number, subject = reads
+            old = readers.setdefault(number, {}).get(subject)
+            if old is None or (old.get("createdAt") or 0) < (workspace.get("createdAt") or 0):
+                readers[number][subject] = workspace
+            continue
         if workspace.get("bot") not in snapshot.BUILDER_BOTS:
             crew.chats.setdefault(CREWS.get(workspace["bot"], ""), []).extend(agents)
             continue
@@ -581,6 +620,12 @@ def draw(readings, profile, now, midnight, memory):
                 and (row["worker"] is None or row["worker"]["liveness"] == "exited"):
             entry["stuck"] = "No builder on it"
         number = row["pr"] or pr and pr["number"]
+        entry["readers"] = []
+        if entry["stage"] == REVIEW and crew.known:
+            judged_at = max((ms(e.get("ts")) or 0 for e in lines if e["event"] == "verdict"), default=0)     # an earlier round's
+            here_now = readers.get(number, {})
+            entry["readers"] = [reading(subject, here_now[subject].get("agents") or []) for subject in SUBJECTS
+                                if subject in here_now and (here_now[subject].get("createdAt") or now) > judged_at]
         url = f"https://github.com/{profile.repository}/pull/{number}" if number and profile.repository else None
         marks = board.tickets[key]
         return entry | {"id": key, "pr": url, "place": key in places,

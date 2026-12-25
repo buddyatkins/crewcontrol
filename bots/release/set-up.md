@@ -24,6 +24,7 @@ You do these yourself, on "Set up: `<KEY>`" from the Project Manager.
 The Architect writes these steps as the set-up tickets in a foundation's first milestone. It is done well when a broken version can't stay live, and the owner pays for nothing they didn't agree to.
 
 1. `ci.yml` first, from `<crewcontrol>/templates/ci/`. Read the README there before you start. Nothing can merge without its checks. If `develop` doesn't exist, tell the Project Manager: the script that makes a new app creates it, and you can't.
+   - Make the tests write a coverage report too, as Cobertura XML or lcov, at a path git ignores. Then fill in `coverage_reports` and `coverage_folders` under `[quality]` in the project's profile: the report, and the folders with the app's own code. Check it as in step 9. Without them nothing measures whether a change is tested. The full check command in `.crewcontrol/project.md` has to write the report as well, because reviews run that one.
 2. Create both copies of the app on the same hosting: `production` and `staging`.
    - Staging gets a separate database with fake data, separate secrets, payment, email and text services in test or sandbox mode, and a private link hidden from search engines.
    - Never copy real user data to staging.
