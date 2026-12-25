@@ -1,11 +1,14 @@
 /* INSPECTORS: the Reviewer's five readers (D-074), small robots with a light on their head. Needs crew-lib.js and theme.js.
    At work they play on the Reviewer's left with a yellow light. Done, each runs over to the right: green is fine, red found a
-   problem. Only a red one speaks; pointing at any of them says who it is. After a FIX the red ones carry their notes to the builder.
+   problem. On its way a red one hands its paper to the Reviewer. Once all have read, the Reviewer looks the papers over, one at a time,
+   again and again until it has decided; whose paper it is speaks and hops. Pointing at any of them says who it is. After a FIX the red
+   ones carry their notes to the builder.
    The browser plays every move by itself (Web Animations), so the page can go on sleeping between its own frames. */
 const Inspectors=(()=>{
 const WHO={correctness:['Correctness','plan'],tests:['Tests','release'],security:['Security','watch'],maintainability:['Maintainability','manage'],design:['Design and docs','design']};
 const SAYS={working:'Reading',fine:'Fine',problem:'Found a problem',done:'Finished reading'};
 const TALL=84, HIGH=.58, STEP=.34;            // units from the feet to the light; its height and the room it takes, in heights of the Reviewer
+const LOOK=5500, PILE=1.25;                   // ms for one paper; the room for the papers, in steps
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
 
 /* ---- one inspector, its feet at 0,0, looking right */
@@ -75,56 +78,101 @@ function next(box,ms){
     if(round!==box._round)return; team.forEach(e=>e._run=null); box.classList.remove('behind'); next(box,1600+2600*Math.random());
   },ms);
 }
+/* those that are done don't freeze either: now and then one of them does something small */
+function fidget(box){
+  if(box._fidget||calm.matches)return;
+  box._fidget=setTimeout(async()=>{
+    box._fidget=0; if(!box.isConnected||box._left)return;
+    const who=box._play&&!document.hidden&&page==='now'?[...box._minis.values()].filter(e=>e._state!=='working'&&!e._away&&!e._run&&!e._sheet):[];
+    if(who.length){const e=who[Math.floor(Math.random()*who.length)], acts=[[jump(2)],[wave(900,1),wave(600,-1)],[roll(undefined,800,1),jump(1)],[wait(500,-1),wait(400,1),jump(1)]];
+      try{await play(e,film(acts[Math.floor(Math.random()*acts.length)],0,box._px));e._run=null}catch{}}
+    fidget(box);
+  },900+1500*Math.random());
+}
+const sheet=()=>{const D=theme.line;return `<svg viewBox="-12 -15 24 30" aria-hidden="true">${B(-10,-13,20,26,theme.paper,2,`stroke="${D}" stroke-width="2"`)}${L('M-5.500-6.500h7M-5.500-1.500h11M-5.500 3.500h11M-5.500 8.500h6',D,1.8)}${C(5.5,-7.500,2.6,'#ea5f50')}</svg>`};
+/* the papers of the red ones between the Reviewer and them. `at` = the middle of the pile. fly: just handed over, from this far to the right */
+function papers(box,red,at,fly){
+  const u=box._px.u; box._sheets??=new Map();
+  for(const [k,s] of box._sheets)if(!red.some(e=>e._subject===k)){s.remove();box._sheets.delete(k)}
+  red.forEach((e,i)=>{let s=box._sheets.get(e._subject);const isNew=!s; if(isNew){s=document.createElement('div');s.className='sheet';box._sheets.set(e._subject,s);box.append(s)}
+    if(s._bg!==theme.bg){s.innerHTML=sheet();s._bg=theme.bg}
+    s._rest=`translate(${(at+(i%2?2:-2)*u).toFixed(1)}px,${(-(5+i*5)*u).toFixed(1)}px) rotate(${[-84,-97,-88,-95,-86][i%5]}deg)`; s.style.transform=s._rest;
+    if(isNew&&fly&&!calm.matches)s.animate([{transform:`translate(${(at+fly).toFixed(1)}px,${(-30*u).toFixed(1)}px) rotate(8deg)`},{transform:`translate(${(at+fly*.4).toFixed(1)}px,${(-78*u).toFixed(1)}px) rotate(-200deg) scale(1.5)`,offset:.5},{transform:s._rest}],{duration:620,easing:'ease-in-out'})});
+}
+/* one paper after the other comes up to the Reviewer's eye, is read, and goes back */
+function lookOver(box,red,at){
+  box._looks?.forEach(a=>a.cancel()); box._looks=[]; for(const e of box._minis.values())e._sheet=false;
+  if(!red.length||calm.matches)return;
+  const u=box._px.u, n=red.length, ms=LOOK*n, pad=(i,frames,home)=>[...(i?[{...home,offset:0}]:[]),...frames.map(([q,f])=>({...f,offset:Math.min(1,(i+q)/n)})),...(i<n-1?[{...home,offset:1}]:[])];
+  red.forEach((e,i)=>{
+    e._sheet=true; const s=box._sheets.get(e._subject), up=(x,y,r,z)=>({transform:`translate(${(at+x*u).toFixed(1)}px,${(-y*u).toFixed(1)}px) rotate(${r}deg) scale(${z})`,zIndex:3}), rest={transform:s._rest,zIndex:1};
+    box._looks.push(s.animate(pad(i,[[0,rest],[.1,up(4,78,8,2)],[.2,up(-8,84,-9,2.1)],[.32,up(4,74,7,2.1)],[.44,up(-8,86,-9,2.1)],[.56,up(4,76,7,2.1)],[.68,up(-8,84,-8,2.1)],[.82,up(2,76,4,2)],[.96,rest],[1,rest]],rest),{duration:ms,iterations:Infinity,easing:'linear'}));
+    const pic=e.querySelector('svg'), y=v=>({transform:`translateY(${(-v*u).toFixed(1)}px)`}), hops=[[.02,y(0)]]; for(const q of [.14,.24,.44,.54,.74,.84])hops.push([q-.04,y(0)],[q,y(13)],[q+.04,y(0)]);
+    box._looks.push(pic.animate(pad(i,[[0,y(0)],...hops,[1,y(0)]],y(0)),{duration:ms,iterations:Infinity}));
+  });
+}
 const halt=box=>{clearTimeout(box._timer);box._round=(box._round||0)+1;box.classList.remove('behind');for(const e of box._team||[])if(!e._away)settle(e)};
 
-function put(e,subject,state,mode){
-  const note=state==='problem', key=subject+note+theme.bg; if(e._key!==key){e.querySelector('.pl').innerHTML=draw(subject,note);e._key=key}
-  e.className='mini '+state+(mode?' '+mode:'');
+function put(e,subject,state,mode,note=state==='problem'){
+  const key=subject+note+theme.bg; if(e._key!==key){e.querySelector('.pl').innerHTML=draw(subject,note);e._key=key}
+  e.className='mini '+state+(mode?' '+mode:'')+(e._gave?' gave':'');
 }
 function make(box,subject){const e=document.createElement('div');e.innerHTML='<div class="pl"></div>';e._subject=subject;e.setAttribute('role','img');box.append(e);return e}
 
 /* ---- a ticket's inspectors. h: the Reviewer's height; left, right: how far it reaches; low: where the title's top is; wide: room for a blurb */
 function show(box,readers,{h,left,right,low,wide,quiet,still,talk,leave}){
   const px={step:STEP*h,u:HIGH*h/TALL}, first=!box._minis, sized=box._tall!==h; box._minis??=new Map(); box._px=px; box._tall=h; box._play=!quiet; box.style.setProperty('--u',px.u);
-  if(leave){if(!box._left){box._left=true;halt(box);for(const e of box._minis.values()){if(leave==='carry'&&e._state==='problem')e.style.opacity=0;else{e.style.opacity=0;if(!calm.matches)e.animate([{opacity:1},{opacity:0}],{duration:420})&&play(e,film([jump(2)],0,px))}}box.querySelectorAll('.says').forEach(b=>b.remove())}return}
+  if(leave){if(!box._left){box._left=true;box._said=null;halt(box);for(const e of box._minis.values()){if(leave==='carry'&&e._state==='problem')e.style.opacity=0;else{e.style.opacity=0;if(!calm.matches)e.animate([{opacity:1},{opacity:0}],{duration:420})&&play(e,film([jump(2)],0,px))}}box.querySelectorAll('.says,.sheet').forEach(b=>b.remove());box._sheets?.clear();box._looks?.forEach(a=>a.cancel());box._looks=null}return}
   box._left=false; const now=new Set(readers.map(r=>r.subject)); let changed=false;
   for(const [k,e] of box._minis)if(!now.has(k)){e.remove();box._minis.delete(k);changed=true}
   const order=box._order=(box._order||[]).filter(k=>now.has(k)&&readers.find(r=>r.subject===k).state!=='working');
   for(const r of readers)if(r.state!=='working'&&!order.includes(r.subject))order.push(r.subject);
-  const busy=readers.filter(r=>r.state==='working'), at=r=>r.state==='working'?-(left+px.step*(busy.indexOf(r)+.5)):right+px.step*(order.indexOf(r.subject)+.5);
+  const busy=readers.filter(r=>r.state==='working'), pile=readers.some(r=>r.state==='problem')?PILE:0, heap=right+px.step*PILE/2;
+  const at=r=>r.state==='working'?-(left+px.step*(busy.indexOf(r)+.5)):right+px.step*(pile+order.indexOf(r.subject)+.5);
   if(box._team?.map(e=>e._subject).join()!==busy.map(r=>r.subject).join())changed=true;
   if(changed)halt(box);
+  const given=()=>order.map(k=>box._minis.get(k)).filter(e=>e&&e._state==='problem'&&e._gave);
   for(const r of readers){
     let e=box._minis.get(r.subject); const fresh=!e; if(fresh){e=make(box,r.subject);box._minis.set(r.subject,e)}
     const x=at(r), was=e._x??0, done=r.state!=='working', crossed=!fresh&&done&&e._state==='working', moves=!still&&!first&&!calm.matches;
     e._says=r.says; e.setAttribute('aria-label',about(r)); e.style.opacity=''; e.style.transform=`translate(${x.toFixed(1)}px,0)`; e._x=x;
     if(moves&&(fresh||crossed)){                                         // out from behind the Reviewer, or over to the other side
-      put(e,r.subject,'working',fresh?'':'over'); e._away=true; const mine=e._turn=(e._turn||0)+1;
+      const bad=r.state==='problem'; e._gave=false;                          // a red one stops at the pile and hands its paper over
+      e._away=true; put(e,r.subject,'working',fresh?'':'over'+(bad?' brings':''),bad); const mine=e._turn=(e._turn||0)+1;
       const d=(was-x)/px.step, ms=Math.max(500,Math.abs(d)*230);
-      play(e,film([run(0,ms),...(crossed?[jump(r.state==='fine'?2:1)]:[])],d,px)).then(()=>{if(mine!==e._turn)return;e._away=false;e._run=null;put(e,r.subject,e._state);if(crossed)box._talk?.();if(!done)next(box,300)},()=>{e._away=false});
-    }else if(!e._away||still){put(e,r.subject,r.state);if(moves&&!sized&&Math.abs(was-x)>1&&!e._away)play(e,film([run(0,350)],(was-x)/px.step,px)).then(()=>e._run=null,()=>{})}
+      const stop=(right+px.step*(PILE+.35)-x)/px.step, give=bad&&crossed;
+      if(give)setTimeout(()=>{if(mine!==e._turn||!e.isConnected||box._left)return;e._gave=true;e.classList.add('gave');papers(box,given(),heap,px.step*.6)},ms+420);
+      play(e,film([run(give?stop:0,ms),...(give?[wave(900,-1),run(0,Math.max(300,Math.abs(stop)*230)),jump(1)]:crossed?[jump(r.state==='fine'?2:1)]:[])],d,px)).then(()=>{if(mine!==e._turn)return;e._away=false;e._run=null;put(e,r.subject,e._state);if(crossed)box._talk?.();if(!done)next(box,300)},()=>{e._away=false});
+    }else if(!e._away||still){e._gave=r.state==='problem';put(e,r.subject,r.state);if(moves&&!sized&&Math.abs(was-x)>1&&!e._away)play(e,film([run(0,350)],(was-x)/px.step,px)).then(()=>e._run=null,()=>{})}
     e._state=r.state;
   }
   box._team=busy.map(r=>box._minis.get(r.subject));
   /* only bad news speaks. Several take turns */
   box._talk=()=>{
-    const red=talk?order.map(k=>box._minis.get(k)).filter(e=>e._state==='problem'&&!e._away):[], key=red.map(e=>e._subject+e._says+e._x).join('|')+low+wide+(calm.matches||''); if(box._said===key)return; box._said=key;
+    const red=order.map(k=>box._minis.get(k)).filter(e=>e._state==='problem'&&!e._away), looks=!busy.length&&!quiet&&order.every(k=>!box._minis.get(k)._away);
+    const key=[...red.map(e=>e._subject+e._says+e._x),low,wide,h,right,theme.bg,looks,talk,calm.matches].join('|'); if(box._said===key)return; box._said=key;
+    papers(box,red,heap); lookOver(box,looks?red:[],heap);
     box.querySelectorAll('.says').forEach(b=>b.remove());
-    red.forEach((e,i)=>{
+    if(talk)red.forEach((e,i)=>{
       if(calm.matches&&i)return; const b=document.createElement('div'), x=e._x; b.className='says'; b.textContent=e._says||WHO[e._subject][0]+' found a problem'; box.append(b); b.style.maxWidth=Math.max(90,wide)+'px';
       b.style.transform=`translate(${Math.min(x-14,right+Math.max(90,wide)-b.offsetWidth).toFixed(1)}px,${-low}px)`; const n=red.length;
-      if(n>1&&!calm.matches){const a=i/n,z=(i+1)/n,f=.012;b.animate([{opacity:0,offset:0},...(i?[{opacity:0,offset:a}]:[]),{opacity:1,offset:a+f},{opacity:1,offset:z-f},{opacity:0,offset:z},...(z<1?[{opacity:0,offset:1}]:[])],{duration:5500*n,iterations:Infinity})}
+      if(n>1&&!calm.matches){const a=i/n,z=(i+1)/n,f=.012;b.animate([{opacity:0,offset:0},...(i?[{opacity:0,offset:a}]:[]),{opacity:1,offset:a+f},{opacity:1,offset:z-f},{opacity:0,offset:z},...(z<1?[{opacity:0,offset:1}]:[])],{duration:LOOK*n,iterations:Infinity})}
     });
   };
-  box._talk(); if(first||changed)next(box,first?900:700);
+  box._talk(); fidget(box); if(first||changed)next(box,first?900:700);
 }
 const about=r=>WHO[r.subject][0]+': '+(r.says||SAYS[r.state]).replace(/^./,c=>c.toLowerCase());
+/* where the review is, in a few words */
+function stand(readers){
+  const n=readers.length, read=readers.filter(r=>r.state!=='working').length, bad=readers.filter(r=>r.state==='problem').length;
+  return read<n||!bad&&readers.some(r=>r.state==='done')?`${read} of ${n} done reading`:bad?`Checking ${bad} claim${bad>1?'s':''}`:'Trying it out';
+}
 /* the one that carries a note back along the line */
 function courier(e,subject,{h,running,flip}){
   if(!e._subject){e.innerHTML='<div class="mini"><div class="pl"></div></div>';e._subject=subject}
   e.style.setProperty('--u',HIGH*h/TALL); put(e.firstChild,subject,'problem',running?'running':''); e.firstChild.firstChild.style.transform=flip?'scaleX(-1)':'';
 }
-return {show,courier,about,WHO,SAYS,GAMES,
-  room:(n,h)=>n*STEP*h, tall:h=>HIGH*h, hand:{x:26*HIGH*200/TALL,y:-32*HIGH*200/TALL},
+return {show,courier,about,stand,WHO,SAYS,GAMES,
+  room:(n,h,pile)=>(n+(pile?PILE:0))*STEP*h, found:readers=>readers.some(r=>r.state==='problem'), tall:h=>HIGH*h, hand:{x:26*HIGH*200/TALL,y:-32*HIGH*200/TALL},
   under:t=>{const e=t.closest?.('.mini');return e&&e._subject?{name:WHO[e._subject][0],says:e._state==='problem'&&e._says||SAYS[e._state]}:null}};
 })();

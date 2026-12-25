@@ -2,6 +2,12 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-25 · Crew view: the Reviewer looks the papers over
+
+- An inspector that found a problem hands its paper to the Reviewer, who looks the papers over one at a time until it has decided (D-078).
+- Inspectors that are done move now and then, and the words under the title say how far the review is.
+- A reader that was done could go back to "still reading", because Orca forgets it. Crew view now remembers.
+
 ## 2026-12-25 · Lighter testing
 
 - A worker tests only what its own ticket changes. The Reviewer runs the full check at the end of each review, once per version (D-077).

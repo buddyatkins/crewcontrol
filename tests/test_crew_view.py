@@ -123,9 +123,9 @@ class Tickets(ModelCase):
             one = agent("Read T-1", state="done" if says is not None else "working") | {"lastAssistantMessage": says}
             return place(name or f"review-{number}-{subject}", bot="Reviewer", createdAt=NOW - minutes * MINUTE, agents=[one]) | fields
 
-        def readers(*places, events=()):
+        def readers(*places, events=(), memory=None):
             picture = self.draw(started(60), *events, ago("review_requested", 20, pr=7, head=A, ticket="T-1"),
-                                ago("review_started", 10, pr=7, head=A, ticket="T-1"), prs=[pr()], orca=orca(*places))
+                                ago("review_started", 10, pr=7, head=A, ticket="T-1"), prs=[pr()], orca=orca(*places), memory=memory)
             return [(r["subject"], r["state"], r["says"]) for t in picture["live"] for r in t["readers"]]
         self.assertEqual(readers(), [])
         self.assertEqual(readers(reader("design", "Result: fine\n\nnote · a.py:3"), reader("tests"),
@@ -136,6 +136,8 @@ class Tickets(ModelCase):
         for said, shown in (("Setup can erase the shared database **Blocker** · [try.md:37](x)", "Setup can erase the shared database"),
                             ("A ticket can expose private data - **Blocker** · [CLAUDE.md:111](x)", "A ticket can expose private data"),
                             ("Search shows an error blocker · `a.py:3` · x", "Search shows an error"),
+                            ("The docs describe old rules `blocker` · `a.md:3` · x", "The docs describe old rules"),
+                            ("Opening could break I've finished reviewing", "Opening could break"),
                             ("Notes disappear after saving", "Notes disappear after saving"),
                             ("word " * 40, "word " * 13 + "word…"), ("", None)):
             with self.subTest(said):
@@ -146,6 +148,13 @@ class Tickets(ModelCase):
         judged = ago("verdict", 25, ticket="T-1", pr=7, head=B, base_sha=C, verdict="FIX", round=1)
         self.assertEqual(readers(reader("tests", "Result: problem", minutes=30), reader("security", minutes=5), events=[judged]),
                          [("security", "working", None)])
+        # Orca forgets a reader soon after it's done. What it said still counts
+        said, gone, memory = reader("tests", "Result: problem: Nobody tests it"), {"agents": []}, {}
+        readers(said, reader("design"), memory=memory)
+        self.draw(started(60), prs=[pr()], orca=None, memory=memory)
+        self.assertEqual(readers(said | gone, reader("design") | gone, memory=memory),
+                         [("tests", "problem", "Nobody tests it"), ("design", "done", None)])
+        self.assertEqual(readers(reader("tests", minutes=1) | gone), [("tests", "working", None)])
 
     def test_newer_work_needs_a_retest(self):
         self.assertIsNotNone(self.ticket(verdict(), prs=[pr(base_sha=C)])["note"])

@@ -109,12 +109,13 @@ def features_of(designs, events):
 
 
 READER = re.compile(r"review-(\d+)-(correctness|tests|security|maintainability|design)(?:-\d+)?", re.IGNORECASE)
+STARTING = 3 * 60_000           # ms in which a new reader's workspace may still be empty
 SUBJECTS = ("correctness", "tests", "security", "maintainability", "design")
 RESULT = re.compile(r"^\W*result\W+(fine|problem)\b\W*(.*)$", re.IGNORECASE | re.MULTILINE)
 
 
 # Orca joins the lines of a message, so the report itself can follow on the same line
-REPORT = re.compile(r"\s+(?:[-–—*#>\d.]+\s*)*(?:blockers?|notes?|findings?)\b\W*\s[·|:\[(`]|\s[·|]\s|\s+[-–—*#>]*\*\*|\s\[|\s#", re.IGNORECASE)
+REPORT = re.compile(r"\s+(?:[-–—*#>`\d.]+\s*)*(?:blockers?|notes?|findings?)\b\W*\s[·|:\[(`]|\s+I(?:['’]ve| have| found| read| reviewed| checked)\b|\s[·|]\s|\s+[-–—*#>]*\*\*|\s\[|\s#", re.IGNORECASE)
 
 
 def reader_of(workspace):
@@ -230,6 +231,19 @@ class Crew:
         return (chats, only) if self.busy(chats) else (self.chats.get(crew, []), False)
 
 
+def read_before(workspace, memory, now):
+    """How far a reader was when Orca still showed it: soon after it's done, Orca drops it and keeps only its workspace.
+    `memory` holds what it said. Never seen, and not new any more: it's finished, but nobody knows how it went."""
+    subject, agents = reader_of(workspace)[1], workspace.get("agents") or []
+    name = f"read:{workspace.get('worktreeId')}:{workspace.get('createdAt')}"
+    if agents:
+        memory[name] = reading(subject, agents)
+    elif name not in memory or memory[name]["state"] == "working":
+        young = now - (workspace.get("createdAt") or 0) < STARTING
+        return name, {"subject": subject, "state": "working" if young else "done", "says": None}
+    return name, memory[name]
+
+
 # ---------------------------------------------------------------- the whole picture
 
 
@@ -283,6 +297,11 @@ def draw(readings, profile, now, midnight, memory):
     def seen(name):
         used.add(name)
         return memory.setdefault(name, now)
+
+    def recall(workspace):
+        name, was = read_before(workspace, memory, now)
+        used.add(name)
+        return was
 
     problem = getattr(readings.get("ledger"), "problem", None)
     events = [e for e in readings.get("ledger") or [] if isinstance(e.get("event"), str)]
@@ -624,7 +643,7 @@ def draw(readings, profile, now, midnight, memory):
         if entry["stage"] == REVIEW and crew.known:
             judged_at = max((ms(e.get("ts")) or 0 for e in lines if e["event"] == "verdict"), default=0)     # an earlier round's
             here_now = readers.get(number, {})
-            entry["readers"] = [reading(subject, here_now[subject].get("agents") or []) for subject in SUBJECTS
+            entry["readers"] = [recall(here_now[subject]) for subject in SUBJECTS
                                 if subject in here_now and (here_now[subject].get("createdAt") or now) > judged_at]
         url = f"https://github.com/{profile.repository}/pull/{number}" if number and profile.repository else None
         marks = board.tickets[key]
@@ -870,6 +889,8 @@ def draw(readings, profile, now, midnight, memory):
         "upkeep": {"done": sum(i["key"] in done for i in upkeep), "open": sum(i["key"] not in done for i in upkeep)},
         "refused": refused or None,
     }
+    if not crew.known:              # what the readers said is still true when Orca answers again
+        used |= {name for name in memory if str(name).startswith("read:")}
     for name in set(memory) - used:
         del memory[name]
     return picture, places
