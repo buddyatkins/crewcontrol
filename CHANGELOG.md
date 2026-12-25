@@ -4,8 +4,7 @@ Newest first. Each entry names the decisions it applies.
 
 ## 2026-12-25 · Lighter testing
 
-- Proposed, and waiting for the owner's 👍 (D-077).
-- A worker tests only what its own ticket changes. The Reviewer runs the full check at the end of each review, once per version.
+- A worker tests only what its own ticket changes. The Reviewer runs the full check at the end of each review, once per version (D-077).
 - Tickets are light or heavy. Light ones are built side by side, heavy ones one at a time.
 - App builds and simulators use the same queue as full checks. When tests fail while the Mac is overloaded, that's no failure and no pass: the check runs again, alone.
 - Every full check's log now ends with how busy the Mac was.

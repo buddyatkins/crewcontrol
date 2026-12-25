@@ -992,7 +992,7 @@ Not proven yet: that a bot shortened in the middle of a job keeps to its soul an
 Affects: `scripts/install_bots.py`, design.md The crews, runbook. Extends D-075.
 
 ### D-077 · Workers test their own change, the review runs the full check, and the Mac sets the pace
-Proposed · 2026-12-25 · from the owner's request
+Accepted · 2026-12-25 · owner
 
 A worker tests only what its own ticket changes. The Reviewer runs the full check, as the last step of the review. The Architect plans many light tickets and few heavy ones, and the Project Manager runs the light ones side by side and the heavy ones one at a time.
 
