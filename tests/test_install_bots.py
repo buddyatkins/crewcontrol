@@ -126,6 +126,11 @@ class InstallBotsTest(unittest.TestCase):
             self.assertIn(str(folders[name] / "SOUL.md"), said)
         self.assertEqual(len(read["Builder"]["hooks"]["SessionStart"]), 2)
         self.assertIn("Stop", read["Builder"]["hooks"])
+        old = json.loads(saved["Monitor"].read_text())             # an older note of ours is replaced, not doubled
+        old["hooks"]["SessionStart"][0]["hooks"][0]["command"] = "echo 'CrewControl: old note'"
+        saved["Monitor"].write_text(json.dumps(old))
+        run("--bots-dir", str(self.bots), "install", "--yes")
+        self.assertEqual(json.loads(saved["Monitor"].read_text()), read["Monitor"])
         before = {name: path.read_text() for name, path in saved.items()}
         run("--bots-dir", str(self.bots), "install", "--yes")      # a second time changes nothing
         self.assertEqual({name: path.read_text() for name, path in saved.items()}, before)

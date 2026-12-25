@@ -10,7 +10,7 @@ Orca only writes SOUL.md when it is missing, so `install` overwrites it on purpo
 after backing up any existing copy. It also adds the actions in
 bots/shared/blocked-actions.json to the deny list in the bot's .claude/settings.json,
 which holds even with full access. The bots with one chat for everything get a limit on
-its length, and every bot reads its soul again after a chat was shortened (D-076). Other
+its length, and every bot is told to check its soul and the record after a chat was shortened (D-076). Other
 settings there are kept.
 
 `./setup` runs all of this for you. The bots come from crew.toml. {{CREWCONTROL}} in a soul
@@ -230,9 +230,9 @@ def missing_blocks(folder, name=None):
 
 
 def reread_hook(folder):
-    """A bot's soul reaches it as a message, so only a summary is left once its chat is shortened."""
-    text = (f"{HOOK_MARK}this chat was just shortened, and your instructions with it. Before you do anything else, read "
-            f"{folder / 'SOUL.md'} again in full. Then read the crew state, the ledger and GitHub again for whatever you "
+    """Orca sends the soul again after a chat was shortened, but only with the next message. This covers the time until then."""
+    text = (f"{HOOK_MARK}this chat was just shortened. If you can't see your SOUL.md in full in this chat, read "
+            f"{folder / 'SOUL.md'} before you do anything else. Then read the crew state, the ledger and GitHub again for whatever you "
             "were doing. Go by those, not by the summary, and never do the same work twice.")
     return {"matcher": "compact", "hooks": [{"type": "command", "command": f"echo {shlex.quote(text)}"}]}
 
