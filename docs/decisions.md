@@ -1019,18 +1019,21 @@ Not proven yet: the limit of 8 for each core, because the load of a healthy full
 
 Affects: `bots/shared/worker.md`, Builder, Reviewer, Architect and Project Manager souls, `bots/release/set-up.md`, `takeover/crew.md`, ticket, plan and verdict templates, `heavy_run.py`, `local_checks.py`, `code_score.py`, `ledger.py`, design.md Who tests what. Extends D-027 and D-073.
 
-### D-078 · A red inspector hands its paper to the Reviewer
+### D-078 · The red inspectors queue at the Reviewer's desk
 Accepted · 2026-12-25 · owner
 
-In crew view, a reader that found a problem stops at the Reviewer on its way to the right and hands over its paper. When all have read, the Reviewer holds the papers up one at a time, again and again, until there's a verdict. The one whose paper it is hops, and only its words show. Those that are done make a small move now and then. The words under the title say where the review is: "3 of 5 done reading", "Checking 2 claims" or "Trying it out".
+In crew view, the readers that found a problem queue at the Reviewer's desk with their papers. When all have read, the first hands its paper over. The Reviewer lays it on the desk, bends down and goes over it line by line with a magnifying glass, looks up at whoever brought it, reads on and hands it back. That one goes to the end of the queue, and the next steps up, until there's a verdict. Meanwhile the first one acts out what's wrong, falls over, or climbs on another's shoulders. Only its words show. The words under the title say where the review is: "3 of 5 done reading", "Checking 2 claims" or "Trying it out".
 
-Why: the owner took this step for frozen, and the red lights for failed reviews. It can last long, because the Reviewer tests each claim itself.
+Why: the owner took this step for frozen, and the red lights for failed reviews. It can last long, because the Reviewer tests each claim itself. The Reviewer's own move has to make that clear, whatever the little ones do.
 
+- **One clock:** the Reviewer's loop (`check`) sets the time, and the queue follows it, so a paper is never in two places.
 - **Only while it's true:** nothing moves when the Reviewer is quiet or stale, or when the Mac is set to reduce motion.
 - **What a reader said is remembered** until the verdict, because Orca drops a reader soon after it's done. After a restart of the page that is lost, and the reader is shown as finished, without a colour.
 - **With five tickets or more** the words under the title stay as they were.
 
-Affects: `crew_view/page/inspectors.js`, `now.js`, `style.css`, `crew_view/model.py`, `crew_view/sample.py`. Extends D-074.
+Rejected by the owner: papers that float up to the Reviewer's eye, which was built first, and a Reviewer that walks along the row.
+
+Affects: `crew_view/page/inspectors.js`, `now.js`, `robots.js`, `crew-lib.js`, `crew/review.js`, `style.css`, `crew_view/model.py`, `crew_view/sample.py`. Extends D-074.
 
 ### D-079 · A ticket is checked on the side it changes, and the whole feature on everything
 Accepted · 2026-12-25 · owner

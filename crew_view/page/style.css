@@ -130,13 +130,11 @@ b{font-weight:700}
 .mini.fine .bulb{fill:#4fbd88}.mini.fine .glow{fill:#4fbd88}
 .mini.problem .bulb{fill:#ea5f50}.mini.problem .glow{fill:#ea5f50;opacity:.4}
 .mini.gave .note{display:none}
-.ins .sheet{position:absolute;left:calc(-10px*var(--u));bottom:calc(-12.5px*var(--u));width:calc(20px*var(--u));height:calc(25px*var(--u));z-index:1;pointer-events:none}
-.ins .sheet svg{left:0;bottom:0;width:100%;height:100%}
 .tok .now{color:var(--ink);font-weight:600}
 .mini.running .leg.l{animation:trot .32s linear infinite alternate}
 .mini.running .leg.r{animation:trot .32s linear infinite alternate-reverse}
 @keyframes trot{from{transform:rotate(-42deg)}to{transform:rotate(42deg)}}
-.says{position:absolute;left:0;bottom:0;width:max-content;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:max(14px,calc(14px*var(--s)));font-weight:600;line-height:1.45;padding:0 .55em;border-radius:4px;background:var(--stopSoft);color:var(--stopInk)}
+.says{transition:opacity .25s;position:absolute;left:0;bottom:0;width:max-content;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:max(14px,calc(14px*var(--s)));font-weight:600;line-height:1.45;padding:0 .55em;border-radius:4px;background:var(--stopSoft);color:var(--stopInk)}
 
 /* the four steps */
 .station{display:flex;align-items:baseline;gap:.45em;white-space:nowrap;font-size:max(17px,calc(20px*var(--s)));line-height:1.2}

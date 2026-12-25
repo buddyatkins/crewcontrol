@@ -13,7 +13,7 @@ Newest first. Each entry names the decisions it applies.
 
 ## 2026-12-25 · Crew view: the Reviewer looks the papers over
 
-- An inspector that found a problem hands its paper to the Reviewer, who looks the papers over one at a time until it has decided (D-078).
+- Inspectors that found a problem queue at the Reviewer's desk and hand over their papers. The Reviewer goes over each with a magnifying glass until it has decided. Meanwhile they act it out, or climb on each other's shoulders (D-078).
 - Inspectors that are done move now and then, and the words under the title say how far the review is.
 - A reader that was done could go back to "still reading", because Orca forgets it. Crew view now remembers.
 

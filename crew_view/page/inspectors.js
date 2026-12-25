@@ -1,14 +1,13 @@
 /* INSPECTORS: the Reviewer's five readers (D-074), small robots with a light on their head. Needs crew-lib.js and theme.js.
    At work they play on the Reviewer's left with a yellow light. Done, each runs over to the right: green is fine, red found a
-   problem. On its way a red one hands its paper to the Reviewer. Once all have read, the Reviewer looks the papers over, one at a time,
-   again and again until it has decided; whose paper it is speaks and hops. Pointing at any of them says who it is. After a FIX the red
-   ones carry their notes to the builder.
+   problem. The red ones queue at the Reviewer's desk. Once all have read, the first hands over its paper, acts out what's wrong while the
+   Reviewer goes over it (the pose `check` in crew/review.js, the same clock), gets it back and joins the end of the queue. Only the one
+   whose paper is on the desk speaks. Pointing at any of them says who it is. After a FIX the red ones carry their notes to the builder.
    The browser plays every move by itself (Web Animations), so the page can go on sleeping between its own frames. */
 const Inspectors=(()=>{
 const WHO={correctness:['Correctness','plan'],tests:['Tests','release'],security:['Security','watch'],maintainability:['Maintainability','manage'],design:['Design and docs','design']};
 const SAYS={working:'Reading',fine:'Fine',problem:'Found a problem',done:'Finished reading'};
 const TALL=84, HIGH=.58, STEP=.34;            // units from the feet to the light; its height and the room it takes, in heights of the Reviewer
-const LOOK=5500, PILE=1.25;                   // ms for one paper; the room for the papers, in steps
 const calm=matchMedia('(prefers-reduced-motion:reduce)');
 
 /* ---- one inspector, its feet at 0,0, looking right */
@@ -32,15 +31,15 @@ function draw(subject,note){
    Places are in steps: 0 is the place next to the Reviewer, -1 the one behind it. Heights are in units of the drawing */
 const FPS=24, S=Math.sin, PI=Math.PI, slow=q=>q*q*(3-2*q);
 const run=(to,ms)=>({to,ms,run:true}), hop=(to,ms=520,up=34)=>({to,ms,up}), roll=(to,ms=800,turns=1)=>({to,ms,up:12,turns}), wait=(ms,face)=>({ms,face}), wave=(ms,face)=>({ms,face,wave:true}), jump=(n=1)=>Array(n).fill(hop(undefined,400,20));
-function film(script,from,px,home=0,y0=0){
-  const body=[],l=[],r=[],arm=[]; let x=from,y=y0,face=1,ms=0;
+function film(script,from,px,home=0,end=1){                // end: which way it looks at rest
+  const body=[],l=[],r=[],arm=[]; let x=from,y=0,tip=0,face=end,ms=0;
   const put=(X,Y,a,swing,up)=>{body.push(`translate(${((X-home)*px.step).toFixed(1)}px,${(-Y*px.u).toFixed(1)}px) scaleX(${face}) rotate(${a.toFixed(1)}deg)`);l.push(`rotate(${swing.toFixed(0)}deg)`);r.push(`rotate(${(-swing).toFixed(0)}deg)`);arm.push(up)};
-  for(const m of script.flat()){
-    const to=m.to??x, y1=m.y??(m.up?0:y), n=Math.max(1,Math.round(m.ms/1000*FPS)); if(m.face)face=m.face;else if(Math.abs(to-x)>.05)face=to>x?1:-1;
-    for(let i=0;i<n;i++){const q=i/n,t=i/FPS; put(x+(to-x)*(m.run||m.wave?slow(q):q),y+(y1-y)*q+(m.up?4*m.up*q*(1-q):0)+(m.run?Math.abs(S(t*PI*6.4))*3:0),(m.turns||0)*360*slow(q)+(m.run?7:m.wave?S(t*PI*4)*5:0),m.run?S(t*PI*6.4)*42:m.up?26:0,m.up||m.wave?1:0)}
-    x=to; y=y1; ms+=n/FPS*1000;
+  for(const m of script.flat(3)){
+    const to=m.to??x, y1=m.y??(m.up?0:y), t1=m.tip??0, n=Math.max(1,Math.round(m.ms/1000*FPS)); if(m.face)face=m.face;else if(Math.abs(to-x)>.05)face=to>x?1:-1;
+    for(let i=0;i<n;i++){const q=i/n,t=i/FPS; put(x+(to-x)*(m.run||m.wave?slow(q):q),y+(y1-y)*q+(m.up?4*m.up*q*(1-q):0)+(m.run?Math.abs(S(t*PI*6.4))*3:0),tip+(t1-tip)*q+(m.turns||0)*360*slow(q)+(m.run?7:m.wave?S(t*PI*4)*5:0),m.run?S(t*PI*6.4)*42:m.up?26:0,m.up||m.wave?1:0)}
+    x=to; y=y1; tip=t1; ms+=n/FPS*1000;
   }
-  face=1; put(x,y,0,0,0);
+  face=end; put(x,y,0,0,0);
   const say=(list,f)=>list.map(v=>({transform:f?f(v):v}));
   return {ms,body:say(body),l:say(l),r:say(r),al:say(arm,v=>`rotate(${v?115:0}deg)`),ar:say(arm,v=>`rotate(${v?-75:0}deg)`)};
 }
@@ -51,7 +50,7 @@ function play(e,f){
 /* stops in the middle of a game and walks to where it should be */
 function settle(e,ms=260){
   const p=e.querySelector('.pl'), at=e._run?getComputedStyle(p).transform:'none'; e._run?.forEach(a=>a.cancel()); e._run=null;
-  if(at!=='none'&&!calm.matches)p.animate([{transform:at},{transform:'none'}],{duration:ms,easing:'ease-out'});
+  if(at!=='none'&&!calm.matches)p.animate([{transform:at},{transform:p.style.transform||'none'}],{duration:ms,easing:'ease-out'});
 }
 
 /* ---- the games. Each gives a script for every player; everyone ends where they began. n = how many play */
@@ -83,81 +82,100 @@ function fidget(box){
   if(box._fidget||calm.matches)return;
   box._fidget=setTimeout(async()=>{
     box._fidget=0; if(!box.isConnected||box._left)return;
-    const who=box._play&&!document.hidden&&page==='now'?[...box._minis.values()].filter(e=>e._state!=='working'&&!e._away&&!e._run&&!e._sheet):[];
+    const who=box._play&&!document.hidden&&page==='now'?[...box._minis.values()].filter(e=>e._state!=='working'&&!e._away&&!e._run&&!(box._open&&e===queued(box)[0])):[];
     if(who.length){const e=who[Math.floor(Math.random()*who.length)], acts=[[jump(2)],[wave(900,1),wave(600,-1)],[roll(undefined,800,1),jump(1)],[wait(500,-1),wait(400,1),jump(1)]];
-      try{await play(e,film(acts[Math.floor(Math.random()*acts.length)],0,box._px));e._run=null}catch{}}
+      try{await play(e,film(acts[Math.floor(Math.random()*acts.length)],0,box._px,0,e._face));e._run=null}catch{}}
     fidget(box);
   },900+1500*Math.random());
 }
-const sheet=()=>{const D=theme.line;return `<svg viewBox="-12 -15 24 30" aria-hidden="true">${B(-10,-13,20,26,theme.paper,2,`stroke="${D}" stroke-width="2"`)}${L('M-5.500-6.500h7M-5.500-1.500h11M-5.500 3.500h11M-5.500 8.500h6',D,1.8)}${C(5.5,-7.500,2.6,'#ea5f50')}</svg>`};
-/* the papers of the red ones between the Reviewer and them. `at` = the middle of the pile. fly: just handed over, from this far to the right */
-function papers(box,red,at,fly){
-  const u=box._px.u; box._sheets??=new Map();
-  for(const [k,s] of box._sheets)if(!red.some(e=>e._subject===k)){s.remove();box._sheets.delete(k)}
-  red.forEach((e,i)=>{let s=box._sheets.get(e._subject);const isNew=!s; if(isNew){s=document.createElement('div');s.className='sheet';box._sheets.set(e._subject,s);box.append(s)}
-    if(s._bg!==theme.bg){s.innerHTML=sheet();s._bg=theme.bg}
-    s._rest=`translate(${(at+(i%2?2:-2)*u).toFixed(1)}px,${(-(5+i*5)*u).toFixed(1)}px) rotate(${[-84,-97,-88,-95,-86][i%5]}deg)`; s.style.transform=s._rest;
-    if(isNew&&fly&&!calm.matches)s.animate([{transform:`translate(${(at+fly).toFixed(1)}px,${(-30*u).toFixed(1)}px) rotate(8deg)`},{transform:`translate(${(at+fly*.4).toFixed(1)}px,${(-78*u).toFixed(1)}px) rotate(-200deg) scale(1.5)`,offset:.5},{transform:s._rest}],{duration:620,easing:'ease-in-out'})});
+/* ---- the queue at the desk. What the first one does while its paper is checked; `n` = how many stand behind it */
+const fall=[{ms:420,tip:-90,y:-26},{ms:1100,tip:-90,y:-26},{ms:420,tip:0,y:0}];
+const ACTS={
+  drama:{play:()=>[[wave(900,-1),jump(1),wave(700,1),wave(500,-1),...fall,jump(2)]]},
+  shoulders:{from:1,tall:true,play:()=>[[wait(200,1),{to:1,ms:480,up:30,y:TOWER,face:1},{ms:2700,wave:true,face:-1},hop(0,520,20),wait(300,-1)],[wait(500,-1),{ms:2900,wave:true,face:-1}]]},
+  plead:{play:()=>[[jump(2),wave(800,-1),wait(300,1),wave(700,-1),roll(undefined,800,1),jump(2)]]},
+  chorus:{from:1,play:n=>Array(n+1).fill(0).map((_,i)=>[wait(i*160,-1),wave(900,-1),jump(2),wave(900,-1),jump(1)])},
+};
+const queued=box=>box._queue.map(k=>box._minis.get(k)).filter(Boolean);
+const goes=(box,e,script,from=0)=>play(e,film([script],from,box._px,0,-1)).then(()=>{e._run=null},()=>{});
+function closeDesk(box){
+  box._desk=(box._desk||0)+1; clearTimeout(box._bell); box._open=false; box.querySelectorAll('.says').forEach(b=>b.remove());
+  for(const e of box._minis?.values()||[])if(e._gave||e._state==='problem'&&e._run&&!e._away){e._gave=false;e.classList.remove('gave');settle(e)}
 }
-/* one paper after the other comes up to the Reviewer's eye, is read, and goes back */
-function lookOver(box,red,at){
-  box._looks?.forEach(a=>a.cancel()); box._looks=[]; for(const e of box._minis.values())e._sheet=false;
-  if(!red.length||calm.matches)return;
-  const u=box._px.u, n=red.length, ms=LOOK*n, pad=(i,frames,home)=>[...(i?[{...home,offset:0}]:[]),...frames.map(([q,f])=>({...f,offset:Math.min(1,(i+q)/n)})),...(i<n-1?[{...home,offset:1}]:[])];
-  red.forEach((e,i)=>{
-    e._sheet=true; const s=box._sheets.get(e._subject), up=(x,y,r,z)=>({transform:`translate(${(at+x*u).toFixed(1)}px,${(-y*u).toFixed(1)}px) rotate(${r}deg) scale(${z})`,zIndex:3}), rest={transform:s._rest,zIndex:1};
-    box._looks.push(s.animate(pad(i,[[0,rest],[.1,up(4,78,8,2)],[.2,up(-8,84,-9,2.1)],[.32,up(4,74,7,2.1)],[.44,up(-8,86,-9,2.1)],[.56,up(4,76,7,2.1)],[.68,up(-8,84,-8,2.1)],[.82,up(2,76,4,2)],[.96,rest],[1,rest]],rest),{duration:ms,iterations:Infinity,easing:'linear'}));
-    const pic=e.querySelector('svg'), y=v=>({transform:`translateY(${(-v*u).toFixed(1)}px)`}), hops=[[.02,y(0)]]; for(const q of [.14,.24,.44,.54,.74,.84])hops.push([q-.04,y(0)],[q,y(13)],[q+.04,y(0)]);
-    box._looks.push(pic.animate(pad(i,[[0,y(0)],...hops,[1,y(0)]],y(0)),{duration:ms,iterations:Infinity}));
-  });
+function openDesk(box,{blurb,clock}){
+  closeDesk(box); const mine=box._desk, MS=LOOP.check, here=()=>mine===box._desk&&box.isConnected; if(!box._queue.length)return;
+  if(calm.matches){const e=queued(box)[0];e._gave=true;e.classList.add('gave');blurb(e);return}
+  box._open=true; blurb(queued(box)[0]); let last;
+  const later=(ms,f)=>{box._bell=setTimeout(()=>{if(here())f()},Math.max(0,ms))};
+  const turn=()=>{
+    const p=document.hidden||page!=='now'?undefined:clock?.(); if(p===undefined)return later(400,turn);
+    if(p>.05){                                                                // come in halfway: the Reviewer may have the paper already
+      const e=queued(box)[0], has=p>=CHECK.take&&p<CHECK.give; if(e&&has){e._gave=true;e.classList.add('gave')}
+      return later((p<CHECK.take?CHECK.take-p:has?CHECK.give-p:1-p)*MS+20,()=>{if(e&&e._gave){e._gave=false;e.classList.remove('gave')}turn()});
+    }
+    const t0=performance.now()-p*MS, when=(q,f)=>later(t0+q*MS-performance.now(),f), row=queued(box), first=row[0], n=row.length-1; if(!first)return;
+    const can=Object.keys(ACTS).filter(a=>(ACTS[a].from||0)<=n&&a!==last), act=ACTS[last=can[Math.floor(Math.random()*can.length)]], says=blurb(first);
+    goes(box,first,[{to:-.3,ms:260,run:true},wave((CHECK.take-p)*MS-160,-1)]);          // holds it out
+    when(CHECK.take+.012,()=>{
+      first._gave=true; first.classList.add('gave');
+      goes(box,first,[run(0,300),wait(350,-1)],-.3).then(()=>{if(!here()||!first._gave)return;if(act.tall&&says)says.style.opacity=0;act.play(n).forEach((script,i)=>row[i]&&goes(box,row[i],script))});
+      when(CHECK.give-.08,()=>{
+        if(says)says.style.opacity=''; goes(box,first,[{to:-.3,ms:260,run:true},wave(420,-1)]);
+        when(CHECK.give,()=>{
+          first._gave=false; first.classList.remove('gave'); if(!n){goes(box,first,[run(0,250),jump(1)],-.3);return when(1,turn)}
+          says?.remove(); box._queue.push(box._queue.shift());                       // to the end of the queue; the others move up
+          queued(box).forEach((e,i)=>{const x=box._first+box._px.step*i, d=(e._x-x)/box._px.step-(e===first?.3:0);e._x=x;e.style.transform=`translate(${x.toFixed(1)}px,0)`;goes(box,e,e===first?[{to:0,ms:760,up:46}]:[wait(80,-1),run(0,420)],d)});
+          when(1,turn);
+        });
+      });
+    });
+  };
+  turn();
 }
 const halt=box=>{clearTimeout(box._timer);box._round=(box._round||0)+1;box.classList.remove('behind');for(const e of box._team||[])if(!e._away)settle(e)};
 
 function put(e,subject,state,mode,note=state==='problem'){
   const key=subject+note+theme.bg; if(e._key!==key){e.querySelector('.pl').innerHTML=draw(subject,note);e._key=key}
+  e._face=state==='problem'&&!mode?-1:1; if(e._subject)e.querySelector('.pl').style.transform=e._face<0?'scaleX(-1)':'';     // in the queue it looks at the Reviewer
   e.className='mini '+state+(mode?' '+mode:'')+(e._gave?' gave':'');
 }
 function make(box,subject){const e=document.createElement('div');e.innerHTML='<div class="pl"></div>';e._subject=subject;e.setAttribute('role','img');box.append(e);return e}
 
 /* ---- a ticket's inspectors. h: the Reviewer's height; left, right: how far it reaches; low: where the title's top is; wide: room for a blurb */
-function show(box,readers,{h,left,right,low,wide,quiet,still,talk,leave}){
+function show(box,readers,{h,left,right,low,wide,quiet,still,talk,leave,clock}){
   const px={step:STEP*h,u:HIGH*h/TALL}, first=!box._minis, sized=box._tall!==h; box._minis??=new Map(); box._px=px; box._tall=h; box._play=!quiet; box.style.setProperty('--u',px.u);
-  if(leave){if(!box._left){box._left=true;box._said=null;halt(box);for(const e of box._minis.values()){if(leave==='carry'&&e._state==='problem')e.style.opacity=0;else{e.style.opacity=0;if(!calm.matches)e.animate([{opacity:1},{opacity:0}],{duration:420})&&play(e,film([jump(2)],0,px))}}box.querySelectorAll('.says,.sheet').forEach(b=>b.remove());box._sheets?.clear();box._looks?.forEach(a=>a.cancel());box._looks=null}return}
+  if(leave){if(!box._left){box._left=true;box._said=null;halt(box);closeDesk(box);for(const e of box._minis.values()){if(leave==='carry'&&e._state==='problem')e.style.opacity=0;else{e.style.opacity=0;if(!calm.matches)e.animate([{opacity:1},{opacity:0}],{duration:420})&&play(e,film([jump(2)],0,px))}}}return}
   box._left=false; const now=new Set(readers.map(r=>r.subject)); let changed=false;
   for(const [k,e] of box._minis)if(!now.has(k)){e.remove();box._minis.delete(k);changed=true}
   const order=box._order=(box._order||[]).filter(k=>now.has(k)&&readers.find(r=>r.subject===k).state!=='working');
   for(const r of readers)if(r.state!=='working'&&!order.includes(r.subject))order.push(r.subject);
-  const busy=readers.filter(r=>r.state==='working'), pile=readers.some(r=>r.state==='problem')?PILE:0, heap=right+px.step*PILE/2;
-  const at=r=>r.state==='working'?-(left+px.step*(busy.indexOf(r)+.5)):right+px.step*(pile+order.indexOf(r.subject)+.5);
+  const busy=readers.filter(r=>r.state==='working'), bad=k=>readers.find(r=>r.subject===k).state==='problem';
+  box._queue=(box._queue||[]).filter(k=>order.includes(k)&&bad(k)); for(const k of order)if(bad(k)&&!box._queue.includes(k))box._queue.push(k);
+  box._first=right+px.step*.5; const row=[...box._queue,...order.filter(k=>!bad(k))];
+  const at=r=>r.state==='working'?-(left+px.step*(busy.indexOf(r)+.5)):box._first+px.step*row.indexOf(r.subject);
   if(box._team?.map(e=>e._subject).join()!==busy.map(r=>r.subject).join())changed=true;
   if(changed)halt(box);
-  const given=()=>order.map(k=>box._minis.get(k)).filter(e=>e&&e._state==='problem'&&e._gave);
   for(const r of readers){
     let e=box._minis.get(r.subject); const fresh=!e; if(fresh){e=make(box,r.subject);box._minis.set(r.subject,e)}
     const x=at(r), was=e._x??0, done=r.state!=='working', crossed=!fresh&&done&&e._state==='working', moves=!still&&!first&&!calm.matches;
     e._says=r.says; e.setAttribute('aria-label',about(r)); e.style.opacity=''; e.style.transform=`translate(${x.toFixed(1)}px,0)`; e._x=x;
     if(moves&&(fresh||crossed)){                                         // out from behind the Reviewer, or over to the other side
-      const bad=r.state==='problem'; e._gave=false;                          // a red one stops at the pile and hands its paper over
-      e._away=true; put(e,r.subject,'working',fresh?'':'over'+(bad?' brings':''),bad); const mine=e._turn=(e._turn||0)+1;
+      e._gave=false; e._away=true; put(e,r.subject,'working',fresh?'':'over',r.state==='problem'); const mine=e._turn=(e._turn||0)+1;
       const d=(was-x)/px.step, ms=Math.max(500,Math.abs(d)*230);
-      const stop=(right+px.step*(PILE+.35)-x)/px.step, give=bad&&crossed;
-      if(give)setTimeout(()=>{if(mine!==e._turn||!e.isConnected||box._left)return;e._gave=true;e.classList.add('gave');papers(box,given(),heap,px.step*.6)},ms+420);
-      play(e,film([run(give?stop:0,ms),...(give?[wave(900,-1),run(0,Math.max(300,Math.abs(stop)*230)),jump(1)]:crossed?[jump(r.state==='fine'?2:1)]:[])],d,px)).then(()=>{if(mine!==e._turn)return;e._away=false;e._run=null;put(e,r.subject,e._state);if(crossed)box._talk?.();if(!done)next(box,300)},()=>{e._away=false});
-    }else if(!e._away||still){e._gave=r.state==='problem';put(e,r.subject,r.state);if(moves&&!sized&&Math.abs(was-x)>1&&!e._away)play(e,film([run(0,350)],(was-x)/px.step,px)).then(()=>e._run=null,()=>{})}
+      play(e,film([run(0,ms),...(crossed?[jump(r.state==='fine'?2:1)]:[])],d,px,0,r.state==='problem'?-1:1)).then(()=>{if(mine!==e._turn)return;e._away=false;e._run=null;put(e,r.subject,e._state);if(crossed)box._talk?.();if(!done)next(box,300)},()=>{e._away=false});
+    }else if(!e._away||still){put(e,r.subject,r.state);if(moves&&!sized&&Math.abs(was-x)>1&&!e._away)play(e,film([run(0,350)],(was-x)/px.step,px,0,e._face)).then(()=>e._run=null,()=>{})}
     e._state=r.state;
   }
   box._team=busy.map(r=>box._minis.get(r.subject));
-  /* only bad news speaks. Several take turns */
+  /* once all have read, the desk opens. Only bad news speaks, and only the one whose paper it is */
   box._talk=()=>{
-    const red=order.map(k=>box._minis.get(k)).filter(e=>e._state==='problem'&&!e._away), looks=!busy.length&&!quiet&&order.every(k=>!box._minis.get(k)._away);
-    const key=[...red.map(e=>e._subject+e._says+e._x),low,wide,h,right,theme.bg,looks,talk,calm.matches].join('|'); if(box._said===key)return; box._said=key;
-    papers(box,red,heap); lookOver(box,looks?red:[],heap);
-    box.querySelectorAll('.says').forEach(b=>b.remove());
-    if(talk)red.forEach((e,i)=>{
-      if(calm.matches&&i)return; const b=document.createElement('div'), x=e._x; b.className='says'; b.textContent=e._says||WHO[e._subject][0]+' found a problem'; box.append(b); b.style.maxWidth=Math.max(90,wide)+'px';
-      b.style.transform=`translate(${Math.min(x-14,right+Math.max(90,wide)-b.offsetWidth).toFixed(1)}px,${-low}px)`; const n=red.length;
-      if(n>1&&!calm.matches){const a=i/n,z=(i+1)/n,f=.012;b.animate([{opacity:0,offset:0},...(i?[{opacity:0,offset:a}]:[]),{opacity:1,offset:a+f},{opacity:1,offset:z-f},{opacity:0,offset:z},...(z<1?[{opacity:0,offset:1}]:[])],{duration:LOOK*n,iterations:Infinity})}
-    });
+    const looks=!busy.length&&!quiet&&order.every(k=>!box._minis.get(k)._away), key=[...[...box._queue].sort().map(k=>k+box._minis.get(k)._says),low,wide,h,right,looks,talk,still,calm.matches].join('|'); if(box._said===key)return; box._said=key;
+    const blurb=e=>{
+      box.querySelectorAll('.says').forEach(b=>b.remove()); if(!talk||!e)return null;
+      const b=document.createElement('div'); b.className='says'; b.textContent=e._says||WHO[e._subject][0]+' found a problem'; box.append(b); b.style.maxWidth=Math.max(90,wide)+'px';
+      b.style.transform=`translate(${Math.min(box._first-14,right+Math.max(90,wide)-b.offsetWidth).toFixed(1)}px,${-low}px)`; return b;
+    };
+    if(looks)openDesk(box,{blurb,clock});else{closeDesk(box);blurb(queued(box).filter(e=>!e._away).pop())}
   };
   box._talk(); fidget(box); if(first||changed)next(box,first?900:700);
 }
@@ -173,6 +191,6 @@ function courier(e,subject,{h,running,flip}){
   e.style.setProperty('--u',HIGH*h/TALL); put(e.firstChild,subject,'problem',running?'running':''); e.firstChild.firstChild.style.transform=flip?'scaleX(-1)':'';
 }
 return {show,courier,about,stand,WHO,SAYS,GAMES,
-  room:(n,h,pile)=>(n+(pile?PILE:0))*STEP*h, found:readers=>readers.some(r=>r.state==='problem'), tall:h=>HIGH*h, hand:{x:26*HIGH*200/TALL,y:-32*HIGH*200/TALL},
+  room:(n,h)=>n*STEP*h, checks:readers=>readers.every(r=>r.state!=='working')&&readers.some(r=>r.state==='problem'), found:readers=>readers.some(r=>r.state==='problem'), tall:h=>HIGH*h, hand:{x:26*HIGH*200/TALL,y:-32*HIGH*200/TALL},
   under:t=>{const e=t.closest?.('.mini');return e&&e._subject?{name:WHO[e._subject][0],says:e._state==='problem'&&e._says||SAYS[e._state]}:null}};
 })();
