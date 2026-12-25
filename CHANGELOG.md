@@ -2,6 +2,12 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-25 · Crew view on your iPhone
+
+- Say "show crew view on my iPhone" and scan the code that opens on the Mac. It can go on the Home Screen like an app (D-080).
+- It only shows. It's off until you ask, and `./crew-view phone off` ends the link for good.
+- Tried on a simulated iPhone. Not tried yet: a real one, and Tailscale for away from home.
+
 ## 2026-12-25 · Lighter testing
 
 - A worker tests only what its own ticket changes. The Reviewer runs the full check at the end of each review, once per version (D-077).

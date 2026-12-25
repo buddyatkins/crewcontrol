@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from crew_view import launch, server
+from crew_view import launch, phone, server
 from tests.test_snapshot import PROFILE
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -154,6 +154,29 @@ class Pages(Folder):
         self.assertEqual(urls, [f"http://127.0.0.1:{self.first + n}" for n in (1, 2, 3)])
         self.assertEqual(self.run_it("stop", "bill")["stopped"], ["Bill"])
         self.assertEqual(len(self.run_it("status")["pages"]), 2)
+
+    def test_the_phone_link_lasts_until_it_is_switched_off(self):
+        self.add("Bill")
+        plain = self.run_it()
+        self.assertNotIn("phone", plain)
+        page = self.run_it("phone", "bill")
+        path, record = self.record()
+        kept = path.with_suffix(".phone")
+        settings = phone.read(kept)
+        self.assertEqual((page["state"], page["url"], page["phone"]), ("restarted", plain["url"], plain["url"] + "/phone"))
+        self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
+        command = subprocess.run(["/bin/ps", "-ww", "-o", "command=", "-p", str(record["pid"])], capture_output=True, text=True)
+        self.assertNotIn(settings["key"], json.dumps(page) + path.read_text() + command.stdout)
+        self.assertTrue(launch.in_use(settings["port"]))
+        self.assertEqual(self.run_it("phone")["state"], "running")
+        self.run_it("stop")
+        self.assertFalse(launch.in_use(settings["port"]))
+        self.assertIn("phone", self.run_it())                       # an icon on the phone still works
+        self.assertEqual(phone.read(kept), settings)
+        self.assertEqual(self.run_it("phone", "off")["off"], ["Bill"])
+        self.assertFalse(kept.exists() or launch.in_use(settings["port"]))
+        self.assertEqual([p.get("phone") for p in self.run_it("status")["pages"]], [None])
+        self.assertEqual(self.run_it("phone", "off")["off"], [])
 
     def test_stops_only_the_app_with_exactly_that_name(self):
         self.add("Bill"), self.add("Bill splitter")
@@ -456,6 +479,49 @@ class Readings(unittest.TestCase):
         connection.close()
         self.assertTrue(launch.answers({"port": port, "copy": "mark"}))
         self.assertFalse(launch.answers({"port": port, "copy": "other"}))
+
+    def test_a_phone_needs_the_key_and_can_only_look(self):
+        self.watcher.picture = {"live": [{"id": "T-1"}]}
+        settings = {"key": "k" * 22, "port": 1}
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.phone_handler(self.watcher, settings))
+        threading.Thread(target=web.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+
+        def ask(method, path):
+            connection = http.client.HTTPConnection("127.0.0.1", web.server_address[1], timeout=5)
+            connection.request(method, path, '{"what": "builder", "name": "T-1"}' if method == "POST" else None,
+                               {"Host": "a-mac.local", "Content-Type": "application/json"})
+            answer = connection.getresponse()
+            answer.read()
+            connection.close()
+            return answer.status
+
+        key = settings["key"]
+        for path in server.FILES:
+            self.assertEqual(ask("GET", f"/{key}{path}"), 200)
+        self.assertEqual(ask("GET", f"/{key}/state"), 200)
+        for path in ("/", "/state", f"/{key}", f"/{key}x/state", f"/{key[1:]}/state", f"/{key}/phone", f"/{key}/../server.py"):
+            self.assertEqual(ask("GET", path), 404, path)
+        with mock.patch.object(self.watcher, "open") as opened:
+            self.assertEqual(ask("POST", f"/{key}/open"), 403)
+        opened.assert_not_called()
+
+    def test_the_code_page_has_a_way_for_home_and_one_for_tailscale(self):
+        answers = {"--get": "A-Mac", "ip": "100.64.0.7", "-l": "UE5H"}
+        with mock.patch.object(phone, "said", lambda *command, **_: answers[command[1]]):
+            page = phone.page({"key": "k" * 22, "port": 9}).decode()
+        for link in ("http://A-Mac.local:9/", "http://100.64.0.7:9/"):
+            self.assertIn(f'<a href="{link}{"k" * 22}/">', page)
+        with mock.patch.object(phone, "said", lambda *command, **_: "A-Mac" if "--get" in command else ""):
+            page = phone.page({"key": "k" * 22, "port": 9}).decode()
+        self.assertNotIn("Tailscale", page)
+        self.assertNotIn("<img", page)
+
+    def test_the_page_works_below_the_key(self):
+        """An address that starts with a slash would lose the phone's key."""
+        for path in (ROOT / "crew_view" / "page").rglob("*.*"):
+            self.assertNotRegex(path.read_text(), r"""(?:src=|href=|fetch\()["']/""", path.name)
 
     def test_help_needs_nothing(self):
         with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit):

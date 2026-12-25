@@ -49,7 +49,7 @@ Tell the Product Owner, in your own words:
 | Start something new | "I want an app that splits bills" |
 | Report a bug | "The total is wrong when I add a tip" |
 | Know what's happening | "Where does everything stand?" |
-| Watch the crew at work | "Show crew view" |
+| Watch the crew at work | "Show crew view", or "Show crew view on my iPhone" |
 | Change your mind, even while it's being built | "Make it a list, not a calendar" |
 | Drop an idea | "Cancel the dark mode idea" |
 | Turn the computer off later | "Wrap up" |

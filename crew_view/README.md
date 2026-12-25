@@ -19,11 +19,25 @@ Ask an agent in the CrewControl project: **"Show crew view."** Or type this in a
 | `./crew-view --open` | Also opens it in your browser |
 | `./crew-view status` | Which pages are running |
 | `./crew-view stop` | Stops them all. Add an app's name to stop one. |
+| `./crew-view phone` | Lets your iPhone watch too. See below. |
 | `./crew-view demo` | An invented crew at work. Nothing in it is real. |
 
 The page keeps running in the background until you stop it or the Mac restarts. It never starts by itself. After an update of the crew, run `./crew-view` again: it then shows the newest version.
 
-Only this Mac can open the page. For an agent: add `--json` to any of these.
+Only this Mac can open the page, unless you switch on watching from your iPhone. For an agent: add `--json` to any of these.
+
+## On your iPhone
+
+1. Ask an agent: **"Show crew view on my iPhone."** Or type `./crew-view phone --open`. A page with a code opens on this Mac.
+2. Open the iPhone's Camera, point it at the code and tap the link.
+3. To keep it: in Safari, tap the button left of the address, then Share, View More and **Add to Home Screen**. On an older iPhone, Share is at the bottom of the screen. It then opens like an app.
+
+- **It only shows.** Chats and questions open on your Mac. The iPhone shows the Now view, without Project.
+- **Your Mac has to be on and awake,** with crew view running. After a restart of the Mac, start crew view again. The link and the icon stay the same.
+- **At home,** the iPhone has to be on the same Wi-Fi as the Mac.
+- **Away from home,** you need Tailscale, a separate app that connects your own devices privately. Install it on the Mac and the iPhone, and sign in to the same account on both. Then open the code page again: it shows a second code that works anywhere. This part hasn't been tried with a real Tailscale yet.
+- **Keep the link to yourself.** Whoever has it and can reach your Mac can watch. At home the page isn't encrypted, so use it on Wi-Fi you trust.
+- **To end it,** type `./crew-view phone off`. The old link never works again.
 
 ## The Originals
 
@@ -69,6 +83,7 @@ The page keeps showing the last thing it knew, and says what it can't read.
 | The app hasn't been added to Orca, or isn't on GitHub yet | Nothing, while the app is still being set up |
 | A mistake in the settings | Ask an agent to correct it. The message says where it is. |
 | The page lost its connection | Run `./crew-view` again |
+| The iPhone can't reach your Mac | Wake the Mac, check that both are on the same Wi-Fi, and run `./crew-view` again |
 | There are no apps yet | Tell the Product Owner about your first app. Until then, try the demo. |
 
 An app without GitHub or Linear is fine. The page then leaves those out.

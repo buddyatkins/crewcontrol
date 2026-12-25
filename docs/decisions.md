@@ -1019,6 +1019,22 @@ Not proven yet: the limit of 8 for each core, because the load of a healthy full
 
 Affects: `bots/shared/worker.md`, Builder, Reviewer, Architect and Project Manager souls, `bots/release/set-up.md`, `takeover/crew.md`, ticket, plan and verdict templates, `heavy_run.py`, `local_checks.py`, `code_score.py`, `ledger.py`, design.md Who tests what. Extends D-027 and D-073.
 
+### D-080 · Crew view on the owner's iPhone, through a private link
+Accepted · 2026-12-25 · lead agent · from the owner's request to watch from an iPhone
+
+`./crew-view phone` lets a phone open the same page. The Mac shows a code to scan, and the page can go on the Home Screen like an app.
+
+- **Off until the owner asks.** Then it stays on for that app, so the icon keeps working, until `./crew-view phone off`. That throws the link away.
+- **A separate port, with a long random key in the address.** Without the key it answers nothing. The key is in a file only the owner's account can read, and is never printed in a chat.
+- **The phone can only look.** Chats are in Orca on the Mac, so a click there would open something nobody sees.
+- **At home over Wi-Fi, elsewhere through Tailscale** if the owner installs it. At home the page isn't encrypted.
+
+Rejected: a native app, which the owner doesn't need; a public web address, which would put the crew's work on the internet; and a password, which is more to type and no safer than the key.
+
+Not proven yet: a real iPhone, and Tailscale. The Project view has no phone layout.
+
+Affects: `crew-view`, `crew_view/`, AGENTS.md, README.md, the runbook, design.md Oversight and the Product Owner's soul. Extends D-060.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

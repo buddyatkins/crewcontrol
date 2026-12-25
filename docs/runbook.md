@@ -204,7 +204,7 @@ Stopping, power cuts, bugs and cancelling have never been tried with live bots. 
 |---|---|
 | Start something new | Open a chat with the Product Owner. One chat per idea works best. |
 | Know what's happening, or what needs you | Ask the Product Owner, in any chat |
-| Watch the crew at work | Tell the Product Owner "show crew view". You get a live page, which stays on until you say "close crew view" or the Mac restarts. It only reads, and uses no AI. |
+| Watch the crew at work | Tell the Product Owner "show crew view". You get a live page, which stays on until you say "close crew view" or the Mac restarts. It only reads, and uses no AI. To watch from your phone, say "show crew view on my iPhone" and scan the code. |
 | Report a bug | Tell the Product Owner what's wrong, in your own words. There's no design to approve. You still give the final OK before the fix goes live. |
 | Change your mind | Say what should be different, while it's being built or on the final card. Work on that idea is parked, it goes back to the design, and nothing goes on until a new plan is approved. |
 | Cancel something | Tell the Product Owner, at any stage. It checks that you mean it, then has the work stopped and cleaned up. Nothing is deleted. If it's on staging, the Release bot takes it back out. If it's already live, taking it out is a new idea. |

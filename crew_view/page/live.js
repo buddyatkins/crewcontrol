@@ -5,10 +5,10 @@ let version=-1, applying=false, waitingPicture=null, lastPicture=null;
 
 async function poll(){
   try{
-    const r=await fetch('/state',{cache:'no-store'}), got=await r.json();
+    const r=await fetch('state',{cache:'no-store',signal:AbortSignal.timeout(1e4)}), got=await r.json();
     if(!r.ok||!got.picture) throw 0;
     lost=0; if(got.version!==version){version=got.version;take(got.picture)}
-  }catch{ if(M&&++lost===3){version=-1;take({...lastPicture,down:[{source:'crew view',since:Date.now()-lost*EVERY,why:'The page lost its connection. Is crew view still running?'},...list(lastPicture.down)]},true)} else if(!M&&++lost===5) $('#waiting').textContent='Crew view isn’t running' }
+  }catch{ if(M&&++lost===3){version=-1;take({...lastPicture,down:[{source:'crew view',since:Date.now()-lost*EVERY,why:afar?'This page can’t reach your Mac. Is it on and awake, and is crew view running?':'The page lost its connection. Is crew view still running?'},...list(lastPicture.down)]},true)} else if(!M&&++lost===5) $('#waiting').textContent=afar?'Can’t reach your Mac':'Crew view isn’t running' }
   setTimeout(poll,EVERY);
 }
 let lost=0;
@@ -119,7 +119,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!away)l
 /* ================================================================ ADDRESS AND KEYS */
 function keepAddress(push){const h='#'+page+(opened&&page==='project'?'/'+opened:'');if(location.hash!==h)history[push?'pushState':'replaceState'](null,'',h)}
 function openAddress(){
-  const [v,f]=location.hash.slice(1).split('/'), into=v==='project'&&innerWidth>=700;
+  const [v,f]=location.hash.slice(1).split('/'), into=v==='project'&&innerWidth>=700&&innerHeight>=500;
   finish(); pop.hidden=true; page=into?'project':'now'; opened=into?f||null:null;
   set('seg',into?1:0); render(); hideNow(into); $('#dial').hidden=!into; if(into) drawDial(true);
 }
@@ -131,7 +131,7 @@ let rz;addEventListener('resize',()=>{cancelAnimationFrame(rz);rz=requestAnimati
 
 /* ================================================================ DETAILS AND TIPS */
 function detail(ev,title,facts,btns,who){
-  ev.stopPropagation();
+  ev.stopPropagation(); if(afar) btns=btns.filter(([name,to])=>typeof to==='string'||name==='Close'||(name==='In project'&&!geo.phone));
   pop.innerHTML=`${who?'<span class="who"></span>':''}<h3>${esc(title)}</h3>${facts.map(f=>`<p>${esc(f)}</p>`).join('')}<div class="do">${btns.map(([name,to])=>typeof to==='string'&&/^https:\/\//.test(to)?`<a href="${esc(to)}" target="_blank" rel="noopener">${name}</a>`:`<button>${name}</button>`).join('')}</div>`;
   Robots.unmount(face); if(who){pop.firstChild.append(face);mount(face,{...who,h:64,flip:false,still:true})}
   pop.hidden=false; const r=ev.currentTarget.getBoundingClientRect(), b=pop.getBoundingClientRect();
@@ -165,7 +165,7 @@ function ring(){if(callMe) chime()}
 
 /* ================================================================ START */
 const root=$('#dial').attachShadow({mode:'open'});
-root.innerHTML='<link rel="stylesheet" href="/dial.css"><div id="stage"><svg id="art"></svg><div id="page"></div><div id="pop" hidden></div></div><div id="tip" hidden></div>';
+root.innerHTML='<link rel="stylesheet" href="dial.css"><div id="stage"><svg id="art"></svg><div id="page"></div><div id="pop" hidden></div></div><div id="tip" hidden></div>';
 dial=makeDial(root,{open:x=>{opened=x;drawDial();keepAddress(true)},chat:id=>openStale({id})});
 setInterval(()=>{if(M&&!busyTweens()) render()},3e4);      // the times keep counting
 poll();

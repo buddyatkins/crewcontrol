@@ -6,6 +6,7 @@
 #   ./crew-view status     which pages are running
 #   ./crew-view stop       stop them, or one: ./crew-view stop "<app>"
 #   ./crew-view demo       an invented crew at work
+#   ./crew-view phone      watch from your iPhone too. ./crew-view phone off ends that
 #
 # Add --open to open the browser, or --json for an agent.
 # This part only finds Python 3.11 or newer. The rest is in crew_view/launch.py.

@@ -315,8 +315,9 @@ function crews(mute){
 const say=(text)=>{const e=$('#toast');e.textContent=text;e.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>e.hidden=true,2200)};
 /* a click asks the server to open one thing in Orca. The server knows which chat that is */
 async function open_(what,name){
+  if(afar){say('Chats open on your Mac');return}
   say('Opening Orca'); let error='Crew view isn’t running';
-  try{error=(await (await fetch('/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({what,name})})).json()).error}catch{}
+  try{error=(await (await fetch('open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({what,name})})).json()).error}catch{}
   if(error) say(error);
 }
 const openCrew=k=>open_('crew',k), openCard=d=>open_('card',d.id), openBuilder=t=>open_('builder',t.id);
@@ -330,7 +331,7 @@ function staleList(ev){const q=M.stale;if(q.length===1){openStale(q[0]);return}
   pop.querySelectorAll('button').forEach((b,i)=>b.onclick=e=>{e.stopPropagation();pop.hidden=true;openStale(q[i])}); pop.querySelector('button').focus({preventScroll:true})}
 function render(){
   seen=new Set();
-  const W=innerWidth, H=innerHeight, phone=W<700, s=phone?1:clamp(Math.min(W/1440,H/900),.8,1.6), pad=phone?18:30*s;
+  const W=innerWidth, H=innerHeight, phone=W<700||H<500, s=phone?1:clamp(Math.min(W/1440,H/900),.8,1.6), pad=phone?18:30*s;
   document.body.classList.toggle('phone',phone); const root=document.documentElement.style; root.setProperty('--s',s);
   const fl=lanes(), n=fl.length, nd=M.decisions.length, stuck=fl.filter(t=>t.stuck).length, B=H, lw=phone?8:11*s;
   const f1=Math.max(16,19*s), f2=Math.max(15,15.5*s), ta=Math.round(f1*1.22), tb=Math.round(f2*1.22), tg=lw+(phone?5:5*s);
@@ -375,7 +376,7 @@ function render(){
     const key='dec:'+d.id, w=d.n, who=CHAT[d.by], small=i>0, last=small&&(phone?i===nd-1:(i-1)%rs===rs-1);
     const e=node(key,small?'button':'div',small?'call small'+(last?' last':''):'call'+(d.kind==='Incident'?' alarm'+(M.release?.undoing==='done'?' over':''):'')+(more?' multi':'')+(cs>1?' slimmer':''),small?`<h2>${esc(d.title)}</h2><span class="sub">${w?w+(cs>1&&!phone?'':' waiting'):esc(d.kind)}</span>${DOOR}`
       :`<button class="who" title="Open ${who} in Orca" aria-label="Open ${who} in Orca"></button><div class="main"><span class="kind"><em>${esc(d.kind)}</em><span class="by">${esc(d.note||who+' asks')}</span>${d.suggest?`<span>Recommends <b>${esc(d.suggest)}</b></span>`:''}</span><h2>${esc(d.title)}</h2></div>
-      <div class="wait">${w?`<b>${w}</b>`:''}<span>${esc(d.what)}${d.what?'<br>':''} ${span(d.since)==='now'?'just now':span(d.since)}</span></div><button class="act">${ACT[d.kind]||'Open'}</button>`);
+      <div class="wait">${w?`<b>${w}</b>`:''}<span>${esc(d.what)}${d.what?'<br>':''} ${span(d.since)==='now'?'just now':span(d.since)}</span></div>${afar?'<span class="act">Answer on your Mac</span>':`<button class="act">${ACT[d.kind]||'Open'}</button>`}`);
     if(!small&&!phone){const h=e.querySelector('h2');h.style.fontSize='';const has=h.clientWidth,wants=h.scrollWidth;if(wants>has+1)h.style.fontSize=Math.max(.5,has/wants*.99)*parseFloat(getComputedStyle(h).fontSize)+'px'}      // a long question in smaller letters
     if(small) e.onclick=()=>openCard(d); else {seat(key,e.querySelector('.who'),{kind:d.by,v:sibling(d.at==='rel'&&M.release?M.release.feature:d.ticket||d.id,d.by),pose:d.kind==='Incident'&&d.note?'stand':'work',h:Math.round(phone?82:(cs>1?74:92)*s)});e.querySelector('.who').onclick=()=>openCrew(d.by);e.querySelector('.act').onclick=()=>openCard(d)}
     const col=Math.floor((i-1)/rs), x=phone||!small?pad:pad+mw+dg+col*(qw+dg), y=phone?(small?head+bandH+6+(i-1)*rowH:head):small?head+q0+((i-1)%rs)*qh:head;

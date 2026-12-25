@@ -6,9 +6,11 @@
     ./crew-view status     which pages are running
     ./crew-view stop       stop them all, or one: ./crew-view stop "<app>"
     ./crew-view demo       an invented crew, playing a day in a loop
+    ./crew-view phone      watch from your iPhone too, or one app: ./crew-view phone "<app>"
+    ./crew-view phone off  only this Mac again. The link on the iPhone stops working for good
 
 The page runs in the background until you stop it or the Mac restarts. It answers only
-this Mac. --open opens it in the browser, --json prints the same facts for an agent.
+this Mac, and with "phone" also whoever has the private link. --open opens it in the browser, --json prints the same facts for an agent.
 Exits 0 when it's done, 1 when there's nothing to show yet or you have to choose, 2 when
 something is wrong.
 """
@@ -33,12 +35,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import crewcontrol as cc  # noqa: E402
+from crew_view import phone  # noqa: E402
 
 SERVER = ROOT / "crew_view" / "server.py"
 FIRST_PORT, PORTS = 8378, 100       # the first one to try, and how many after it
 START_SECONDS, STOP_SECONDS = 20, 5
 PORT_TAKEN = 3                      # server.py's exit code for it
-COMMANDS = ("start", "stop", "status", "demo")
+COMMANDS = ("start", "stop", "status", "demo", "phone")
 DEMO = "the demo"
 KEEP = "ORCA_USER_DATA_PATH"        # says where Orca is. The rest is about the chat that ran this
 
@@ -226,17 +229,31 @@ def environment():
             if key == KEEP or not key.startswith(("ORCA_", "CLAUDE"))}
 
 
-def launch(path, name, target, ports):
+def phone_port(path, first):
+    """The port in the phone's link. It stays the same while it can, because an icon on the phone has it."""
+    settings = phone.read(path)
+    if not settings:
+        return None
+    for port in (settings["port"], *range(first + PORTS, min(first + 2 * PORTS, 65536))):
+        if port and not in_use(port):
+            if port != settings["port"]:
+                phone.write(path, port, settings["key"])
+            return port
+    raise LaunchError("There's no free port for the iPhone. Try another with --port")
+
+
+def launch(path, name, target, ports, first):
     """Start a copy on the first port that works, detached from this terminal. Returns its record."""
     log = path.with_suffix(".log")
     for port in ports:
         if in_use(port):
             continue
+        for_phone = phone_port(path.with_suffix(".phone"), first)
         record = {"app": name, "port": port, "copy": secrets.token_hex(8), "target": target, "log": str(log),
-                  "code": fingerprint()}
+                  "code": fingerprint(), "phone": for_phone}
         with log.open("wb") as out:
             child = subprocess.Popen([sys.executable, str(SERVER), *target, "--local", str(path.parent.parent), "--port", str(port),
-                                      "--copy", record["copy"]],
+                                      *(["--phone", str(path.with_suffix(".phone"))] if for_phone else []), "--copy", record["copy"]],
                                      stdin=subprocess.DEVNULL, stdout=out, stderr=out, cwd="/", env=environment(),
                                      start_new_session=True)
         record["pid"] = child.pid
@@ -263,6 +280,8 @@ def launch(path, name, target, ports):
 
 def show(record, state=None):
     facts = {"app": record["app"], "url": f"http://127.0.0.1:{record['port']}", "pid": record["pid"], "log": record["log"]}
+    if record.get("phone"):         # not the link itself, which would end up in chats
+        facts["phone"] = f"{facts['url']}/phone"
     return facts | ({"state": state} if state else {})
 
 
@@ -270,21 +289,42 @@ def start(folder, name, key, target, first):
     """The page for one app: the one that's running, or a new one."""
     path = folder / f"{key}.json"
     record, state = records_in(folder).get(path), "started"
+    settings = phone.read(path.with_suffix(".phone")) or {}
     ports = list(range(first, min(first + PORTS, 65536)))
     if record and is_ours(record):
-        if record.get("target") == target and record.get("code") == fingerprint() and answers(record):
+        if record.get("target") == target and record.get("code") == fingerprint() \
+                and record.get("phone") == settings.get("port") and answers(record):
             return show(record, "running")
         if not end(record):
             raise LaunchError(f"An older copy of the page for {name} won't stop (process {record['pid']})")
         state, ports = "restarted", [record["port"], *ports]        # the same port, so an open page finds it again
-    return show(launch(path, name, target, ports), state)
+    return show(launch(path, name, target, ports, first), state)
 
 
 def say_started(page):
     lines = [f"Crew view for {page['app']} is at {page['url']}"]
     lines += {"started": [], "running": ["It was running already."],
-              "restarted": ["It was started again, with the newest version."]}[page["state"]]
+              "restarted": ["It was started again."]}[page["state"]]
+    if "phone" in page:
+        lines += [f"Your iPhone can watch too. The code to scan is at {page['phone']}",
+                  "Only this Mac again: ./crew-view phone off"]
     return "\n".join([*lines, "Stop it with: ./crew-view stop"])
+
+
+def phone_off(folder, wanted, apps, first):
+    """Forget the link, and start the pages that had it again without it."""
+    records = {path: record for path, record in records_in(folder).items() if is_ours(record)}
+    names = {app.key: app.name for app in apps} | {"demo": DEMO} | {path.stem: one["app"] for path, one in records.items()}
+    paths = sorted(folder.glob("*.phone"))
+    if wanted:
+        paths = [paths[n] for n in matching([names.get(path.stem, path.stem) for path in paths], wanted)]
+    for path in paths:
+        path.unlink()
+        if record := records.get(path.with_suffix(".json")):
+            start(folder, record["app"], path.stem, record["target"], first)
+    off = [names.get(path.stem, path.stem) for path in paths]
+    return {"ok": True, "off": off, "say": f"Only this Mac can watch now: {', '.join(off)}. The link on the iPhone has stopped "
+            "working." if off else "Watching from an iPhone was off already"}
 
 
 def status(folder, apps):
@@ -338,6 +378,15 @@ def run(args):
             apps = apps_in(local)
         with one_at_a_time(folder):
             return stop(folder, wanted, apps)
+    for_phone = command == "phone"
+    if for_phone and rest[:1] == ["off"]:
+        apps = []
+        with suppress(LaunchError):
+            apps = apps_in(local)
+        with one_at_a_time(folder):
+            return phone_off(folder, " ".join(rest[1:]).strip(), apps, args.port)
+    if for_phone and rest[:1] == ["demo"]:
+        command, wanted = "demo", " ".join(rest[1:]).strip()
     if command == "demo":
         name, key, target = DEMO, "demo", ["--demo", wanted or "play"]
     else:
@@ -346,10 +395,13 @@ def run(args):
             raise LaunchError(f"{app.name} can't be shown: there's no folder {app.project}")
         name, key, target = app.name, app.key, [str(app.profile), str(app.project)]
     with one_at_a_time(folder):
+        settings = folder / f"{key}.phone"
+        if for_phone and not phone.read(settings):
+            phone.write(settings, 0)        # the port is chosen when it starts
         page = start(folder, name, key, target, args.port)
     if args.open:
         with suppress(OSError):
-            subprocess.run(["open", page["url"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["open", page["phone"] if for_phone else page["url"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return {"ok": True, "say": say_started(page), **page}
 
 
@@ -363,7 +415,7 @@ def port(text):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="./crew-view", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("words", nargs="*", metavar="app or command", help='an app\'s name, or status, stop, demo. For an app '
+    parser.add_argument("words", nargs="*", metavar="app or command", help='an app\'s name, or status, stop, demo, phone. For an app '
                         'with one of those names: ./crew-view start "<app>"')
     parser.add_argument("--open", action="store_true", help="open the page in the browser")
     parser.add_argument("--json", action="store_true", help="print the facts for an agent")

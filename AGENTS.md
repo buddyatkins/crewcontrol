@@ -42,6 +42,7 @@ Also for "what is the crew doing?" or "open the live page". Run `./crew-view --o
 
 - With more than one app it lists them. Ask which one, then run `./crew-view "<app>" --open`.
 - No apps yet: offer the demo, `./crew-view demo --open`.
+- "On my iPhone": run `./crew-view phone "<app>" --open`. A page with a code opens on the Mac, and the person scans it. Asking for it is their yes. Never switch it on unasked, because it opens the page to their Wi-Fi. Don't put the link itself in a chat. `./crew-view phone off` ends it. For away from home, see [its guide](crew_view/README.md#on-your-iphone).
 - `./crew-view status` and `./crew-view stop` do what they say. `--json` gives the same as data.
 - Never make it start at login.
 - After "Update the crew", run `./crew-view status`. If a page has an older version, run `./crew-view "<app>"`.

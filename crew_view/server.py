@@ -6,12 +6,14 @@
 
 ./crew-view starts this in the background and finds the profile and folder itself.
 It answers only this Mac, and only reads. A click can open a chat or a workspace in
-Orca, and nothing else. --demo plays an invented project through a day. Exits 2 when
+Orca, and nothing else. With --phone it also answers a phone that has the private link,
+which can look and not click. --demo plays an invented project through a day. Exits 2 when
 it can't start, 3 when only the port is the problem. See README.md here.
 """
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
 import os
 import re
@@ -29,16 +31,18 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "scripts")]
 import crewcontrol as cc  # noqa: E402
 import roll_call  # noqa: E402
 import snapshot  # noqa: E402
-from crew_view import launch, model, sources  # noqa: E402
+from crew_view import launch, model, phone, sources  # noqa: E402
 
 FILES = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"), "/dial.css": ("dial.css", "text/css"),
+         "/icon.png": ("../faces/Builder.png", "image/png"),
          **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in (
              "crew-lib", "theme", "robots", "inspectors", "now", "dial", "live",
              *(f"crew/{kind}" for kind in ("owner", "design", "plan", "manage", "build", "fresh", "review", "release",
                                             "watch")))}}
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+           "Referrer-Policy": "no-referrer",       # a phone's address holds its key
            "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-                                      "img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'"}
+                                      "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'"}
 PATIENCE = 15                   # seconds a picture waits for a slow source, at the start or after a gap
 UNSEEN = 120                    # seconds without a page asking before the readings slow down
 UNSEEN_GITHUB = 600             # GitHub gives an account 5,000 points an hour, and the bots need them too
@@ -428,12 +432,15 @@ def open_chat(bot, *words, chat=None):
 
 
 class Server(ThreadingHTTPServer):
+    request_queue_size = 64     # a phone asks for all the page's files at once. The usual 5 made it wait
+
     def handle_error(self, request, address):
         log("A question from the page went wrong:", type(sys.exception()).__name__)
 
 
-def handler(watcher, port, copy=""):
-    """copy: ./crew-view's own mark for this copy, so it can tell it from another program on the port."""
+def handler(watcher, port, copy="", settings=None):
+    """copy: ./crew-view's own mark for this copy, so it can tell it from another program on the port.
+    settings: the phone's key and port, when watching from a phone is on."""
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -462,6 +469,11 @@ def handler(watcher, port, copy=""):
             if self.headers.get("Host") not in hosts:       # another site pointing its name at this Mac
                 return self.answer(403, {"error": "Wrong address"})
             path = self.path.split("?")[0]
+            if path == "/phone" and settings:       # has the key, so only this Mac gets it
+                return self.answer(200, phone.page(settings), "text/html")
+            return self.give(path)
+
+        def give(self, path):
             if path == "/state":
                 return self.answer(200, watcher.state())
             if path in FILES:
@@ -490,6 +502,25 @@ def handler(watcher, port, copy=""):
     return Handler
 
 
+def phone_handler(watcher, settings):
+    """For the whole network, so it gives nothing without the key, and a click does nothing at all."""
+    key = settings["key"].encode()
+
+    class PhoneHandler(handler(watcher, settings["port"])):
+        timeout = 15        # a silent stranger doesn't keep a connection
+
+        def do_GET(self):
+            said, slash, rest = self.path.split("?")[0].removeprefix("/").partition("/")
+            if not hmac.compare_digest(said.encode(errors="replace"), key) or not slash:
+                return self.answer(404, {"error": "Not found"})
+            return self.give("/" + rest)
+
+        def do_POST(self):
+            return self.answer(403, {"error": "Chats open on your Mac"})
+
+    return PhoneHandler
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("profile", nargs="?", help="the project's profile (.toml)")
@@ -497,6 +528,7 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=8378)
     parser.add_argument("--demo", nargs="?", const="play", metavar="MOMENT",
                         help="play an invented project instead, or stay at one moment of it, such as busy or try")
+    parser.add_argument("--phone", type=Path, metavar="FILE", help="the key and port for watching from a phone")
     parser.add_argument("--copy", default="", help=argparse.SUPPRESS)       # ./crew-view recognises its copies by this
     parser.add_argument("--local", type=Path, default=HERE.parent / ".local",
                         help="where the list of apps is kept (default .local here)")
@@ -520,10 +552,17 @@ def main(argv=None):
         if not args.project.is_dir():
             print(f"There's no folder {args.project}", file=sys.stderr)
             return 2
+    settings, port = phone.read(args.phone) if args.phone else None, args.port
+    if args.phone and not settings:
+        print("The settings for watching from a phone can't be read", file=sys.stderr)
+        return 2
     try:
-        server = Server(("127.0.0.1", args.port), handler(watcher, args.port, args.copy))
+        server = Server(("127.0.0.1", port), handler(watcher, port, args.copy, settings))
+        if settings:
+            port = settings["port"]
+            threading.Thread(target=Server(("0.0.0.0", port), phone_handler(watcher, settings)).serve_forever, daemon=True).start()
     except OSError as error:
-        print(f"Port {args.port} can't be used ({error.strerror}). Try another with --port", file=sys.stderr)
+        print(f"Port {port} can't be used ({error.strerror}). Try another with --port", file=sys.stderr)
         return 3
     watcher.run()
     print(f"Crew view is at http://127.0.0.1:{args.port}", flush=True)
