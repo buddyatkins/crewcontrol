@@ -38,6 +38,7 @@ The first ticket, one pull request.
 
 **`local`: they run on this Mac.** `python3 <crewcontrol>/takeover/local_checks.py <project> --pr <n>` runs `install` and `check` from `<app facts>` on what the merge would give, and posts the result as `crewcontrol/local-checks`. Nothing goes on GitHub. Prove it on this pull request. A check that can't run because of the Mac, such as a locked screen, should end with exit code 75: then it doesn't count as failed.
 
+- **The score.** If the checks write a coverage report, as Cobertura XML or lcov, fill in `coverage_reports` and `coverage_folders` under `[quality]` in the profile, for the folders whose code is tested today. If they don't, leave both empty: the tests reader then judges it. Check the profile with `python3 <crewcontrol>/crewcontrol.py models <profile>`.
 - **When checks fail today, start with those that pass**, or this ticket can't be merged either. With `github` or `none`, take the failing ones out of the pull request checks for now. With `local`, shorten `check` in `<app facts>` to what passes. If nothing passes, installing the app's packages is enough to begin with.
   - Name each one that was left out in the pull request. The Architect gives each a ticket, the build first: it repairs the cause, and puts the check back in the same pull request. With `local` it gets a set-up ticket of its own right after that one, without a pull request: you put the check back in `<app facts>`.
 - **GitHub's rules:** step 5 of the normal set-up, with this app's check names. Rules that are there stay.

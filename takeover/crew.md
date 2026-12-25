@@ -25,6 +25,8 @@ Only if the facts say so. `python3 <crewcontrol>/takeover/local_checks.py <proje
 | A whole feature's, into staging | Project Manager | After opening it, and each time a fix lands in its feature branch. Then ask for the verdict |
 | Any of these, in a review or a retest | Reviewer | As its own full check run. The same code that passed before isn't run again |
 
+It also scores the change against the `[quality]` limits in the profile, and fails over a limit. The last line it prints names the file with the score.
+
 "Couldn't run on this Mac" isn't a failed check. Do what it says, then run it again.
 
 ## Product Owner
@@ -64,6 +66,8 @@ Only if the facts say so. `python3 <crewcontrol>/takeover/local_checks.py <proje
 
 ## Reviewer
 
+- Give each reader the rules from `rules.md` that matter for its subject.
+- The score looks only at what a change adds or makes worse, so old code over a limit doesn't block.
 - **A failure that is also on the target branch isn't this change's.** Look there first, and note it. A new one blocks, so also try what `app.md` and the plan say uses the changed code. A failing check still stops the merge, so tell the Project Manager.
 - Rewriting, reformatting or a new library that the ticket didn't ask for is scope drift. So is a check that was taken out, skipped or made easier without the ticket saying so.
 

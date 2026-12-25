@@ -189,10 +189,10 @@ class StartRules(PolicyCase):
         self.snapshot["plan_usage_percent"]["claude"] = 80
         self.assertRefused(self.start("plan"), "Claude plan usage (80%) has reached its limit (80%)")
         self.assertAllowed(self.start("plan", role="architect_critic"))
-        self.assertAllowed(self.start("review", role="reviewer_second"))
+        self.assertAllowed(self.start("review", role="reader_correctness"))
         self.snapshot["plan_usage_percent"] = {"claude": 79.9, "codex": None}
         self.assertAllowed(self.start("review"))
-        self.assertRefused(self.start("review", role="reviewer_second"), "Codex plan usage is unknown")
+        self.assertRefused(self.start("review", role="reader_correctness"), "Codex plan usage is unknown")
         del self.snapshot["plan_usage_percent"]
         self.assertRefused(self.start("manage"), "Claude plan usage is unknown")
 
@@ -670,6 +670,24 @@ class ReleaseMerges(PolicyCase):
         self.snapshot["prs"] = [release_pr(verdict="FIX", verdict_sha=SHA_B)]
         self.assertAllowed(self.merge(9))
 
+    def test_quality_limits(self):
+        self.assertEqual(cc.parse_profile(self.profile).quality, cc.Quality())
+        self.profile["quality"] = {"cyclomatic": 12, "coverage_reports": ["server/coverage.xml"], "coverage_folders": ["src/"]}
+        quality = cc.parse_profile(self.profile).quality
+        self.assertEqual((quality.cyclomatic, quality.cognitive, quality.coverage_folders), (12, 15, ("src",)))
+        for wrong in ({"cyclomatic": 0}, {"changed_lines_tested_percent": 101}, {"coverage_reports": ["a.xml"]}, {"lines": 3},
+                      {"coverage_reports": ["/tmp/a.xml"], "coverage_folders": ["src"]},
+                      {"coverage_reports": ["../a.xml"], "coverage_folders": ["src"]},
+                      {"coverage_reports": "a.xml", "coverage_folders": ["src"]}):
+            self.profile["quality"] = wrong
+            with self.subTest(wrong), self.assertRaises(cc.PolicyError):
+                cc.parse_profile(self.profile)
+
+    def test_the_old_second_opinion_says_what_to_do(self):
+        self.profile["models"]["reviewer_second"] = "codex gpt-6.2-astra high"
+        with self.assertRaisesRegex(cc.PolicyError, "delete that line.*reader_correctness"):
+            cc.parse_profile(self.profile)
+
     def test_every_design_on_staging_needs_thumbs_up(self):
         self.design("tweak", on_staging=True, g3_approved=False)
         self.assertRefused(self.merge(9), "hasn't given the final thumbs-up", "tweak design, which is on develop")
@@ -824,7 +842,7 @@ class CrewStates(PolicyCase):
     def test_work_already_going(self):
         self.snapshot["tickets"]["T-1"]["review_rounds"] = 1
         for request in (StartRequest("build", ticket="T-1"), StartRequest("build", role="builder"),
-                        StartRequest("review"), StartRequest("review", role="reviewer_second"),
+                        StartRequest("review"), StartRequest("review", role="reader_correctness"),
                         StartRequest("manage"), StartRequest("manage", role="product_owner"),
                         StartRequest("release"), StartRequest("monitor"),
                         StartRequest("monitor", role="monitor_watcher")):
@@ -906,7 +924,7 @@ class CrewStates(PolicyCase):
 
 class ReleaseAndMonitorStarts(PolicyCase):
     def test_roles_and_models(self):
-        self.assertEqual(self.start("release").details["model"], "claude opus high")
+        self.assertEqual(self.start("release").details["model"], "claude claude-opus-5-6 medium")
         self.assertEqual(self.start("monitor").details["role"], "monitor")
         decision = self.start("monitor", role="monitor_watcher")
         self.assertAllowed(decision)
@@ -1076,7 +1094,8 @@ class ProfileValidation(PolicyCase):
         self.assertInvalid("stale_after_seconds")
 
     def test_claude_only_profile_needs_no_codex_cap(self):
-        self.profile["models"].update(architect_critic="claude opus high", reviewer_second="claude opus high")
+        self.profile["models"].update(architect_critic="claude opus high", reader_correctness="claude opus high",
+                                      reader_security="claude opus high")
         self.profile["spend"]["plan_usage_cap_percent"] = {"claude": 80}
         cc.parse_profile(self.profile)
 
@@ -1193,20 +1212,24 @@ class ProfileValidation(PolicyCase):
         profile = cc.parse_profile(self.profile)
         table = {role: str(model) for role, model in profile.model_table().items()}
         self.assertEqual(table, {
-            "product_owner": "claude opus high",
-            "designer": "claude opus high",
-            "architect": "claude fable high",
+            "product_owner": "claude claude-opus-5-6 medium",
+            "designer": "claude claude-opus-5-6 medium",
+            "architect": "claude claude-opus-5-6 high",
             "architect_critic": "codex gpt-6.2-astra high",
             "project_manager": "claude sonnet medium",
             "builder": "claude sonnet medium",
-            "reviewer": "claude fable high",
-            "reviewer_second": "codex gpt-6.2-astra high",
-            "release": "claude opus high",
+            "reviewer": "claude claude-opus-5-6 high",
+            "reader_correctness": "codex gpt-6.2-astra high",
+            "reader_tests": "claude claude-opus-5-6 medium",
+            "reader_maintainability": "claude sonnet high",
+            "reader_design": "claude claude-opus-5-6 medium",
+            "reader_security": "codex gpt-6.2-astra high",
+            "release": "claude claude-opus-5-6 medium",
             "monitor": "claude sonnet medium",
             "monitor_watcher": "claude sonnet low",
-            "builder_worker_small": "claude opus high",
-            "builder_worker_regular": "claude opus high",
-            "builder_worker_large": "claude opus high",
+            "builder_worker_small": "claude claude-opus-5-6 medium",
+            "builder_worker_regular": "claude claude-opus-5-6 medium",
+            "builder_worker_large": "claude claude-opus-5-6 medium",
         })
         self.assertEqual(profile.who_merges, "crew")
         self.assertEqual(profile.branches, cc.Branches("main", "develop", "feature/", "hotfix/"))
@@ -1365,7 +1388,7 @@ class Cli(unittest.TestCase):
     def test_models(self):
         code, out, _ = self.run_cli("models", self.profile, "--json")
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(out)["architect"], "claude fable high")
+        self.assertEqual(json.loads(out)["architect"], "claude claude-opus-5-6 high")
         code, out, _ = self.run_cli("models", self.profile)
         self.assertIn("builder_worker_large", out)
 

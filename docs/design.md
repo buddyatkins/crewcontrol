@@ -287,7 +287,7 @@ The scripts and these files are read straight from the repository, so a change t
   - When you change your mind after a plan's approval, [stop the old work](#changing-your-mind) and have the design updated.
 - **Chats.** One chat per idea. `scripts/idea.py` records which chat an idea belongs to, so the crew's questions come back to the right one. Things that belong to no idea go to its Home Chat.
 - **Never.** Designs, plans, writes tickets or code, merges, or gets between the Builder and the Reviewer. It can look at their work, but once a plan is approved it leaves the chasing to the Project Manager.
-- **Model.** Opus, high effort.
+- **Model.** Opus 5.6, medium effort.
 - **Permission.** Full access, with the block list (see [Policy](#policy)).
 
 ### Designer
@@ -307,7 +307,7 @@ The scripts and these files are read straight from the repository, so a change t
 - **Orca features.**
   - Visuals: HTML pages, which the Product Owner shows you as they are. Pencil, if it's on this computer, for higher-fidelity mockups.
   - Branching and side questions: `/plan`, `/fork`, `/btw`.
-- **Model.** Opus, high effort.
+- **Model.** Opus 5.6, medium effort.
 - **Permission.** Full access, with the block list (see [Policy](#policy)). Its instructions limit its edits to `specs/` and the `.crewcontrol/` ledger.
 
 ### Architect
@@ -338,7 +338,7 @@ The scripts and these files are read straight from the repository, so a change t
 - **New projects.** The first milestone of a foundation includes the project set-up tickets for the Release bot, marked as set-up. The first is the automatic checks. The others cover hosting, both copies of the app, the deploy pipeline and monitoring.
 - **Never.** Writes product code, starts builders, or asks you a technical question.
 - **Also.** It is step 2 of the escalation ladder: it makes technical calls when Builder and Reviewer are stuck. After every undo it writes the fix tickets.
-- **Model.** Fable, high effort. The critic runs on Codex `gpt-6.2-astra` (or Opus), read-only.
+- **Model.** Opus 5.6, high effort. The critic runs on Codex `gpt-6.2-astra` (or Sonnet), read-only.
 - **Permission.** Full access, with the block list (see [Policy](#policy)).
 
 ### Project Manager
@@ -374,7 +374,7 @@ The scripts and these files are read straight from the repository, so a change t
   - `orchestration worker-start --task … --worktree new-child --agent … --model … --effort …`
   - Each worker watches its own checks to the end and reports a failure.
   - `send --to dispatch:<id>` sends the first fix back to the original worker. Each follow-up returns a new dispatch ID; all of them are released at clean-up.
-- **Model.** Sonnet, medium effort, as coordinator. Workers on Opus, high effort.
+- **Model.** Sonnet, medium effort, as coordinator. Workers on Opus 5.6, medium effort.
 - **Permission.** Full access, with the block list (see [Policy](#policy)). Its instructions keep edits inside its worktrees.
 
 ### Reviewer
@@ -392,9 +392,11 @@ The scripts and these files are read straight from the repository, so a change t
   - On round 2 without a pass, it messages the Architect.
   - For the whole feature's pull request into `develop`, an **integration verdict**: the full test suite, and a check that nothing else in the app broke.
   - For an app that isn't online, a walk through every acceptance example on a local copy, with screenshots, as part of the integration verdict. For one that's online, the Monitor owns the checklist and the Reviewer may add screenshots from staging.
-- **Second model.** A read-only Codex worker reviews each pull request, in its own workspace made from that pull request's branch, if the policy allows it. If it's refused or can't run, the Reviewer reviews alone and says so. The Reviewer checks every Codex finding against the cited code before it goes into the verdict.
+- **Five readers.** Read-only workers, each in its own workspace made from the pull request's branch, look at one subject each: correctness, tests, maintainability, design and docs, and security. Two run on Codex, so not every check has the same blind spots. A change gets the ones it needs. Correctness, tests and security look at every code change; a change to text alone gets one reader. If one is refused or can't run, the Reviewer reads that subject itself and says so. It checks every finding against the cited code before it goes into the verdict.
+- **A score, without AI.** `scripts/code_score.py` measures what the change adds against the profile's `[quality]` limits: changed lines that a test runs (at least 80%), branches in a function (at most 10), how hard a function is to follow (at most 15), and copied blocks (5 lines or more). Tested lines and Python functions over a limit block by themselves. Copied code and Swift functions are confirmed by the maintainability reader, because counting alone can be wrong there. It says what it couldn't measure. The script and the limits are outside the app's code, so a change can't loosen its own check. The coverage report itself comes from the app's tests, so the tests reader looks for code that was left out of it.
+- **What matters most in an app** can be written in `<project>/.crewcontrol/review.md`: what always blocks there. Every reader starts with it.
 - **Never.** Edits product code, approves or merges. Adds tests only in designated test folders.
-- **Model.** Fable, high effort, because security is first. Codex `gpt-6.2-astra` high gives the second opinion.
+- **Model.** Opus 5.6, high effort, because security is first. Its readers have their own (see [Models at a glance](#models-at-a-glance)).
 - **Permission.** Full access, with the block list (see [Policy](#policy)). Its instructions keep it read-only by default.
 
 ### Release
@@ -415,7 +417,7 @@ The scripts and these files are read straight from the repository, so a change t
   - Ledger events: `released`, `rolled_back`, `hotfix_released` and `ticket_done`.
   - `@Monitor` to start the watch window.
 - **Never.** Writes feature code, skips staging (except a reviewed quick fix), releases without your G3 👍, or puts a secret value in a file, ticket or message.
-- **Model.** Opus, high effort.
+- **Model.** Opus 5.6, medium effort.
 - **Rules it adds.**
   - One release at a time, and none during an open watch window.
   - Restoring data from a backup needs your 👍 through the Project Manager.
@@ -451,16 +453,18 @@ The scripts and these files are read straight from the repository, so a change t
 
 | Role | Model | Effort |
 |---|---|---|
-| Product Owner | Opus | high |
-| Designer | Opus | high |
-| Architect | Fable | high |
-| Architect's critic | Codex `gpt-6.2-astra` (or Opus) | high, read-only |
+| Product Owner | Opus 5.6 | medium |
+| Designer | Opus 5.6 | medium |
+| Architect | Opus 5.6 | high |
+| Architect's critic | Codex `gpt-6.2-astra` (or Sonnet) | high, read-only |
 | Project Manager | Sonnet | medium |
 | Builder (coordinator) | Sonnet | medium |
-| Builder workers | Opus | high |
-| Reviewer | Fable | high |
-| Reviewer's second opinion | Codex `gpt-6.2-astra` | high, read-only |
-| Release | Opus | high |
+| Builder workers | Opus 5.6 | medium |
+| Reviewer | Opus 5.6 | high |
+| Readers: correctness, security | Codex `gpt-6.2-astra` | high, read-only |
+| Readers: tests, design and docs | Opus 5.6 | medium, read-only |
+| Reader: maintainability | Sonnet | high, read-only |
+| Release | Opus 5.6 | medium |
 | Monitor | Sonnet | medium |
 | Monitor's watchers | Sonnet | low |
 
@@ -504,7 +508,7 @@ Orca bots act as you. **Your own Linear changes never start a bot rule, and your
 | Project Manager → Architect, stop now or a reopened design | Save and stop, if fix tickets were asked for and haven't arrived, or, for a reopened design, a call is still owed | Direct message |
 | Project Manager → Release, wrap up or stop now | A set-up ticket under way; at "stop now", a release too | Direct message |
 | Project Manager → Monitor, stop now | Stop an open watch window, and say what it shows | Direct message |
-| Project Manager → Reviewer, stop now | Stop the review, and its second-opinion worker | Direct message |
+| Project Manager → Reviewer, stop now | Stop the review, and its readers | Direct message |
 | Project Manager → Product Owner | Wrapped up: everything is saved and parked. Or: stopped. | Direct message |
 | Product Owner → Project Manager, start up | The crew is `working` again, then `@ProjectManager` | Direct message |
 | Project Manager → Monitor, start up | The crew is back: check the live app first | Direct message |
@@ -620,7 +624,7 @@ The crew is always in one of three states: `working`, `wrapping_up` or `stopped`
   2. The other workers commit, push their branch and stop.
   3. After 30 minutes, the Project Manager parks whatever is left. A release that's already going live is the exception: it's watched to the end first.
   4. The Project Manager records `wrapped_up`. The Product Owner sets `stopped` and tells you it's safe to turn the computer off.
-- **Stop now.** The Product Owner sets `stopped`. Workers commit, and push only if they have no open pull request, because every push to one needs new checks and a new review. Then the Builder stops them. The Reviewer stops its own second-opinion worker. If fix tickets were asked for and haven't arrived, the Project Manager has the Architect save and stop too. If a release is going live at that moment, the Product Owner tells you. **Pause** on a security alert means the same.
+- **Stop now.** The Product Owner sets `stopped`. Workers commit, and push only if they have no open pull request, because every push to one needs new checks and a new review. Then the Builder stops them. The Reviewer stops its own readers. If fix tickets were asked for and haven't arrived, the Project Manager has the Architect save and stop too. If a release is going live at that moment, the Product Owner tells you. **Pause** on a security alert means the same.
 - **Start up.** The Product Owner takes a roll call, sets `working`, tells you where things stand, and restarts the Designer and the Architect. The Project Manager then:
   1. repairs the ledger if a line was cut off, and compares it with GitHub;
   2. corrects tickets that are behind in Linear;
@@ -886,6 +890,7 @@ Add `.crewcontrol/` to the project's `.gitignore`.
 - **Changing a limit, or stopping only releases** (`releases_paused`). Only you can. The Project Manager changes that one setting in the profile, on your exact words from the Product Owner (D-057).
 - **Capacity.** `max_builders`, and `max_open_prs` counting builders that don't have a pull request yet. One quick fix may start beyond `max_builders`.
 - **Computer load.** `max_heavy_runs` (default 2) full test runs or app builds at once on this computer, across every crew and project. `scripts/heavy_run.py` makes the rest wait their turn. It works only when checks are started through it, so the souls require that.
+- **Code limits.** `[quality]` in the profile. The policy doesn't decide on them: the Reviewer's score does, and for an app whose checks run on this Mac the checks fail over a limit.
 - **Review rounds.** `max_review_rounds` (default 2) and `max_ci_attempts` (default 3). Past the limit, a new worker start for that ticket is refused until the Architect records a call. A `FIX` found in a retest doesn't count, and nor does a check run that was cancelled or went stale, though it still blocks a merge.
 - **Merge rules.**
   - Nothing cancelled is merged, whether it's a ticket or a whole idea.
@@ -1008,6 +1013,7 @@ crewcontrol/
   bots/                  souls, copied into ~/.orca/bots/<bot>/SOUL.md by ./setup --yes
     product-owner/ designer/ architect/ project-manager/ builder/ reviewer/ release/ monitor/   SOUL.md each
     product-owner/new-app.md, architect/tickets.md, project-manager/roll-call.md, release/set-up.md
+                         reviewer/readers.md and reviewer/readers/: the readers' rules and their five guides
                          procedures read when needed
     shared/worker.md     the coding worker's rules
     shared/watcher.md    brief for read-only watcher workers
@@ -1021,6 +1027,7 @@ crewcontrol/
   scripts/install_bots.py   proposes the bots, installs souls and the block list
   scripts/share_copy.py  makes a clean copy to give to someone else
   scripts/heavy_run.py   shared queue for full test runs
+  scripts/code_score.py  scores a change against the app's limits; swift_score.py counts Swift for it
   scripts/review_waiting.py   precheck for the review sweep
   scripts/snapshot.py    takes the live readings
   scripts/card.py        records the cards you get and your answers
@@ -1050,7 +1057,7 @@ The order the crew itself is built and proven in. They aren't steps you have to 
 | 1 | Read-only plugin: snapshot, status bar and panel, no hooks | The panel matches reality for a week |
 | 2 | Designer, Architect (with critic loop) and Project Manager, plus templates and the `crew` room | A real feature reaches G2 with a plan brief you understood without help |
 | 3 | Builder plus enforcing hooks, `max_builders = 1` | A start past a limit is refused with a reason |
-| 4 | Reviewer, Codex second opinion, escalation ladder, staging and the acceptance pack | A feature goes from G2 to an acceptance card with a staging link, without you relaying anything |
+| 4 | Reviewer, its readers, escalation ladder, staging and the acceptance pack | A feature goes from G2 to an acceptance card with a staging link, without you relaying anything |
 | 5 | Release and Monitor bots, both environments, pipelines, live checks | A feature goes from G3 to "It's live", and a deliberately broken test release on staging is undone automatically |
 | 6 | Scale: paired always-on server, more builders, cloud VM sandboxes | Spend per shipped feature is stable |
 
@@ -1058,7 +1065,7 @@ The order the crew itself is built and proven in. They aren't steps you have to 
 
 How the crew works unless you change it. The reasons are in [decisions.md](decisions.md).
 
-1. **Who writes the code.** Claude workers, with Codex as a second-opinion reviewer. The planned plugin can only stop Claude agents mid-task, so Claude workers keep the limits enforceable (D-011).
+1. **Who writes the code.** Claude workers, with Codex for two of the Reviewer's five readers. The planned plugin can only stop Claude agents mid-task, so Claude workers keep the limits enforceable (D-011).
 2. **How spending is capped.** A percentage-of-plan limit for Claude and Codex is the hard stop. There's no monthly dollar limit (D-012, D-037).
 3. **Where the team runs.** Your Mac, kept awake, to start. It moves to an always-on server at phase 5 (D-013).
 4. **Who presses Merge.** The Project Manager merges into staging, and the Release bot ships to production right after your 👍 (D-014, D-017).

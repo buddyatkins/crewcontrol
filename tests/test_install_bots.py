@@ -64,7 +64,7 @@ class InstallBotsTest(unittest.TestCase):
         self.assertEqual(out.count("orca bot create --offer"), len(install_bots.BOTS) - 1)
         self.assertIn("Designer: already exists", out)
         self.assertIn("--name ProjectManager", out)
-        self.assertIn("--model fable --effort high", out)
+        self.assertIn("--model claude-opus-5-6 --effort high", out)
 
     def test_install_is_dry_run_without_yes(self):
         folder = self.make_bot("Architect", was("placeholder"))
@@ -295,7 +295,7 @@ class CrewFileTest(unittest.TestCase):
         self.assertEqual(set(install_bots.BOTS), set(ledger.BOTS))
         folders = {path.parent.name for path in (ROOT / "bots").glob("*/SOUL.md")}
         self.assertEqual({folder for folder, _role in install_bots.BOTS.values()}, folders)
-        helpers = {"architect_critic", "reviewer_second", "monitor_watcher", crewcontrol.WORKER}
+        helpers = {"architect_critic", *crewcontrol.READERS, "monitor_watcher", crewcontrol.WORKER}
         roles = {role for crew in crewcontrol.CREW_ROLES.values() for role in crew}
         self.assertEqual({role for _folder, role in install_bots.BOTS.values()}, roles - helpers)
         models = crewcontrol.load_profile(PROFILE).models

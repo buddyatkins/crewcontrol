@@ -6,8 +6,10 @@
 For an app whose checks can't run on GitHub. It takes what would be on the base branch after
 merging the pull request, in a throwaway copy, runs the app's install and check commands there,
 and posts the commit status crewcontrol/local-checks on the pull request's commit. The commands
-come from .crewcontrol/takeover/facts.json, never from the pull request. A result for exactly the
-same code and commands is posted again without running, unless --again. --dry-run posts nothing.
+come from .crewcontrol/takeover/facts.json, never from the pull request. When they pass, the change
+is scored against the profile's [quality] limits, and over a limit is a failed check. A result for
+exactly the same code, commands and limits is posted again without running, unless --again.
+--dry-run posts nothing.
 
 The commands get only the usual variables (PATH, HOME and the like) and those named in
 checks.env. Each may take checks.minutes (default 60). A pass isn't posted when the pull request
@@ -28,16 +30,19 @@ import signal
 import subprocess
 import sys
 import time
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+import code_score  # noqa: E402
 import crewcontrol  # noqa: E402
 from save_docs import Repo, SaveError, reason_in  # noqa: E402
 
 CONTEXT = "crewcontrol/local-checks"
 NOT_RUN = "Couldn't run on this Mac"
+SCORE = "Code score"
 HEAVY_RUN = ROOT / "scripts" / "heavy_run.py"
 STOP = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 # The only variables the app's commands get, besides LC_*, CI and checks.env.
@@ -81,7 +86,7 @@ def read_json(path):
 
 
 def settings(folder):
-    """(repository, profile, commands, exclusive, variables, minutes) from the takeover's own files."""
+    """(repository, profile, limits, commands, exclusive, variables, minutes) from the takeover's own files."""
     own = folder / ".crewcontrol" / "takeover"
     facts, state = read_json(own / "facts.json"), read_json(own / "state.json")
     where = (facts.get("checks") or {}).get("where")
@@ -94,7 +99,7 @@ def settings(folder):
     if not profile:
         raise Refused("The takeover isn't finished: run take_over.py finish first")
     try:
-        crewcontrol.load_profile(profile)
+        limits = crewcontrol.load_profile(profile).quality
     except (crewcontrol.PolicyError, OSError, ValueError) as error:
         raise Refused(f"The app's profile can't be used ({error})") from None
     commands = {name: (facts.get("commands") or {}).get(name) for name in ("install", "check")}
@@ -105,7 +110,7 @@ def settings(folder):
         raise Refused("checks.env in facts.json is a list of variable names, without values")
     if type(minutes) not in (int, float) or not 0 < minutes < float("inf"):
         raise Refused("checks.minutes in facts.json is a number above 0")
-    return repository, profile, commands, bool(facts.get("exclusive")), variables, minutes
+    return repository, profile, limits, commands, bool(facts.get("exclusive")), variables, minutes
 
 
 def gh(*args):
@@ -300,21 +305,32 @@ def run_checks(commands, log_path, step):
     return None
 
 
-def earlier(record, tree, commands):
-    """Did the latest run of exactly this code with exactly these commands pass?"""
-    passed = False
+def scored(copy, base, commit, limits, path):
+    """Score the merged code and save it for the review. Returns whether it's within the limits."""
+    try:
+        result = code_score.score(copy, base, commit, limits)
+    except code_score.ScoreError as error:
+        raise NotRun(f"The change couldn't be scored ({error}). Run this again") from None
+    path.write_text(code_score.shown(result) + "\n", encoding="utf-8")
+    return result["passed"]
+
+
+def earlier(record, tree, commands, quality):
+    """The latest run of exactly this code with these commands and limits, if it passed."""
+    passed = None
     with contextlib.suppress(OSError):
         for line in record.read_text(encoding="utf-8").splitlines():
             with contextlib.suppress(ValueError, TypeError, KeyError):
                 entry = json.loads(line)
-                if entry["tree"] == tree and entry["commands"] == commands:
-                    passed = entry["result"] == "success"
+                if (entry["tree"], entry["commands"], entry["quality"]) == (tree, commands, quality):
+                    passed = entry if entry["result"] == "success" and Path(entry["score"]).is_file() else None
     return passed
 
 
 def check(folder, number, again, dry_run, stopped):
     """Returns (exit code, the sentence to end with)."""
-    repository, profile, commands, exclusive, variables, minutes = settings(folder)
+    repository, profile, limits, commands, exclusive, variables, minutes = settings(folder)
+    quality = json.loads(json.dumps(asdict(limits)))
     if not shutil.which("git") or not (folder / ".git").exists():
         raise Refused(f"{folder} isn't a git clone of the app")
     repo = Repo(folder)
@@ -351,12 +367,15 @@ def check(folder, number, again, dry_run, stopped):
         post("failure", f"Conflicts with {against}")
         return done(1, f"Failed: {base} has conflicting changes, so merge it into the branch first,")
     record = folder / ".crewcontrol" / "takeover" / "local-checks.jsonl"
-    if not again and earlier(record, tree, commands):
-        return passed(f"Passed on this Mac with {against} (same code as an earlier run)",
-                      "Passed earlier with the same code, so it wasn't run again,")
+    before = None if again else earlier(record, tree, commands, quality)
+    if before:
+        code, sentence = passed(f"Passed on this Mac with {against} (same code as an earlier run)",
+                                "Passed earlier with the same code, so it wasn't run again,")
+        return code, f"{sentence} Score: {before['score']}"
 
     post("pending", f"Running on this Mac with {against}")
     log = folder / ".crewcontrol" / "evidence" / "local-checks" / f"pr-{number}-{head[:7]}.log"
+    score = log.with_suffix(".score.txt")
     home = Path.home() / ".crewcontrol"
     name = repository.replace("/", "__").lower()
     try:
@@ -376,10 +395,13 @@ def check(folder, number, again, dry_run, stopped):
             locks = [lock for lock in (app_lock, copy_lock) if lock]
             failed = run_checks(commands, log, lambda command, output: run_step(
                 profile, command, copy, output, env, minutes * 60, locks, stopped))
+            if not failed and not scored(copy, tip, commit, limits, score):
+                failed = SCORE
         record.parent.mkdir(parents=True, exist_ok=True)
         with open(record, "a", encoding="utf-8") as file:
             file.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "pr": number, "head": head,
                                    "base": tip, "tree": tree, "commands": commands,
+                                   "quality": quality, "score": str(score),
                                    "result": "failure" if failed else "success"}) + "\n")
     except BaseException:
         with contextlib.suppress(NotRun):
@@ -387,9 +409,10 @@ def check(folder, number, again, dry_run, stopped):
         raise
 
     if not failed:
-        return passed(f"Passed on this Mac with {against}", "Passed")
+        code, sentence = passed(f"Passed on this Mac with {against}", "Passed")
+        return code, f"{sentence} Score: {score}"
     post("failure", f"{failed} failed on this Mac with {against}")
-    code, sentence = done(1, f"Failed: {failed.lower()} failed (output in {log})")
+    code, sentence = done(1, f"Failed: {failed.lower()} failed (output in {score if failed == SCORE else log})")
     with contextlib.suppress(NotRun, Refused):
         changed = moved()
         if changed:

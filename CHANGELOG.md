@@ -2,6 +2,22 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-25 · Crew view: the five little inspectors
+
+- The Reviewer's readers are small robots now. They play on its left while they read, and run to the right when they're done, with a green or red light. A red one says what it found, and brings the note back to the builder (D-074).
+- After an update, run `./crew-view` again to see them.
+
+## 2026-12-25 · Five readers and a score for every change
+
+- The Reviewer now has five specialist readers: correctness, tests, maintainability, design and docs, and security. Each change gets the ones it needs (D-073).
+- A script scores every change without AI: tested lines, complexity and copied code. The limits are in the profile, under `[quality]`.
+- **Do this in an existing profile:** delete the `reviewer_second` line. The five readers have defaults.
+
+## 2026-12-25 · New models
+
+- The Product Owner, Designer, Release and the Builder's workers run on Opus 5.6, medium effort. The Architect and the Reviewer run on Opus 5.6, high effort, instead of Fable (D-072).
+- Without Codex, the second opinions come from Sonnet, so they still use a different model.
+
 ## 2026-12-25 · Crew view is part of CrewControl
 
 - Say "show crew view" to the Product Owner, or to the agent in this folder, and the live page opens (D-060). The guides say how.

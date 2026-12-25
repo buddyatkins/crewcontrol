@@ -118,6 +118,35 @@ class Tickets(ModelCase):
         self.draw(event("architect_call", ticket="T-1", call="drop"))
         self.assertEqual([t["id"] for t in self.picture["features"][0]["tickets"]], ["T-2", "T-3"])
 
+    def test_the_reviewers_readers(self):
+        def reader(subject, says=None, number=7, minutes=5, name=None, **fields):
+            one = agent("Read T-1", state="done" if says is not None else "working") | {"lastAssistantMessage": says}
+            return place(name or f"review-{number}-{subject}", bot="Reviewer", createdAt=NOW - minutes * MINUTE, agents=[one]) | fields
+
+        def readers(*places, events=()):
+            picture = self.draw(started(60), *events, ago("review_requested", 20, pr=7, head=A, ticket="T-1"),
+                                ago("review_started", 10, pr=7, head=A, ticket="T-1"), prs=[pr()], orca=orca(*places))
+            return [(r["subject"], r["state"], r["says"]) for t in picture["live"] for r in t["readers"]]
+        self.assertEqual(readers(), [])
+        self.assertEqual(readers(reader("design", "Result: fine\n\nnote · a.py:3"), reader("tests"),
+                                 reader("security", "**Result: problem: A `link` opens\ta private page.**\nblocker · b.py"),
+                                 reader("correctness", "I stopped halfway"), reader("tests", number=8), reader("else")),
+                         [("correctness", "done", None), ("tests", "working", None),
+                          ("security", "problem", "A link opens a private page.**".rstrip("*.")), ("design", "fine", None)])
+        for said, shown in (("Setup can erase the shared database **Blocker** · [try.md:37](x)", "Setup can erase the shared database"),
+                            ("A ticket can expose private data - **Blocker** · [CLAUDE.md:111](x)", "A ticket can expose private data"),
+                            ("Search shows an error blocker · `a.py:3` · x", "Search shows an error"),
+                            ("Notes disappear after saving", "Notes disappear after saving"),
+                            ("word " * 40, "word " * 13 + "word…"), ("", None)):
+            with self.subTest(said):
+                self.assertEqual(readers(reader("tests", f"Result: problem: {said}")), [("tests", "problem", shown)])
+        # the newest one counts, and none from before the last verdict
+        self.assertEqual(readers(reader("tests", "Result: fine", minutes=30), reader("tests", minutes=5, name="review-7-tests-2")),
+                         [("tests", "working", None)])
+        judged = ago("verdict", 25, ticket="T-1", pr=7, head=B, base_sha=C, verdict="FIX", round=1)
+        self.assertEqual(readers(reader("tests", "Result: problem", minutes=30), reader("security", minutes=5), events=[judged]),
+                         [("security", "working", None)])
+
     def test_newer_work_needs_a_retest(self):
         self.assertIsNotNone(self.ticket(verdict(), prs=[pr(base_sha=C)])["note"])
         retested = event("retested", pr=7, head=A, base_sha=C)

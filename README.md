@@ -118,6 +118,7 @@ AI agents working in this repository start with [AGENTS.md](AGENTS.md).
 | `crew_state.py` | Whether the crew is working, wrapping up or stopped |
 | `roll_call.py` | Where everything was last saved, who has it, and what has stalled |
 | `review_waiting.py` | Finds missed reviews |
+| `code_score.py` | Scores a change: tested lines, complexity, copied code |
 | `snapshot.py` | Reads what the crew is doing, spending and waiting on |
 | **Doing the work** | |
 | `save_docs.py` | Saves a design and its plan to GitHub |

@@ -66,7 +66,7 @@ Two more, for every bot:
 2. The Designer's pictures come back to you through the Product Owner, until you press 👍 **Looks right**.
 3. The **Architect** writes a plan and tickets. The Product Owner approves the plan if it matches your design. Otherwise it asks you.
 4. The **Project Manager** starts the tickets, in order. The **Builder** has each one coded.
-5. The **Reviewer** checks each change. After two failed tries the Architect decides what to do. If the next try fails too, you get a card.
+5. The **Reviewer** checks each change, with up to five readers for one subject each and a script that scores the code. After two failed tries the Architect decides what to do. If the next try fails too, you get a card.
 6. The finished feature goes onto the private copy. The **Monitor** checks it there, and you try it.
 7. You press 👍 **Ship it**. The **Release** bot puts it live, and the Monitor watches closely for 30 minutes.
 

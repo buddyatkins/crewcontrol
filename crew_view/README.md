@@ -31,6 +31,20 @@ Once in a while a ticket meets a wind-up robot with a key in its back. That's on
 
 Every few minutes a busy robot also does something unexpected for a few seconds, then carries on. It means nothing about the work. To see it happen often, add `?antics`, or `?rare&antics` for both.
 
+## The five little inspectors
+
+Beside the Reviewer stand its readers, small robots that each check one subject.
+
+| You see | It means |
+|---|---|
+| On the left, playing, yellow light | Still reading |
+| On the right, green light | Found nothing that has to be fixed |
+| On the right, red light, with a few words | Found a problem. The Reviewer still checks it. |
+| On the right, no colour | Finished, but didn't say how it went |
+| Red ones running back along the line | The ticket goes back, and they bring the builder the note |
+
+Point at one to see which it is. Not every change needs all five.
+
 ## Working, quiet, stale
 
 | | |

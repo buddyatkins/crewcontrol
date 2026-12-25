@@ -23,7 +23,7 @@ function read(p){
   m.stale=shut?[]:list(p.stale).filter(x=>x&&x.id);
   for(const t of all.values()){t.after=t.after.map(k=>all.get(k)).filter(Boolean);t.wait=wait.has(t.id)}
   for(const l of list(p.live)){const t=all.get(l.id);if(t){
-    Object.assign(t,l,fares(l,shut),{live:true,wait:wait.has(t.id),stage:Number.isInteger(l.stage)?clamp(l.stage,0,3):0,back:l.back||0,cf:l.cf||0});m.live.push(t);
+    Object.assign(t,l,fares(l,shut),{live:true,wait:wait.has(t.id),stage:Number.isInteger(l.stage)?clamp(l.stage,0,3):0,back:l.back||0,cf:l.cf||0,readers:list(l.readers).filter(r=>r&&Inspectors.WHO[r.subject]).map(r=>({...r,state:Inspectors.SAYS[r.state]?r.state:'working',says:text(r.says)}))});m.live.push(t);
     if(t.health==='stale'){t.stuck=t.stuck||t.odd||(CHAT[t.holder]?'With the '+CHAT[t.holder]:'Nothing has moved');t.helper=null;t.since=t.healthSince||t.since}}}      // stale stands on the red plate, as stuck does
   if(p.release){const f=m.features.find(f=>f.name===p.release.feature)||{}, k=p.release.step;
     m.release={...p.release,step:Number.isInteger(k)?clamp(k,0,m.hosted?3:2):0,health:f.health||null,healthSince:f.healthSince,why:f.why,id:f.slug&&m.stale.find(s=>isThis(s,f))?.id,say:Number.isInteger(k)?null:cap(text(p.release.say)||f.odd)}}
@@ -94,10 +94,10 @@ function sibling(id,kind){
    turns, and takes the clipboard hand to hand. Then the first rides down. On the same step the first only makes room.
    A relay is a set of times. Where everyone is follows from them on every frame. */
 const RUN=new Set(), LIFT=900, HATCH=220;
-function relay({id,a,b,s0,s1,pose,from='',mark=from,end=mark,x,h,leave}){
-  const u=h/200, same=s0===s1, gap=a&&b?(Math.abs(Robots.hand(a,sibling(id,a),'hold').x)+Math.abs(Robots.hand(b,sibling(id,b),'take').x)+22)*u:0;
+function relay({id,a,b,s0,s1,pose,from='',mark=from,end=mark,x,h,leave,notes}){
+  const u=h/200, same=s0===s1, gap=a&&b?((notes?Inspectors.hand.x:Math.abs(Robots.hand(a,sibling(id,a),'hold').x))+Math.abs(Robots.hand(b,sibling(id,b),'take').x)+22)*u:0;
   const X=x(s1), x0=x(s0), dir=same?-1:Math.sign(X-x0), xe=X-dir*gap, D=Math.abs(xe-x0);
-  const r={leave,id,a,b,s0,s1,pose,from,mark,end,h,X,x0,xe,D,dir,same,t0:now()};
+  const r={leave,notes,seats:notes?.map(k=>N.get('ins:'+id)?._minis?.get(k)?._x||0),id,a,b,s0,s1,pose,from,mark,end,h,X,x0,xe,D,dir,same,t0:now()};
   r.go=!a?0:mark!==from?900:380;                                      // stops working, takes up the clipboard; a new mark is shown first
   r.walk=!a||D<1?0:clamp(D/(h*2.5)*1000,650,4200); r.there=r.go+r.walk;
   r.rise=!b?0:!a?80+HATCH:Math.max(HATCH,r.there-(same?60:LIFT*.55)); r.up=b?r.rise+LIFT:r.there;
@@ -110,7 +110,14 @@ const soft=t=>{t=clamp(t,0,1);return t*t*t*(t*(6*t-15)+10)};
 function drawRelay(r,y,deep){
   const q=now()-r.t0, {a,b,X,x0,xe,dir,h}=r, u=h/200, g=stroll(q-r.go,r.walk), ax=lerp(x0,xe,g), left=xe<x0, face=X<xe, give=soft((q-r.give)/(r.took-r.give));
   const ea=a&&N.get('bot:'+r.id+':'+a), eb=b&&N.get('bot:'+r.id+':'+b), c=N.get('clip:'+r.id), mark=q<r.go*.45?r.from:r.mark;
-  if(ea){
+  if(r.notes){                                                         // the red inspectors run it over; the Reviewer stays behind and goes down
+    const go=soft((q-r.sink)/LIFT), was=soft((q-r.go-250)/LIFT), n=r.notes.length;
+    r.notes.forEach((k,i)=>{const e=N.get('run:'+r.id+':'+k);if(!e)return;const behind=i*Math.min(.3,.75/n)*h;Inspectors.courier(e,k,{h,running:q<r.there,flip:left});
+      place(e,ax-(left?-behind:behind)+(r.seats[i]-(left?behind:-behind))*(1-soft(q/r.go)),y);e.style.clipPath=go>0?`inset(-200px -60px ${-deep}px -60px)`:'';e.firstChild.style.transform=`translateY(${(go*(h*.75+deep)).toFixed(1)}px)`;e.style.opacity=go>=1?0:1});
+    hatch(xe+(n-1)*Math.min(.3,.75/n)*h/2,y,h*(.6+.25*(n-1)),deep,clamp(Math.min(q-r.sink+HATCH,r.sink+LIFT+HATCH-q)/HATCH,0,1));
+    if(ea)stand(ea,{busy:true,x:x0,y,h,deep,sink:was,mark:r.from,flip:false,pose:q<r.go?ea._in._o?.pose||'stand':'stand'});
+    hatch(x0,y,h,deep,clamp(Math.min(q-r.go-250+HATCH,r.go+250+LIFT+HATCH-q)/HATCH,0,1));
+  }else if(ea){
     const walking=q>=r.go&&q<r.there, after=b?q>=r.give:q>=r.there, sink=b||r.leave?soft((q-r.sink)/LIFT):0;
     stand(ea,{busy:true,x:ax,y,h,deep,sink,mark:after&&!b?r.end:mark,flip:q<r.go?ea._flip&&!r.same:walking?left:!after||b?b?face:left:false,travel:g*r.D,pose:r.leave?r.pose:walking?'walk':after?b?'stand':r.pose:'hold'});
     if(b||r.leave) hatch(xe,y,h,deep,clamp(Math.min(q-r.sink+HATCH,r.sink+LIFT+HATCH-q)/HATCH,0,1));
@@ -121,7 +128,7 @@ function drawRelay(r,y,deep){
   }
   if(c){                                                               // between two hands it belongs to neither
     const on=ea&&eb&&q>=r.give&&q<r.took; c.style.visibility=on?'':'hidden';
-    if(on){const p=Robots.hand(a,sibling(r.id,a),'hold',face), s=Robots.hand(b,sibling(r.id,b),'take',face), k=r.mark+theme.bg, size_=100*u; if(c._m!==k){c.innerHTML=`<svg viewBox="-50 -50 100 100" width="100%" height="100%" overflow="visible" aria-hidden="true">${Robots.board(r.mark)}</svg>`;c._m=k}
+    if(on){const p=r.notes?{x:Inspectors.hand.x*(face?1:-1),y:Inspectors.hand.y,r:8}:Robots.hand(a,sibling(r.id,a),'hold',face), s=Robots.hand(b,sibling(r.id,b),'take',face), k=r.mark+theme.bg, size_=100*u; if(c._m!==k){c.innerHTML=`<svg viewBox="-50 -50 100 100" width="100%" height="100%" overflow="visible" aria-hidden="true">${Robots.board(r.mark)}</svg>`;c._m=k}
       size(c,size_,size_); c.style.transform=`translate(${(lerp(ax+p.x*u,X+s.x*u,give)-size_/2).toFixed(2)}px,${(y+lerp(p.y,s.y,give)*u-size_/2).toFixed(2)}px) rotate(${lerp(p.r,s.r,give).toFixed(2)}deg)`}
   }
   /* how far the ticket has got, and where its words are: ahead of the walker going on, behind the walker coming back */
@@ -144,7 +151,7 @@ function robotNode(id,kind,title,click){
   const e=node('bot:'+id+':'+kind,'div','bot','',click); if(!e._in){e._in=document.createElement('div');e._in.className='robot';e.append(e._in);e._kind=kind;e._v=sibling(id,kind)}
   e.title=title||''; return e;
 }
-const relayNodes=r=>{for(const w of [r.a,r.b]) if(w) robotNode(r.id,w).style.pointerEvents='none';if(r.a&&r.b)node('clip:'+r.id,'div','clip','')};
+const relayNodes=r=>{for(const w of [r.a,r.b]) if(w) robotNode(r.id,w).style.pointerEvents='none';for(const k of r.notes||[])node('run:'+r.id+':'+k,'div','ins');if(r.a&&r.b)node('clip:'+r.id,'div','clip','')};
 /* a robot that sits in a piece of markup: the piece may be written again, the robot stays */
 const seats=new Map();
 function seat(key,slot,o){let e=seats.get(key);if(!e){e=document.createElement('div');e.className='robot';seats.set(key,e)}e._seen=seen;if(e.parentNode!==slot)slot.append(e);mount(e,o)}
@@ -172,6 +179,8 @@ const reachOut=(b,h,side,top=1e9)=>{let m=0;b.forEach((q,r)=>{if(q&&r*10*h/200<t
    Robots are as large as the room allows, and no robot covers a word. In turn: the words of a lap step aside, laps move closer to
    their line, the row that needs it gets more room, its feature's name (which also stands at the end of the line) goes, and only
    then do the robots get smaller. */
+/* the Reviewer's inspectors stand beside it while it reviews. Not on the red plate of a stuck ticket */
+const watched=t=>t.readers?.length&&!t.stuck&&!t.architect&&t.stage===2&&doing(t)[0]==='review'&&(!t.relay||t.relay.done)?t.readers:null;
 const standing=t=>{const r=t.relay; return r&&!r.done&&!r.leave?[r.b||r.a,r.pose,r.s1]:[...doing(t),t.stage]};
 /* a ticket that is stuck keeps its place, so its words may have to be smaller */
 function fit(t,X,bh,tx){const {s,fx}=geo,k=geo.k,w=t.tw+20*s,room=fx-24*s-X-tx,S=clamp(room/w,Math.min(1,k),k);return {S,dx:Math.max(0,w*S-room)}}
@@ -185,8 +194,13 @@ function rows(fl,{room,h,floor,lh}){
   const beside=(t,tx)=>(standing(t)[2]===3?sx(3)-geo.pad:geo.fx-14*s-sx(standing(t)[2]))-tx;       // from its robot to the features
   const look=(t,i)=>{
     const [kind,does,st]=standing(t), b=outline(kind,sibling(t.id,kind),does), left=st===3, side=left?-1:1, up=(ta+tg/2)*k;
-    let X=sx(st), S=k; const tx=Math.max(h*.56,reachOut(b,h,side,up)+2*s)+6*s*k, o={b,X0:X,tx,boxes:[]};
-    if(t.stuck&&!left){const f=fit(t,X,h,tx);S=f.S;X-=f.dx}
+    let X=sx(st), S=k; const tx0=Math.max(h*.56,reachOut(b,h,side,up)+2*s)+6*s*k, o={b,X0:X,boxes:[]};
+    if(t.stuck&&!left){const f=fit(t,X,h,tx0);S=f.S;X-=f.dx}
+    const crew=watched(t); let more=0;
+    if(crew){const mh=Inspectors.tall(h), l=Math.max(h*.42,reachOut(b,h,-1,mh)+2*s), r=Math.max(h*.42,reachOut(b,h,1,mh)+2*s), low=Math.max(mh+5*s,(ta+tg/2)*k+2*s); more=Math.max(0,r+Inspectors.room(crew.length,h)+8*s-tx0);
+      o.ins={left:l,right:r,low}; o.boxes.push({x0:X-l-Inspectors.room(Math.max(3,crew.length),h),x1:X-h*.4,y0:-h*.98,y1:0});
+      if(!flat&&crew.some(x=>x.state==='problem'))o.boxes.push({x0:X+r,x1:X+r+240*s,y0:-low-24*s,y1:-low})}
+    const tx=tx0+more; o.tx=tx;
     const span=w=>left?[X-tx-w,X-tx]:[X+tx,X+tx+w], T=(ta+tg/2)*S;
     if(t.stuck){const a=span((t.tw+13*s)*S), y=-T-7*s*S;o.top=y;o.boxes.push({x0:left?a[0]:X-h*.56-4*s,x1:left?X+h*.56+4*s:a[1],y0:y,y1:-T+(t.thh+8*s)*S})}
     else if(flat){const a=span(Math.min(beside(t,tx)/S,t.tt+14*s+t.mw)*S);o.top=-T;o.boxes.push({x0:a[0],x1:a[1],y0:-T,y1:-tg/2*S})}
@@ -223,7 +237,7 @@ function rows(fl,{room,h,floor,lh}){
   }
   geo.flat=flat;
   geo.robot=Math.round(h);
-  fl.forEach((t,i)=>{const key='tok:'+t.id,e=t.node; to(key+'.tx',q[i].tx); to(key+'.ro',q[i].ro??ro0); if(q[i].lx!==undefined){const said=t.back+'|'+t.fresh;if(e._said===said)to(key+'.lx',q[i].lx);else set(key+'.lx',q[i].lx);e._said=said} if(cut.has(t)){e.classList.add('short');e._c+=' short'} if(flat&&!t.stuck){e.classList.add('flat');e._c+=' flat';const nm=e.querySelector('.nm'),more=t.tt-nm.offsetWidth;let left=beside(t,q[i].tx)/k-t.mw-16*s-more;if(left<nm.scrollWidth&&t.fw){e.classList.add('short');e._c+=' short';left+=t.fw}
+  fl.forEach((t,i)=>{const key='tok:'+t.id,e=t.node; t.ins=q[i].ins; to(key+'.tx',q[i].tx); to(key+'.ro',q[i].ro??ro0); if(q[i].lx!==undefined){const said=t.back+'|'+t.fresh;if(e._said===said)to(key+'.lx',q[i].lx);else set(key+'.lx',q[i].lx);e._said=said} if(cut.has(t)){e.classList.add('short');e._c+=' short'} if(flat&&!t.stuck){e.classList.add('flat');e._c+=' flat';const nm=e.querySelector('.nm'),more=t.tt-nm.offsetWidth;let left=beside(t,q[i].tx)/k-t.mw-16*s-more;if(left<nm.scrollWidth&&t.fw){e.classList.add('short');e._c+=' short';left+=t.fw}
     const rd=e.querySelector('.rd'),least=Math.min(nm.scrollWidth,150*s);if(left<least&&rd){left+=rd.offsetWidth+11*s;e.classList.add('brief');e._c+=' brief'}e.style.setProperty('--tw',Math.ceil(Math.max(110*s,left))+'px')} if(flat||cut.has(t))t.tw=e._t.offsetWidth});
   /* as even as possible */
   const free=A-U0-last; let a=0,b=lh; for(let j=0;j<30;j++){const m=(a+b)/2;if(D.reduce((x,d)=>x+Math.max(d,m),0)<=free)a=m;else b=m}
@@ -402,9 +416,9 @@ function render(){
     const late=t.health==='stale', say2=t.odd||t.note, about=asking(t)?`<b>${span(t.since)}</b>`:resting()||shut()&&t.health==='waiting'?`<b class="hold">${HELD}Stopped</b>`:t.held?`<b class="hold cut">${HELD}${esc(t.held)}</b>`:t.why?`<span class="hold cut">${esc(cap(t.why))}</span><b>${span(t.since)}</b>`:t.health==='working'||t.health==='quiet'?`<b class="${t.health}">${fare(t.health,t.healthSince)}</b>`:`<b>${span(t.since)}</b>`;
     const e=node(key,'button','tok'+(t.stuck?' stuck':'')+(helped?' helped':'')+(t.held?' held':'')+(stale?' stale':'')+(!phone&&lh<66*s?' tight':'')+(found===t.id?' found':'')+(t.flip?' left':''),
       `<span class="plate"></span><span class="txt"><span class="t"><span class="nm">${esc(t.title)}</span>${CHIP[t.kind]?`<i class="chip">${CHIP[t.kind]}</i>`:''}${!t.stuck&&fresh.get(t.id)?'<i class="new">New</i>':''}</span><span class="m"><span class="mm">${meta}</span>${t.stuck?'':about}${t.stuck&&fresh.get(t.id)?'<i class="new">New</i>':''}</span><span class="flag"><b>${late?fare('stale',t.healthSince):span(t.since)==='now'?'Just stuck':'Stuck '+span(t.since)}</b><small>${esc(t.stuck||'')}${late?'':', '+esc((gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase())}</small>${late&&!phone?'<span class="go chat">Open chat</span>':''}</span>${t.tag?`<span class="tag ${t.tag[1]||''}">${esc(t.tag[0])}</span>`:''}</span>`,
-      ev=>{fresh.delete(t.id); detail(ev,t.title,[(CHIP[t.kind]?CHIP[t.kind]+' for ':'')+t.f.name+', '+(t.odd?t.odd.toLowerCase():t.fix?'fixing':t.architect?'the Architect is deciding':M.stages[t.stage]+(t.stage===2?', '+roundOf(t):'')),(t.back?'Sent back '+t.back+'×, ':'')+(late?fare('stale',t.healthSince).toLowerCase():(t.stuck?'stuck ':'here ')+span(t.since)),t.stuck?t.stuck+(late?'':', '+(gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase()):t.held||t.note||'',cap(t.why)||(t.health==='working'||t.health==='quiet'?fare(t.health,t.healthSince):'')].filter(Boolean),[[asking(t)?'Open question':late?'Open chat':(k=>k==='build'||k==='fresh'?'Open builder':'Open '+CHAT[k])(doing(t)[0]),()=>openFor(t)],t.stage>1&&t.kind!=='setup'&&['Open builder',()=>openBuilder(t)],t.pr&&['Open PR',t.pr],t.url&&['Open ticket',t.url],!t.f.upkeep&&['In project',()=>go('project',t.f.name)]].filter(Boolean),{kind:doing(t)[0],v:sibling(t.id,doing(t)[0]),pose:doing(t)[1],mark:markOf(t)})});
+      ev=>{fresh.delete(t.id); detail(ev,t.title,[(CHIP[t.kind]?CHIP[t.kind]+' for ':'')+t.f.name+', '+(t.odd?t.odd.toLowerCase():t.fix?'fixing':t.architect?'the Architect is deciding':M.stages[t.stage]+(t.stage===2?', '+roundOf(t):'')),(t.back?'Sent back '+t.back+'×, ':'')+(late?fare('stale',t.healthSince).toLowerCase():(t.stuck?'stuck ':'here ')+span(t.since)),t.stuck?t.stuck+(late?'':', '+(gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase()):t.held||t.note||'',watched(t)&&t.readers.map(Inspectors.about).join('. ')||'',cap(t.why)||(t.health==='working'||t.health==='quiet'?fare(t.health,t.healthSince):'')].filter(Boolean),[[asking(t)?'Open question':late?'Open chat':(k=>k==='build'||k==='fresh'?'Open builder':'Open '+CHAT[k])(doing(t)[0]),()=>openFor(t)],t.stage>1&&t.kind!=='setup'&&['Open builder',()=>openBuilder(t)],t.pr&&['Open PR',t.pr],t.url&&['Open ticket',t.url],!t.f.upkeep&&['In project',()=>go('project',t.f.name)]].filter(Boolean),{kind:doing(t)[0],v:sibling(t.id,doing(t)[0]),pose:doing(t)[1],mark:markOf(t)})});
     /* a very long title ends in dots before it reaches the features */
-    t.space=phone?W-2*pad:((t.stage===3?sx(3)-pad:fx-24*s-sx(t.stage))-84*s)/k; e.style.setProperty('--tw',Math.round(phone?t.space-14-(CHIP[t.kind]?84:0):t.stuck?Math.max(230*s,Math.min(t.space-330*s,400*s)):t.space-(CHIP[t.kind]?86*s:0))+'px');
+    t.space=phone?W-2*pad:((t.stage===3?sx(3)-pad:fx-24*s-sx(t.stage))-84*s-(watched(t)?Inspectors.room(t.readers.length,rh*k)-50*s:0))/k; e.style.setProperty('--tw',Math.round(phone?t.space-14-(CHIP[t.kind]?84:0):t.stuck?Math.max(230*s,Math.min(t.space-330*s,400*s)):t.space-(CHIP[t.kind]?86*s:0))+'px');
     e._t=e.querySelector('.txt'); e._p=e.querySelector('.plate'); e._m=e.querySelector('.m'); t.node=e;
     t.tw=e._t.offsetWidth; t.thh=e._t.offsetHeight; t.tt=e.querySelector('.t').offsetWidth; t.mw=e._m.offsetWidth-10;
     if(!phone&&!t.stuck&&t.mw>t.space+30*s){const f=e.querySelector('.fnn,.mm>.fn');if(f){f.style.maxWidth=Math.max(40,f.offsetWidth-t.mw+t.space+30*s)+'px';t.mw=e._m.offsetWidth-10}}
@@ -420,6 +434,12 @@ function render(){
     if(!V.has(key+'.y')&&!snap){to(key+'.in',1,1000,0)}
     to(key+'.y',ys[i]); if(!t.relay||t.relay.done) to(key+'.u',t.stage,1500); if(!phone) to(key+'.f',t.stage===3?1:0,900);
     if(!t.relay||t.relay.done){const kind=doing(t)[0], r=robotNode(t.id,kind,(FARE[t.health]&&!t.stuck?fare(t.health,t.healthSince)+'. ':'')+'Open '+(asking(t)?'the question':CHAT[kind==='fresh'?'build':kind])+' in Orca',()=>openFor(t));r.style.pointerEvents='';t.bot=r}
+    /* the inspectors. While the next one is on its way they take their leave */
+    const on=watched(t), go=t.relay&&!t.relay.done&&t.relay.s0===2&&N.has('ins:'+t.id);
+    if(on||go){
+      const e=node('ins:'+t.id,'div','ins',''), h=geo.robot, mh=Inspectors.tall(h), I=t.ins||{left:h*.5,right:h*.55,low:mh+5*s}; e.onclick=ev=>{if(ev.target.closest('.mini'))openFor(t)};
+      Inspectors.show(e,t.readers,{h,...I,wide:phone?W-pad-sx(2)-I.right:Math.min(320*s,fx-24*s-sx(2)-I.right),quiet:resting()||t.health==='quiet'||!!t.stale,talk:!geo.flat&&!resting(),still:snap||page!=='now',leave:go&&(t.relay.notes?'carry':'go')});
+    }
   });
   /* ---- features, in both views, always at the end of the line */
   const on=geo.on=M.features.filter(f=>fl.some(t=>t.f===f)||isHeld(f)||!f.upkeep&&M.release?.feature!==f.name&&(f.cancelling||f.undone||!resting()&&f.health==='stale')), nx=upNext();
@@ -622,6 +642,7 @@ function paint(){
     if(flip!==!!t.flip){t.flip=flip;e.classList.toggle('left',flip);e._c=e._c.replace(/ left$/,'')+(flip?' left':'')}
     place(e,P.x,P.y,P.s); fade(e,P.o);
     if(!t.relay&&t.bot){const [,does]=doing(t);stand(t.bot,{x:P.x,y:y-lineW/2,h:geo.robot,k:bh/geo.robot,busy:busyTweens(),pose:t.glad?'cheer':does,fun:does==='work'&&!t.glad&&!t.stuck&&!t.stale&&!asking(t),mark:markOf(t),o:(t.stale?.45:1)*val(key+'.in',1),sink:soft((p-.1)/.34),deep:lineW});if(p)hatch(P.x,y-lineW/2,bh,lineW,clamp(Math.min(p/.1,(.54-p)/.1),0,1))}
+    const ins=N.get('ins:'+t.id); if(ins){place(ins,sx(2),y-lineW/2,ins._tall?(t.relay?1:bh/ins._tall):1);ins.style.opacity=(t.stale?.45:1)*val(key+'.in',1)}
     const tx=val(key+'.tx',bh*.56+6*s*k)/P.s; let X=flip?-tx-t.tw:tx, Y=-(ta+tg/2);
     if(phone){X=pad-P.x+(t.stuck?10:0);Y=-(geo.rh*1.33+t.thh+4)}
     e._t.style.transform=`translate(${X.toFixed(2)}px,${Y.toFixed(2)}px)`; e._t.style.opacity=phone?1:clamp(Math.abs(1-2*f)*1.6-.3,0,1)*val(key+'.txt',1);

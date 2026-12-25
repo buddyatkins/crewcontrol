@@ -50,7 +50,7 @@ python3 scripts/new_project.py <project folder> --name "Bill splitter" \
 ```
 
 - **Linear** ([below](#connect-linear-you-optional)). Each app has its own workspace. If this app's is connected already, `orca linear team list --workspace all --json` shows its key and id. If not, choose a key and leave out `--linear-workspace`: the script then prints the steps for it. Nothing starts until the workspace's id is in the profile. Leave out both only if you don't want Linear.
-- **No Codex?** Add `--no-codex`. Claude then gives the second opinions too.
+- **No Codex?** Add `--no-codex`. Claude then checks the plans and does all five readings too.
 - **Other branch names?** If the main branches aren't called `main` and `develop`, add `--production` and `--staging`.
 
 Running it again doesn't change a profile that's already there.

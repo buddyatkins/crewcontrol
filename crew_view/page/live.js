@@ -51,7 +51,7 @@ async function show(p){
 async function pass(t,stage,[kind,pose],o={}){
   const key='tok:'+t.id, a=t.relay?t.relay.b||t.relay.a:doing(t)[0], from=t.relay?t.relay.end:markOf(t);
   if(a===kind&&t.stage===stage) return;
-  RUN.delete(t.relay); const r=t.relay=relay({id:t.id,a,b:kind===a?null:kind,s0:t.stage,s1:stage,pose,from,mark:o.mark,end:o.end,x:geo.sx,h:geo.robot});
+  RUN.delete(t.relay); const r=t.relay=relay({id:t.id,a,b:kind===a?null:kind,s0:t.stage,s1:stage,pose,from,mark:o.mark,end:o.end,x:geo.sx,h:geo.robot,notes:a==='review'&&o.notes?.length?o.notes:null});
   const turns=!geo.phone&&(stage===3)!==(t.stage===3); if(turns) to(key+'.txt',0,300,val(key+'.txt',1));   // at Merge the words are on the other side
   render(); await sleep(r.go);
   if(o.lap){Object.assign(t,o.lap);to(key+'.r',1,r.walk,0);render()}             // the way back draws itself under the walker
@@ -64,8 +64,9 @@ async function handOver(t,n,decisions){
   if(n.back>t.back){
     const from=n.src===1?1:2;                                    // checks: the builder brings it back. Review: the Reviewer does
     if(t.stage!==from) await pass(t,from,[from===1?builderOf(t):'review','hold'],{end:''});
-    if(n.stage===0) await pass(t,0,next,{mark:'red',end:markOf(n),lap:{src:n.src,back:n.back,cf:n.cf},then});
-    else {await pass(t,0,[builderOf(n),'work'],{mark:'red',lap:{src:n.src,back:n.back,cf:n.cf}}); await pass(t,n.stage,next,{end:markOf(n),then})}
+    const notes=from===2?list(t.readers).filter(r=>r.state==='problem').map(r=>r.subject):[];     // whoever found a problem brings it back
+    if(n.stage===0) await pass(t,0,next,{notes,mark:'red',end:markOf(n),lap:{src:n.src,back:n.back,cf:n.cf},then});
+    else {await pass(t,0,[builderOf(n),'work'],{notes,mark:'red',lap:{src:n.src,back:n.back,cf:n.cf}}); await pass(t,n.stage,next,{end:markOf(n),then})}
   }else await pass(t,n.stage,next,{mark:n.stage===3&&t.stage<3?'ok':undefined,end:markOf(n),then});
 }
 async function merge(t){
@@ -148,6 +149,8 @@ function stopUnder(ev){
   return best;
 }
 function showTip(ev){
+  const one=Inspectors.under(ev.target);
+  if(one){tip.hidden=false;tip.innerHTML=`<b>${esc(one.name)}</b><span>${esc(one.says)}</span>`;const r=ev.target.closest('.mini').getBoundingClientRect();tip.style.left=clamp(r.left+r.width/2-tip.offsetWidth/2,8,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=r.bottom+10+'px';return null}
   const t=ev.target.closest('.tok,.call,#pop')?null:stopUnder(ev); tip.hidden=!t; if(!t) return null;
   const w=t.after.filter(a=>!a.done), n=t.done?0:unlocks(t);
   tip.innerHTML=`<b>${esc(t.title)}</b><span>${t.done?'Finished':t.live?esc(t.health==='stale'?fare('stale',t.healthSince):t.stuck||M.stages[t.stage]+(FARE[t.health]?', '+fare(t.health,t.healthSince).toLowerCase():'')):t.wait?'Waiting for you':t.held?esc(t.held):w.length?'After '+esc(w[0].title):'Ready'}${n?', holds up '+n:''}</span>`;

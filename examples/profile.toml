@@ -16,7 +16,7 @@ design = false  # Designer, turns your ideas into design docs
 plan = true     # Architect and its critic, write the plan and tickets
 manage = true   # Product Owner and Project Manager, talk to you and run the tickets
 build = true    # Builder and its workers, write the code
-review = true   # Reviewer and its second opinion, check every change
+review = true   # Reviewer and its five readers, check every change
 release = true  # Release bot, puts approved work live and undoes bad releases
 monitor = true  # Monitor and its watchers, keep an eye on both copies of the app
 
@@ -41,25 +41,42 @@ stall_minutes = 20      # minutes without progress before a step counts as stuck
 # Who runs each role: "<agent> <model> <effort>".
 # Agent is claude or codex. Effort is low, medium, high, xhigh or max.
 # Leave a line out to use the default shown here. Without a Codex subscription,
-# use "claude opus high" on both codex lines.
+# use "claude sonnet high" on the codex lines.
 [models]
-product_owner = "claude opus high"           # your one contact
-designer = "claude opus high"
-architect = "claude fable high"
+product_owner = "claude claude-opus-5-6 medium"           # your one contact
+designer = "claude claude-opus-5-6 medium"
+architect = "claude claude-opus-5-6 high"
 architect_critic = "codex gpt-6.2-astra high"   # independent critic, read-only
 project_manager = "claude sonnet medium"
 builder = "claude sonnet medium"                # coordinator
-reviewer = "claude fable high"
-reviewer_second = "codex gpt-6.2-astra high"    # second opinion, read-only
-release = "claude opus high"
+reviewer = "claude claude-opus-5-6 high"
+# The Reviewer's five readers: read-only, one per subject. Two of them on another
+# company's model, so not every check has the same blind spots.
+reader_correctness = "codex gpt-6.2-astra high"
+reader_tests = "claude claude-opus-5-6 medium"
+reader_maintainability = "claude sonnet high"
+reader_design = "claude claude-opus-5-6 medium"
+reader_security = "codex gpt-6.2-astra high"
+release = "claude claude-opus-5-6 medium"
 monitor = "claude sonnet medium"
 monitor_watcher = "claude sonnet low"           # short-lived helpers, read-only
 
 # Builder workers, picked by ticket size.
 [models.builder_workers]
-small = "claude opus high"
-regular = "claude opus high"
-large = "claude opus high"
+small = "claude claude-opus-5-6 medium"
+regular = "claude claude-opus-5-6 medium"
+large = "claude claude-opus-5-6 medium"
+
+# Limits every change is measured against, by scripts/code_score.py.
+[quality]
+changed_lines_tested_percent = 80   # of the lines a change adds in coverage_folders
+cyclomatic = 10                     # branches in one function
+cognitive = 15                      # how hard one function is to follow
+copied_lines = 5                    # a new block this long that's somewhere else too
+# Files the app's checks write (Cobertura XML or lcov), and the folders that need tests.
+# Empty: nothing measures tested lines, and only the tests reader judges them.
+coverage_reports = []
+coverage_folders = []
 
 [merge]
 # Who presses Merge after your final thumbs-up.

@@ -149,6 +149,28 @@ class LocalChecksTest(unittest.TestCase):
         self.assertEqual(self.states(), ["failure"])
         self.assertIn("Conflicts with develop", self.posts()[0]["description"])
 
+    def test_the_score_blocks_and_is_saved_for_the_review(self):
+        branchy = "def f(x):\n" + "".join(f"    if x == {n}:\n        return {n}\n" for n in range(11))
+        self.head = self.commit("too branchy", {"a.py": branchy})
+        self.git(self.work, "push", "--quiet", "origin", "HEAD:refs/pull/7/head")
+        self.pr_says(7, self.head)
+        code, out = self.run_checks()
+        self.assertEqual(code, 1, out)
+        self.assertIn("code score failed", out)
+        self.assertEqual((self.posts()[-1]["state"], self.states()), ("failure", ["pending", "failure"]))
+        score = self.app / ".crewcontrol/evidence/local-checks" / f"pr-7-{self.head[:7]}.score.txt"
+        self.assertIn(str(score), out)
+        self.assertIn("cyclomatic 12, limit 10", score.read_text())
+        self.assert_clean()
+        # Another limit is another check, so the same code runs again.
+        profile = self.home / "profile.toml"
+        profile.write_text(profile.read_text().replace("cyclomatic = 10", "cyclomatic = 12"))
+        for _ in range(2):
+            code, out = self.run_checks()
+            self.assertEqual(code, 0, out)
+            self.assertIn(f"Score: {score}", out)
+        self.assertEqual(self.states()[2:], ["pending", "success", "success"])
+
     def test_refusals(self):
         self.pr_says(7, self.head, "someone/recipe-box")
         code, out = self.run_checks()
