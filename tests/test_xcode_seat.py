@@ -270,6 +270,39 @@ class Watching(Programs):
                 self.assertIn(row(5, old), table)
                 self.assertNotIn("previews", seat.noted(self.folder))
 
+    def test_the_previews_simulators_a_turn_made_are_kept_and_only_they_are_deleted(self):
+        self.folder.mkdir()
+        old, new, owners = (DEVICE.replace("0F", two) for two in ("AA", "BB", "CC"))
+        table, ran, home = [(1, 0, "launchd", "/sbin/launchd")], [], self.folder / "home"
+        previews = home / "Simulator Devices"
+
+        def xcrun(*command, **_):
+            ran.append(command[3:])
+            if command[3] == "delete":
+                shutil.rmtree(previews / command[4])
+        with mock.patch.object(heavy_run, "processes", lambda: list(table)), mock.patch.object(seat, "xcrun", xcrun), \
+                mock.patch.object(seat, "PREVIEWS", previews), mock.patch.object(seat.Path, "home", lambda: home):
+            (previews / old).mkdir(parents=True)
+            watch = seat.Watch(self.folder, [], knows=True)
+            (previews / new).mkdir()
+            watch.look()
+            table.append((8, 1, "Xcode", f"{seat.XCODE}Contents/MacOS/Xcode"))
+            (previews / owners).mkdir()
+            watch.look()
+            with self.assertRaisesRegex(seat.NotClean, "Xcode or the Simulator app is open"):
+                seat.remove_kept(self.folder)
+            table.pop()
+            watch.look()
+            self.assertEqual(seat.kept(self.folder), {new})
+            for device in (old, new):
+                (home / "Simulator%20Devices" / device).mkdir(parents=True)
+                (home / "Library/Logs/CoreSimulator" / device).mkdir(parents=True)
+            self.assertEqual(seat.remove_kept(self.folder), [])
+        self.assertEqual(ran, [("shutdown", new), ("delete", new)])
+        for places in (previews, home / "Simulator%20Devices", home / "Library/Logs/CoreSimulator"):
+            self.assertEqual({path.name for path in places.iterdir()}, {old, owners} if places == previews else {old})
+        self.assertFalse((self.folder / seat.KEPT).exists())
+
     def test_a_killed_turns_previews_are_shut_down_by_the_next_one(self):
         self.folder.mkdir()
         table = [(1, 0, "launchd", "/sbin/launchd"), (6, 1, "launchd_sim", f"launchd_sim {seat.PREVIEWS}/{DEVICE}/data")]

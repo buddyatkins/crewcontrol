@@ -1096,6 +1096,8 @@ What it can't do, and the owner accepted: something started outside the fence, t
 
 **Build plug-ins, for the test.** Apple's service doesn't build an app with a package plug-in until the owner has trusted that plug-in in Xcode, and nobody else may decide that. So `xcode_turn/ready_made.py` lets the app's normal build make the code, puts it into the fixed copy as ordinary files and takes the plug-in out of that copy. The app itself stays as it is. It's enough for the short test only: an agent's own commit would bring the plug-in back.
 
+**The previews' simulators stay.** Apple's service makes a simulator of its own for each kind of device, and its first start is slow and heavy. So those the crew's turns made are kept, switched off, and remembered in the crew's folder. `turn.py remove-simulators` deletes exactly those. In the short test one uncounted picture for each kind of device comes first. The load of that first start stands on its own line in the report, and the limit of 80 counts for everything else.
+
 Rejected:
 - **Only a rule in the instructions.** D-077's queue was got round on its first day (D-079).
 - **The seat without the fence.** Simpler, but any script could start a build for some seconds.

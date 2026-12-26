@@ -50,7 +50,9 @@ for line in sys.stdin:
             on = dict(given["preferredRenderDestination"], identifier="i")
             if mode() == "other device":
                 on["deviceModelName"] = "Another"
-            said = dict(snapshot=dict(path=path), renderedDestination=on, displayName="Page")
+            offered = [dict(identifier="n", platformName="Mac word", deviceModelName="My Mac", systemVersion="0")]
+            said = dict(snapshot=dict(path=path), renderedDestination=on, displayName="Page",
+                        supportedOverrides=dict(renderDestinations=offered))
             if mode() == "error":
                 said = dict(errors=[dict(message="it doesn't compile")])
             if mode() == "build":
@@ -195,6 +197,10 @@ class ATurn(unittest.TestCase):
         refused("inside the project", "picture", number, "../Page.swift", "--device", "iphone")
         (self.folder / "mode").write_text("other device")
         refused("not on iphone")
+        kept = json.loads(next((self.folder / "pictures").glob("*/*-refused-Page-iphone.json")).read_text())
+        self.assertEqual(Path(kept["refused_picture"]).read_text(), "one")
+        self.assertEqual(kept["apple"]["renderedDestination"]["deviceModelName"], "Another")
+        self.assertIn("renderDestinations", kept["apple"]["supportedOverrides"])
         (self.folder / "mode").write_text("error")
         refused("doesn't compile")
         (self.folder / "mode").write_text("")
@@ -255,7 +261,9 @@ class ATurn(unittest.TestCase):
         self.assertIn("DeviceInteractionEndSession", used)
         self.assertIn("RunProject", used)
         self.assertEqual(used[-1], "XcodeCloseWorkspace")
-        self.assertEqual(json.loads(self.lines("turns.jsonl")[-1])["left"], None)
+        over = json.loads(self.lines("turns.jsonl")[-1])
+        self.assertIsNone(over["left"])
+        self.assertGreater(over["longest_gap"], 0)
 
     def test_a_second_agent_waits_and_gets_its_own_turn(self):
         number = self.start()
@@ -332,6 +340,45 @@ class ATurn(unittest.TestCase):
         self.assertIn("no answer", said["refused"])
         self.assertEqual(said["turn"], "over")
         self.assertTrue(self.free())
+
+
+class WhichDevice(unittest.TestCase):
+    def test_only_the_platforms_word_may_differ_and_only_when_the_device_is_certain(self):
+        phone = {"platformName": "iOS", "deviceModelName": "Phone", "systemVersion": "27.3"}
+        mac, others = {"platformName": "macOS"}, {"iOS"}
+        with mock.patch.object(turn, "this_mac", lambda: ({"0000-1"}, {"My Mac", "MacBook"}, "27.2")):
+            for drawn, wanted, good in (
+                    (phone, phone, True), ({**phone, "platformName": "iOS Simulator"}, phone, True),
+                    ({**phone, "deviceModelName": "Phone Max"}, phone, False), ({**phone, "systemVersion": "27.2"}, phone, False),
+                    ({**phone, "platformName": "x"}, {"platformName": "iOS", "deviceModelName": "Phone"}, False),    # no system asked for
+                    ({}, phone, False), ({"platformName": "macOS"}, mac, True), ({"platformName": "Mac"}, mac, False),
+                    ({"platformName": "Mac", "identifier": "0000-1"}, mac, True), ({"platformName": "Mac", "identifier": "0000-2"}, mac, False),
+                    ({"platformName": "Mac", "deviceModelName": "MacBook", "systemVersion": "27.2"}, mac, True),
+                    ({"platformName": "Mac", "deviceModelName": "MacBook", "systemVersion": "27.3"}, mac, False),
+                    ({"platformName": "iOS", "identifier": "0000-1"}, mac, False), (phone, mac, False)):
+                self.assertEqual(turn.is_it(drawn, wanted, others if wanted is mac else {"macOS"}), good, (drawn, wanted))
+
+    def test_this_mac_knows_its_own_names(self):
+        numbers, models, version = turn.this_mac()
+        self.assertTrue(numbers and len(models) > 1 and version)
+
+    def test_a_mac_under_another_word_is_asked_for_by_its_number(self):
+        with tempfile.TemporaryDirectory() as folder:
+            one = turn.Turn(build_helper.Copy(Path(folder), "a", "b", "c", (), ()), {"devices": {
+                "iphone": {"platformName": "iOS", "deviceModelName": "Phone"}, "mac": {"platformName": "macOS"}}})
+            (Path(folder) / "x.png").write_text("x")
+            asked, place = [], {"identifier": "0000-1", "platformName": "Mac", "deviceModelName": "MacBook", "systemVersion": "27.2"}
+
+            def tool(name, _seconds, **given):
+                asked.append(given["preferredRenderDestination"])
+                return {"snapshot": {"path": f"{folder}/x.png"}, "renderedDestination": place, "supportedOverrides": {"renderDestinations": [place]}}
+            one.helper, one.bring, one.choose = mock.Mock(tool=tool), lambda _folder: "c", lambda _wanted: None
+            one.heavy = lambda work: (work(), 1)
+            with mock.patch.object(turn, "this_mac", lambda: ({"0000-1"}, set(), "27.2")):
+                with self.assertRaisesRegex(turn.Refused, "not on iphone"):
+                    one.picture("f", "Page.swift", "iphone")
+                said = one.picture("f", "Page.swift", "mac")
+            self.assertEqual((asked[1], said["other_word"]), ({"identifier": "0000-1"}, "Mac"))
 
 
 class Limits(unittest.TestCase):

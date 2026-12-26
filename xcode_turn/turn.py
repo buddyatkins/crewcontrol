@@ -9,10 +9,13 @@
     turn.py try <turn> stop                         stops the app
     turn.py end <turn>
     turn.py state                                   whether a turn is going on, and how many wait
+    turn.py remove-simulators                       deletes the previews' simulators that turns made
 
 `picture` and `try run` use the last commit of the folder they are typed in, so commit first. It's brought into
 the crew's one fixed copy of the app. Each picture is saved with its commit, device and time. The answer is
-JSON, with where the picture is.
+JSON, with where the picture is. A picture that isn't right is refused, but kept beside the others with Apple's answer.
+Apple's previews make a simulator of their own for each kind of device. Those stay, switched off, because their first
+start is slow and heavy.
 
 One agent has the turn. Nobody gets anything out of it without its number. If somebody waits, it ends after 30
 minutes, or 10 minutes after the last request, and without anybody waiting 30 minutes after that. Begin again then.
@@ -50,6 +53,7 @@ BUILD_FILES = re.compile(r"\.(xcconfig|plist|entitlements)$|\.xcodeproj/|/Packag
 KEEPER = [sys.executable, str(Path(__file__).resolve())]
 STOP = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 NOT_BUILT = re.compile("(?i)SchemeBuildError|failed to build|build failed")
+SETTINGS_CHANGED = re.compile("settings file isn't the one")          # the helper's words: another address, perhaps
 GONE = re.compile("(no answer within|the helper ended|Apple's connection ended)")      # at the start: the helper's own words
 
 
@@ -91,6 +95,39 @@ def messages(data):
     return [one for value in data for one in messages(value)] if isinstance(data, list) else []
 
 
+# which device was it?
+
+def this_mac():
+    """(every number, every name of this Mac's model, its macOS version), as Apple's programs may call it."""
+    def said(*command):
+        return subprocess.run(command, capture_output=True, text=True, timeout=30).stdout
+    try:
+        found = json.loads(said("/usr/sbin/system_profiler", "SPHardwareDataType", "-json"))["SPHardwareDataType"][0]
+        version = said("/usr/bin/sw_vers", "-productVersion").strip()
+    except (OSError, ValueError, LookupError, TypeError, subprocess.TimeoutExpired):
+        return set(), set(), None
+    return ({found[name] for name in ("provisioning_UDID", "platform_UUID") if found.get(name)},
+            {"My Mac", *(found[name] for name in ("machine_name", "machine_model") if found.get(name))}, version)
+
+
+def is_it(drawn, wanted, others=()):
+    """Whether Apple's service means the wanted device with this. Everything that was asked for has to be exactly so. Only
+    the word for the platform may differ, because Apple's own description has it wrong, and only when the device is
+    certain without it: the exact model and system, or this very Mac. others: words that are another device's here."""
+    if any(drawn.get(name) != value for name, value in wanted.items() if name != "platformName"):
+        return False
+    word = drawn.get("platformName")
+    if word == wanted.get("platformName", word):
+        return True
+    if word in others:          # such as an iPad app on this Mac
+        return False
+    if wanted.get("deviceModelName"):
+        return bool(wanted.get("systemVersion"))
+    numbers, models, version = this_mac()
+    return drawn.get("identifier") in numbers or (
+        bool(version) and drawn.get("deviceModelName") in models and drawn.get("systemVersion") == version)
+
+
 # outside the fence: the program that keeps the turn
 
 class Ending(threading.Event):
@@ -109,6 +146,8 @@ class Turn:
         self.started = self.last = time.monotonic()
         self.pictures = copy.folder / "pictures" / datetime.now().strftime("%Y-%m-%d-%H%M%S")
         self.count, self.lost = 0, False
+        self.places = []        # the devices Apple's service offered with its last answer
+        self.gap = 0            # seconds, the longest between two looks of the watch
 
     def log(self, what, **more):
         with open(self.copy.folder / "turns.jsonl", "a") as file:
@@ -135,7 +174,13 @@ class Turn:
         return True
 
     def keep_looking(self):
-        while not self.ending.wait(seat.EVERY) and self.helper.process.poll() is None:
+        seat.hurry()
+        last = time.monotonic()
+        while not self.ending.wait(max(0, last + seat.EVERY - time.monotonic())) and self.helper.process.poll() is None:
+            now = time.monotonic()
+            if now - last > max(self.gap, 2 * seat.EVERY):      # also written at once, for a turn that is killed
+                self.log("a long gap between two looks", longest_gap=round(now - last, 2))
+            self.gap, last = max(self.gap, now - last), now
             try:
                 for what, gone in self.watch.look():
                     self.log("somebody else used Xcode", who=what, stopped=gone)
@@ -194,7 +239,8 @@ class Turn:
             raise Refused(f"the build settings can't be read, so nothing is drawn: {done.stderr.strip()[-500:]}") from None
         for name, value in self.table["expected"].items():
             if found.get(name) != value:
-                raise Refused(f"the copy would be built with {name} = {found.get(name)}, not {value}. Nothing is drawn")
+                raise Refused(f"the copy would be built with {name} = {found.get(name)}, not {value}. Nothing is drawn",
+                              wrong_app=True)
 
     # the requests
 
@@ -228,11 +274,26 @@ class Turn:
                 raise
             self.log("couldn't choose the device", wanted=name, why=str(error))
 
-    def not_drawn(self, why):
+    def not_right(self, why, name, said, source=None):
+        """The refusal for a picture that isn't the wanted one. It's kept with Apple's whole answer, for whoever looks into it."""
+        self.pictures.mkdir(parents=True, exist_ok=True)
+        self.count += 1
+        kept = self.pictures / f"{self.count:03}-refused-{re.sub(r'[^A-Za-z0-9]+', '-', name).strip('-')}.json"
+        facts = {"refused": why, "apple": said, "time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        if source and Path(source).is_file():
+            facts["refused_picture"] = str(kept.with_suffix(Path(source).suffix))
+            shutil.copyfile(source, facts["refused_picture"])
+        kept.write_text(json.dumps(facts, indent=2) + "\n")
+        return Refused(why, kept=str(kept))
+
+    def not_drawn(self, why, name, said):
         """The refusal for a picture that didn't come, with what the build log says. The log is kept with the pictures."""
         if self.ending:
             return Refused(why)
         more = {"build_failed": True} if NOT_BUILT.search(why) else {}
+        if SETTINGS_CHANGED.search(why):
+            more["wrong_app"] = True
+        more |= self.not_right(why, name, said).more
         try:
             log = self.helper.tool("GetBuildLog", 60, severity="error")
         except HelperError as error:
@@ -253,8 +314,13 @@ class Turn:
         wanted = self.table["devices"].get(device)
         if wanted is None:
             raise Refused(f"the devices are {', '.join(self.table['devices'])}")
-        commit = self.bring(folder)
-        given = {"sourceFilePath": file, "previewDefinitionIndexInFile": preview, "preferredRenderDestination": wanted,
+        commit, name = self.bring(folder), f"{Path(file).stem}-{device}"
+        others = {one.get("platformName") for one in self.table["devices"].values()} - {wanted.get("platformName"), None}
+        fitting = [place for place in self.places if is_it(place, wanted, others)]
+        asked = wanted      # by its number only when Apple's service offered it under another word
+        if fitting and not any(place.get("platformName") == wanted.get("platformName") for place in fitting):
+            asked = {"identifier": fitting[0]["identifier"]}
+        given = {"sourceFilePath": file, "previewDefinitionIndexInFile": preview, "preferredRenderDestination": asked,
                  "timeout": DRAW - 20}      # its own patience is 120 seconds, too short for a first build
         if variants:
             given["previewVariantOverrides"] = variants
@@ -264,15 +330,19 @@ class Turn:
         except HelperError as error:
             if GONE.match(str(error)):
                 raise
-            raise self.not_drawn(str(error)) from None
+            raise self.not_drawn(str(error), name, str(error)) from None
+        offered = (said.get("supportedOverrides") or {}).get("renderDestinations")
+        self.places = [place for place in offered if isinstance(place, dict) and place.get("identifier")] \
+            if isinstance(offered, list) else self.places
         errors = "; ".join(error.get("message", "") for error in said.get("errors") or [])
         source, drawn = (said.get("snapshot") or {}).get("path"), said.get("renderedDestination") or {}
         if not source or not Path(source).is_file():
-            raise self.not_drawn(f"no picture came: {errors or json.dumps(said)[:500]}")
-        wrong = [name for name, value in wanted.items() if drawn.get(name) != value]
-        if wrong:       # Apple's service picks another device by itself when it can't use the one asked for
-            raise Refused(f"it was drawn on {json.dumps(drawn)}, not on {device}")
-        return self.keep(f"{Path(file).stem}-{device}", source, commit=commit, device=device, drawn_on=drawn,
+            raise self.not_drawn(f"no picture came: {errors or json.dumps(said)[:500]}", name, said)
+        if not is_it(drawn, wanted, others):    # Apple's service picks another by itself when it can't use the one asked for
+            raise self.not_right(f"it was drawn on {json.dumps(drawn)}, not on {device}", name, said, source)
+        word = drawn.get("platformName")
+        other = {"other_word": word} if word != wanted.get("platformName", word) else {}
+        return self.keep(name, source, commit=commit, device=device, drawn_on=drawn, **other,
                          preview=said.get("displayName"), variants=variants or {}, seconds=seconds, errors=errors)
 
     def run_app(self, folder, device, arguments):
@@ -441,7 +511,7 @@ class Turn:
         if mine:
             mine.close()
         self.helper.close()
-        self.log("over", why=why, left=left)
+        self.log("over", why=why, left=left, longest_gap=round(self.gap, 2))
 
 
 def keep(settings, line):
@@ -506,6 +576,20 @@ def start(settings, line):
     return 75
 
 
+def remove_simulators(folder):
+    """Delete the previews' simulators that turns made, when nobody has the seat."""
+    mine = seat.take(folder, "deleting the previews' simulators")
+    if not mine:
+        return {"refused": "somebody has the seat. Try again after that turn"}
+    with mine:
+        before = seat.kept(folder)
+        try:
+            left = seat.remove_kept(folder)
+        except seat.NotClean as error:
+            return {"refused": str(error)}
+    return {"refused": f"still there: {', '.join(left)}"} if left else {"deleted": sorted(before)}
+
+
 def request(folder, **what):
     """What the keeper of the turn says. Without one, nobody has a turn."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as line:
@@ -545,6 +629,7 @@ def main(argv=None):
     one.add_argument("--device", default="iPhone")
     commands.add_parser("end").add_argument("turn")
     commands.add_parser("state")
+    commands.add_parser("remove-simulators")
     args = parser.parse_args(argv)
     if args.command == "start":
         try:
@@ -552,6 +637,10 @@ def main(argv=None):
         except build_helper.SettingsError as error:
             print(json.dumps({"refused": str(error)}))
             return 2
+    if args.command == "remove-simulators":
+        said = remove_simulators(args.folder)
+        print(json.dumps(said, indent=2))
+        return 1 if "refused" in said else 0
     what, given = args.command, {}
     try:
         if what in ("picture", "try") and (what == "picture" or args.what in ("run", "mac")):

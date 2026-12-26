@@ -10,13 +10,16 @@ for app builds in the crew's folders that don't belong to it.
 """
 
 import contextlib
+import ctypes
 import fcntl
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -34,6 +37,9 @@ ONLY_TELLS = re.compile(r"\s-(version|help|list|showsdks|usage|license|find|find
 STATUS = re.compile(r"\s(status|show-logs|list|help|--help|-h)(\s|$)")          # the other tools
 DEVICE = re.compile(r"/CoreSimulator/Devices/([0-9A-F-]{36})/")
 PREVIEWS = Path.home() / "Library/Developer/Xcode/UserData/Previews/Simulator Devices"      # the previews' own simulators
+ONE = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")      # a simulator's number
+KEPT = "kept-simulators"        # in the crew's folder: the previews' simulators that its turns made
+WRITING = threading.Lock()      # a turn's watch and its end may both write down something
 
 
 class NotClean(Exception):
@@ -153,9 +159,9 @@ def uses_xcode(row):
     return not (ONLY_TELLS if program == "xcodebuild" else STATUS).search(command)
 
 
-def in_folders(rows, folders):
-    """The rows that work in one of the folders, or name one in their command."""
-    at = works_in(rows)
+def in_folders(rows, folders, at=None):
+    """The rows that work in one of the folders, or name one in their command. at: what works_in said, if it's known."""
+    at = works_in(rows) if at is None else at
     folders = [str(folder).rstrip("/") for folder in folders]
     return [row for row in rows if any(f"{at.get(row[0], '')}/".startswith(f"{folder}/") or f"{folder}/" in row[3]
                                        for folder in folders)]
@@ -201,8 +207,9 @@ def spared(folder):
 
 def crews(rows, folders, folder):
     """The rows that may be stopped: those in the crew's folders, but not in a spared one."""
-    left_alone = {row[0] for row in in_folders(rows, (spared(folder) or {"folders": []})["folders"])}
-    return [row for row in in_folders(rows, folders) if row[0] not in left_alone]
+    at = works_in(rows)         # once, because it's slow on a busy Mac
+    left_alone = {row[0] for row in in_folders(rows, (spared(folder) or {"folders": []})["folders"], at)}
+    return [row for row in in_folders(rows, folders, at) if row[0] not in left_alone]
 
 
 # stopping and cleaning
@@ -233,9 +240,14 @@ def stop(processes, patience=1):
 
 def note(folder, **what):
     """Write down what this turn started, for the next one in case this one is killed."""
-    path = Path(folder) / "turn.json"
-    path.with_suffix(".new").write_text(json.dumps(what))
-    path.with_suffix(".new").replace(path)
+    with WRITING:
+        _write(Path(folder) / "turn.json", what)
+
+
+def _write(path, what):
+    new = path.with_name(path.name + ".new")
+    new.write_text(json.dumps(what))
+    new.replace(path)
 
 
 def noted(folder):
@@ -248,9 +260,66 @@ def noted(folder):
 
 def note_more(folder, name, devices):
     """Add simulators to what is noted."""
-    known = noted(folder)
-    if set(devices) - set(known.get(name, [])):
-        note(folder, **{**known, name: sorted({*known.get(name, []), *devices})})
+    with WRITING:
+        known = noted(folder)
+        if set(devices) - set(known.get(name, [])):
+            _write(Path(folder) / "turn.json", {**known, name: sorted({*known.get(name, []), *devices})})
+
+
+# the previews' simulators that the crew's turns made. They stay, switched off, so each has its slow first start only once
+
+def there():
+    """The numbers of the previews' simulators on this Mac."""
+    try:
+        return {path.name for path in PREVIEWS.iterdir() if ONE.fullmatch(path.name)}
+    except OSError:
+        return set()
+
+
+def kept(folder):
+    try:
+        return {one for one in json.loads((Path(folder) / KEPT).read_text()) if ONE.fullmatch(one)}
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def keep(folder, made):
+    """Remember these as made by the crew. Only what is remembered here is ever deleted."""
+    with WRITING:
+        if set(made) - kept(folder):
+            _write(Path(folder) / KEPT, sorted(kept(folder) | set(made)))
+
+
+def places_of(device):
+    """Where a simulator of the previews also leaves something. Deleting it doesn't take these away."""
+    return [PREVIEWS.with_name(PREVIEWS.name.replace(" ", "%20")) / device, Path.home() / "Library/Logs/CoreSimulator" / device,
+            Path(f"/private/tmp/com.apple.CoreSimulator.SimDevice.{device}")]
+
+
+def remove_kept(folder):
+    """Delete the simulators the crew's turns made, with everything named after them, and no others. For whoever has the
+    seat. Gives those that are still there."""
+    mine, table = kept(folder), heavy_run.processes()
+    if not mine:
+        return []
+    if not table or somebody_looks(table):
+        raise NotClean("Xcode or the Simulator app is open. Close it first" if table else "this Mac doesn't say what is running")
+    for device in sorted(mine):
+        if device in there():
+            xcrun("simctl", "--set", str(PREVIEWS), "shutdown", device)
+            xcrun("simctl", "--set", str(PREVIEWS), "delete", device)
+        if device not in there():
+            for path in places_of(device):
+                shutil.rmtree(path, ignore_errors=True)
+    with contextlib.suppress(OSError):
+        places_of("x")[0].parent.rmdir()        # only when it's empty
+    left = sorted(mine & there())
+    with WRITING:
+        if left:
+            _write(Path(folder) / KEPT, left)
+        else:
+            (Path(folder) / KEPT).unlink(missing_ok=True)
+    return left
 
 
 def left_over(folder, folders):
@@ -303,6 +372,12 @@ def clean(folder, folders=None, say=None):
     note(folder)
 
 
+def hurry():
+    """Ask macOS to let this thread go first. Only the thread itself: a program can't raise what it starts."""
+    with contextlib.suppress(AttributeError, OSError):
+        ctypes.CDLL(None).pthread_set_qos_class_self_np(0x21, 0)        # QOS_CLASS_USER_INTERACTIVE
+
+
 class Watch:
     """Looks for a second user of Xcode while somebody has the seat. Call look() every EVERY seconds."""
 
@@ -313,7 +388,7 @@ class Watch:
         self.folder, self.roots, self.knows, self.open = Path(folder), roots, knows, 0
         self.folders = crew_folders(folder) if folders is None else folders
         table = heavy_run.processes()
-        self.before, self.previews_before = devices(table), previews(table)
+        self.before, self.previews_before, self.there_before = devices(table), previews(table), there()
         self.seen, self.told = set(), set()
 
     def look(self):
@@ -337,10 +412,15 @@ class Watch:
 
     def note_previews(self, table=None):
         """Write down the previews' simulators that came on since this began, for the clean-up. Call it once more right
-        before that. One that was on before is never noted, and none while Xcode or the Simulator app is open."""
+        before that. One that was on before is never noted, and none while Xcode or the Simulator app is open. The new
+        ones among them are the crew's own, and are kept."""
         table = heavy_run.processes() if table is None else table
-        if not somebody_looks(table):
-            note_more(self.folder, "previews", previews(table) - self.previews_before)
+        if somebody_looks(table):
+            self.there_before |= there()        # these may be the owner's
+            return
+        note_more(self.folder, "previews", previews(table) - self.previews_before)
+        if table and self.knows:        # only a turn has previews drawn
+            keep(self.folder, there() - self.there_before)
 
     def simulators(self, table):
         """New ones are written down for the clean-up. A stranger is shut down, but never with the Simulator app
