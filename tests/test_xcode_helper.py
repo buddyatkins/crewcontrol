@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "xcode_turn"))
 
 import approve  # noqa: E402
 import build_helper  # noqa: E402
+import prepare  # noqa: E402
 from helper_client import Helper as Client, HelperError, SeatTaken  # noqa: E402
 
 IDENTITY = ["APP_PREFIX = local.example", "APP_SERVER = http:/$()/127.0.0.1:1"]
@@ -493,6 +494,37 @@ class Settings(unittest.TestCase):
             self.assertEqual(build()[0], 2)
             self.assertEqual(to.stat().st_ino, first)
             self.assertEqual(build("--replace")[0], 0)
+
+    def test_prepares_a_copy_that_cant_push_and_leaves_a_changed_one_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder).resolve()
+            app, settings = folder / "app", folder / "xcode.toml"
+            (app / "a/E.xcodeproj").mkdir(parents=True)
+            (app / "a/E.xcodeproj/project.pbxproj").write_text("x")
+            (app / ".gitignore").write_text("a/L.xcconfig\n")
+            git = ["git", "-C", str(app), "-c", "user.name=T", "-c", "user.email=t@example.com"]
+            for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "first"]):
+                subprocess.run([*git, *command], check=True)
+            settings.write_text(self.GOOD.replace('"/x"', json.dumps(str(folder / "xcode"))))
+
+            def run():
+                said = io.StringIO()
+                with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said), \
+                        mock.patch.object(build_helper, "compiled", lambda _copy: b"program"):
+                    return prepare.main([str(settings), "--from", str(app), "--at", "HEAD"]), said.getvalue()
+
+            self.assertEqual(run()[0], 0)
+            self.assertEqual(run()[0], 0)
+            copy = build_helper.load(settings)
+            self.assertEqual(copy.settings_path.read_text(), copy.settings)
+            self.assertEqual(copy.helper.read_bytes(), b"program")
+            self.assertEqual(copy.folder.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(prepare.git(copy.copy, "remote"), "")
+            (copy.copy / "a/new.swift").write_text("")
+            self.assertIn("changed", run()[1])
+            (copy.copy / "a/new.swift").unlink()
+            copy.settings_path.write_text("other")
+            self.assertIn("something else", run()[1])
 
 
 if __name__ == "__main__":
