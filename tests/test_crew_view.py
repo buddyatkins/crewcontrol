@@ -450,6 +450,19 @@ class RollCall(ModelCase):
         self.assertEqual((picture["hosted"], picture["release"], picture["lastLive"]), (False, None, None))
         self.assertEqual((picture["features"][0]["say"], picture["features"][0]["live"]), ("Finished", False))
 
+    def test_an_idea_with_only_set_up_work_ends_at_finished(self):
+        over = [self.made(setup=["T-1"]), ago("ticket_done", 200, ticket="T-1", by="release", note="Made")]
+        found = self.feature(*over)
+        self.assertEqual((found["step"], found["say"], found["health"], found["live"], found["at"]),
+                         ("finished", "Finished", None, False, NOW - 200 * MINUTE))
+        self.assertEqual((self.picture["stale"], self.picture["queue"], self.picture["release"]), ([], [], None))
+        sent = ago("card_sent", 100, card="question-1", kind="question", title="Which plan?", by="ProductOwner")
+        found = self.feature(*over, sent)
+        self.assertEqual((found["holder"], found["health"], len(self.picture["decisions"])), ("you", "waiting", 1))
+        answer = ago("card_answered", 90, card="question-1", answer="The big one")
+        self.assertEqual((self.feature(*over, sent, answer)["step"], len(self.picture["stale"])), ("answered", 1))
+        self.assertEqual(self.feature(*over, self.made("T-2", minutes=10))["step"], "building")
+
     def test_another_milestone(self):
         more = [event("g2_approved", milestone="M1"), self.made(), ago("staged", 90, pr=7, sha=C), ago("g3_approved", 80),
                 ago("released", 70, designs=["dark-mode"], sha=C), ago("all_clear", 40, env="production", sha=C),
