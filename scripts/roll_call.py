@@ -863,7 +863,8 @@ class RollCall:
         since = idea.entered if how == "no_tickets" else max((i for i, e in lines if e["event"] == "ticket_done"), default=idea.entered)
         text = {"no_tickets": "The plan is approved but has no tickets. Ask the Architect to create them",
                 "cancelled": "Its set-up work is done, but the rest was cancelled and nothing took its place. Ask the Architect "
-                             "what does, or the Product Owner whether the idea is dropped",
+                             "what does, or the Product Owner whether the idea is dropped. If a ticket replaces it, record "
+                             "`ticket_cancelled` for the old one again, with the reason \"replaced by <KEY>\"",
                 "done": "Its set-up work is done, and nothing of it goes to staging. Only a card of it is still open: ask the "
                         "Product Owner to remind the owner"}[how]
         left = row("building", PM, text, since=since, cards=False)

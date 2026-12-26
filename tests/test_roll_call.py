@@ -371,7 +371,21 @@ class OnlySetUp(Case):
         self.assertEqual(self.idea([*both, gone, event("dropped", 80, stage="build")])["step"], "dropped")
         again = event("tickets_created", 80, tickets=["T-3"], setup=["T-3"])
         done = event("ticket_done", 70, ticket="T-3", by="release", note="Made")
-        self.assertTrue(self.idea([*both, gone, again, done])["finished"])
+        # A later ticket about something else replaces nothing, until somebody says that it does.
+        row = self.idea([*both, gone, again, done])
+        self.assertStuck(row, "building", PM)
+        self.assertIn('`ticket_cancelled` for the old one again, with the reason "replaced by <KEY>"', row["restart"])
+        named = gone | {"ts": at(60), "reason": "replaced by T-3"}
+        self.assertTrue(self.idea([*both, gone, again, done, named])["finished"])
+        busy = [*both[:-1], gone, again, both[-1], done]        # it was cancelled while the set-up work still ran
+        self.assertStuck(self.idea(busy), "building", PM)
+        self.assertTrue(self.idea([*busy, named])["finished"])
+        for follow, over in (("T-3", True), ("T-9", False), (None, False)):
+            call = event("architect_call", 95, ticket="T-2", call="drop", followup=follow)
+            self.assertEqual(self.idea([*both, call, again, done])["finished"], over, follow)
+        # A plan that was approved without it settles it as well.
+        self.assertTrue(self.idea([*both, gone, again, event("g2_approved", 75), done])["finished"])
+        self.assertFalse(self.idea([*both, event("g2_approved", 95), gone, again, done])["finished"])
         # The Architect's replacement is written before the old one is closed.
         for reason, over in (("replaced by T-3", True), ("Not needed", False), ("replaced by T-33", False)):
             self.assertEqual(self.idea([*both, again, done, gone | {"ts": at(60), "reason": reason}])["finished"], over, reason)

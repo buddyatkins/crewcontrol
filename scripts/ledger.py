@@ -474,8 +474,8 @@ def set_up_only(events):
     """Idea -> (how it stands, was it live before?), for each idea whose work is over and was nothing but set-up tickets
     since it was last live. Nothing of it can go to staging, because no pull request is recorded for it. How it stands:
     "done"; "no_tickets", when a newer plan is approved and has none; or "cancelled", when a ticket that would have built
-    something was cancelled and nothing took its place."""
-    board, settled, reasons, last, shown, undone = Board(), {}, {}, {}, [], -1
+    something was cancelled, no ticket is named that replaces it, and no plan was approved without it."""
+    board, settled, reasons, followups, last, shown, undone = Board(), {}, {}, {}, {}, [], -1
     for line, event in enumerate(events):
         kind, number, several = event["event"], whole(event.get("pr")), event.get("designs")
         if kind in ASIDE:
@@ -484,6 +484,8 @@ def set_up_only(events):
         undone = line if kind == "rolled_back" and event.get("env") == "production" else undone
         if kind == "ticket_cancelled" and isinstance(event.get("ticket"), str):
             reasons[event["ticket"]] = str(event.get("reason"))
+        elif kind == "architect_call" and isinstance(event.get("ticket"), str) and isinstance(event.get("followup"), str):
+            followups[event["ticket"]] = event["followup"]
         for slug in kind == "released" and isinstance(several, list) and several or [event.get("design")]:
             if not isinstance(slug, str) or kind == "tickets_created" and event.get("quick_fix") is True:
                 continue
@@ -491,10 +493,10 @@ def set_up_only(events):
             if kind != "released" and (number or kind in ("staged", "hotfix_released")):
                 shown.append((slug, line, kind, board.owner.get(number)))
     return {slug: (how, ("released", slug) in last) for slug in {t["design"] for t in board.tickets.values()} if slug
-            and (how := _set_up_state(slug, board, settled, reasons, last, shown, undone))}
+            and (how := _set_up_state(slug, board, settled, reasons, followups, last, shown, undone))}
 
 
-def _set_up_state(slug, board, settled, reasons, last, shown, undone):
+def _set_up_state(slug, board, settled, reasons, followups, last, shown, undone):
     """See set_up_only. None when the idea is judged like any other."""
     def at(kind):
         return last.get((kind, slug), -1)
@@ -512,10 +514,11 @@ def _set_up_state(slug, board, settled, reasons, last, shown, undone):
         return "no_tickets"
 
     def replaced(key):
-        """By a ticket its cancellation names, or by what was written afterwards."""
-        return created > settled[key] or any(
-            other != key and t["design"] == slug and t["state"] != "cancelled"
-            and re.search(rf"(?<![\w-]){re.escape(other)}(?!\w)", reasons.get(key, "")) for other, t in tickets.items())
+        """By a ticket that its cancellation or the Architect's call names, or by a plan approved without it."""
+        return approved > settled[key] or any(
+            other != key and t["design"] == slug and t["state"] != "cancelled" and (
+                other == followups.get(key) or re.search(rf"(?<![\w-]){re.escape(other)}(?!\w)", reasons.get(key, "")))
+            for other, t in tickets.items())
     return "done" if all(replaced(key) for key, t in mine.items() if t["state"] == "cancelled" and not t["setup"]) else "cancelled"
 
 
