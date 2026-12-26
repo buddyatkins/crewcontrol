@@ -1,4 +1,4 @@
-Look at a page in a browser on this Mac, and take pictures of it.
+Look at a page in a browser on this computer, and take pictures of it.
 
 # Looking at a website
 
@@ -16,4 +16,4 @@ For whoever builds or reviews something that is seen in a browser. How the app s
 - Use it as a person would: click, type, press Tab, go back, reload. Try an empty, a busy and a failed state.
 - Close your tab when you're done.
 - **Automated browser tests** are heavy: only the ones your ticket names, and through the queue. They run without a window.
-- **"sandbox initialization failed", or the browser crashes at once:** the Xcode lock is on for another app on this Mac, and a browser can't have a sandbox of its own inside it. Start the test browser with `--no-sandbox` (in Playwright, `chromiumSandbox: false`). Do that only for the app on this Mac, never for pages from the internet.
+- **"sandbox initialization failed", or the browser crashes at once:** the Xcode lock is on for another app on this Mac, and a browser can't have a sandbox of its own inside it. Start the test browser with `--no-sandbox` (in Playwright, `chromiumSandbox: false`). Do that only for the app on this computer, never for pages from the internet.

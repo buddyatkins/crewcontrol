@@ -4,6 +4,8 @@ CrewControl is a crew of eight Orca bots that build apps for an owner who isn't 
 
 The person you're talking to is probably that owner. Use plain words: what to click and what they'll see. No file names, commands or jargon, unless they have to type them.
 
+The crew runs on a Mac, or on a Windows PC in Ubuntu inside Windows (WSL). A PC is new and hasn't been tried for real: say so when it matters.
+
 If you are one of the eight crew bots, follow your own `SOUL.md`. Setting up isn't your job.
 
 ## "Set up the crew"
@@ -24,12 +26,18 @@ Also for "install this", "get this running" or "is it ready?".
 - On the New bot screen, warn them about **Skip**: it turns bots off. Settings → Bots → Enable bots turns them on again.
 - If a step comes back after it was done, say so and find out why. Don't go round it.
 - **They shouldn't answer a new bot's greeting** before step 3. Say so when they create the first one.
-- **Orca has to be closed and opened again** after Python is installed, or after the Mac learned where Claude Code is. Tell the person to come back to this chat afterwards and say "go on".
+- **Orca has to be closed and opened again** after Python is installed on a Mac, or after the computer learned where Claude Code is. Tell the person to come back to this chat afterwards and say "go on".
 - **A name is taken.** `./setup --yes` never touches a bot that isn't the crew's own. The person chooses: rename theirs in Orca, or let the crew have it. Only after they agree to the second, run `./setup --yes --replace <Name>`, with one `--replace` for each bot. The old instructions are kept as a backup.
 - **A name is nearly right.** Orca sees no difference between "designer" and "Designer", but the crew needs its own names exactly. The person renames the bot in Orca, as the step says. `--replace` doesn't help here.
 - **Regular checks use another CrewControl folder.** Ask for a yes, then follow [Moving](docs/runbook.md#moving). Correct the paths there before you make the checks again.
 - **The crew can't work on an app.** It still points to an old folder, a file is gone, or its settings have a mistake. The crew isn't ready until that's corrected. The step names the file and what's wrong. Correct only that.
 - **"Nothing was installed. Orca didn't say which bots it has."** Don't repeat `./setup --yes`. First do the step in the list about Orca, or about bots being switched off, even if it isn't the one named as next.
+- **On a Windows PC,** the person's guide is [docs/windows.md](docs/windows.md).
+  - Everything happens in Ubuntu: this folder in its home folder, the tools, the sign-ins and the bots. What is installed in Windows doesn't count. Never work around "can't run in Windows itself" or "on a Windows drive".
+  - Only a chat in Orca, in this project on the WSL host, can reach Orca. "Orca can't be reached from here" usually means you're somewhere else.
+  - "The Ubuntu window" is theirs to type in, because `sudo` asks for their password. Give them the line.
+  - For each bot, the first one and the seven cards, have them check before they press Create that it runs on Ubuntu, not on Windows. `./setup` can't see bots that live in Windows.
+  - In step 4 of SETUP.md, use the guide's startup and sleep settings instead of Login Items.
 - If it says this is a temporary copy, work in the main folder it names. The bots need a folder that stays.
 
 **"Update the crew":** `git pull`, then `./setup --yes`. If there are local changes in the way, stop and ask. It needs a folder that was cloned from a GitHub address. If this one wasn't, say so, and ask for the address.
@@ -42,20 +50,21 @@ Also for "what is the crew doing?" or "open the live page". Run `./crew-view --o
 
 - With more than one app it lists them. Ask which one, then run `./crew-view "<app>" --open`.
 - No apps yet: offer the demo, `./crew-view demo --open`.
-- "On my iPhone": run `./crew-view phone "<app>" --open`. A page with a code opens on the Mac, and the person scans it. Asking for it is their yes. Never switch it on unasked, because it opens the page to their Wi-Fi. Don't put the link itself in a chat. `./crew-view phone off` ends it. For away from home, see [its guide](crew_view/README.md#on-your-iphone).
+- "On my iPhone", only when the crew runs on a Mac: run `./crew-view phone "<app>" --open`. A page with a code opens on the Mac, and the person scans it. Asking for it is their yes. Never switch it on unasked, because it opens the page to their Wi-Fi. Don't put the link itself in a chat. `./crew-view phone off` ends it. For away from home, see [its guide](crew_view/README.md#on-your-iphone).
 - `./crew-view status` and `./crew-view stop` do what they say. `--json` gives the same as data.
+- On a PC the page opens in the browser of Windows. If it doesn't, give them the address. It may be gone after Ubuntu went quiet: start it again.
 - Never make it start at login.
 - After "Update the crew", run `./crew-view status`. If a page has an older version, run `./crew-view "<app>"`.
 
 ## Optional parts
 
-What only some apps need, such as early pictures of a page, or the tools for iPhone apps. The Product Owner offers them and guides the person, so send them there: "Ask the Product Owner what else the crew can do for this app."
+What only some apps need, such as early pictures of a page, or the tools for iPhone apps, which need a Mac. The Product Owner offers them and guides the person, so send them there: "Ask the Product Owner what else the crew can do for this app."
 
 "Switch on the Xcode lock for <app>", or "switch off": the Product Owner sent them, because the bots can't do that one. Follow "That chat's part" in [its guide](components/one-xcode/setup.md), after the crew is wrapped up. Asking for it is their yes.
 
 ## Take over an existing app
 
-Also for "use this on an app I already have". Follow [takeover/GUIDE.md](takeover/GUIDE.md). The crew must be ready first. After an interruption, `python3 takeover/take_over.py status` says what's done and the one next step.
+Also for "use this on an app I already have". Follow [takeover/GUIDE.md](takeover/GUIDE.md). The crew must be ready first. An app that needs Xcode can only be taken over on a Mac. After an interruption, `python3 takeover/take_over.py status` says what's done and the one next step.
 
 ## Ask first
 
@@ -63,7 +72,7 @@ Also for "use this on an app I already have". Follow [takeover/GUIDE.md](takeove
 
 - install software, or sign in anywhere;
 - use `--replace`. It replaces the instructions of the person's own bot, and keeps a backup;
-- change an Orca or Mac setting;
+- change a setting of Orca, the Mac or Windows;
 - create, change or delete anything online, or anything that could cost money;
 - delete a bot, an automation or a folder.
 
@@ -80,7 +89,7 @@ Also for "use this on an app I already have". Follow [takeover/GUIDE.md](takeove
 
 | Looking for | Go to |
 |---|---|
-| The person's guide | [SETUP.md](SETUP.md) |
+| The person's guide | [SETUP.md](SETUP.md), and [docs/windows.md](docs/windows.md) for a Windows PC |
 | The bots, and who messages whom | [crew.toml](crew.toml). In words: [docs/crew.md](docs/crew.md) |
 | Each bot's instructions | `bots/<bot>/SOUL.md`, with its rarer procedures in files beside it |
 | The coding workers' rules | `bots/shared/worker.md` |
@@ -98,7 +107,7 @@ Also for "use this on an app I already have". Follow [takeover/GUIDE.md](takeove
 - A change to the flow starts as an idea and becomes a decision. The steps are at the top of [docs/decisions.md](docs/decisions.md).
 - `docs/design.md` and `docs/design.html` change together. So do `crew.toml`, `docs/crew.md` and the souls.
 - The bots read their procedure files straight from this folder. A change to one, `git pull` included, reaches the live crew at once.
-- Python 3.11 or newer, standard library only. `setup` must run in the Mac's own bash, 3.2.
+- Python 3.11 or newer, standard library only. `setup` must run in the Mac's own bash, 3.2. Everything but the Apple parts must run on Linux too: ask `crewcontrol.on_a_mac()`, and find programs with `scripts/this_computer.py`.
 - Run the tests before you say it's done. They need no network and no Orca:
 
 ```sh

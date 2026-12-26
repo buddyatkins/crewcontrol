@@ -684,7 +684,7 @@
       <li><b>Resume chats when usage limits reset: off</b></li>
       <li><b>Allow publishing public artifact links: off</b></li>
       <li>Already right on a new Orca: full access, no switching accounts by itself, and running chats resume on restart</li>
-      <li>Block list for actions that are hard to undo</li>
+      <li>Block list for actions that are hard to undo, also when they're written another way. It catches slips and isn't a wall.</li>
       <li>GitHub: rules on main, develop and feature branches</li>
       <li>GitHub: separate staging and production secrets</li>
     </ul>
@@ -697,9 +697,9 @@
   <thead><tr><th>Part</th><th>For</th><th>What it adds</th></tr></thead>
   <tbody>
     <tr><th>Looking at a website</th><td>Websites and web apps</td><td>The crew opens the page and takes pictures of it</td></tr>
-    <tr><th>Apple apps</th><td>iPhone, iPad and Mac</td><td>Xcode, simulators and Swift</td></tr>
+    <tr><th>Apple apps</th><td>iPhone, iPad and Mac. Only on a Mac</td><td>Xcode, simulators and Swift</td></tr>
     <tr><th>A rough page early</th><td>Any app with a screen</td><td>Early pictures for you, with nothing to approve</td></tr>
-    <tr><th>One agent at a time in Xcode</th><td>Apple apps where agents get in each other's way</td><td>A lock for the whole Mac</td></tr>
+    <tr><th>One agent at a time in Xcode</th><td>Apple apps where agents get in each other's way. Only on a Mac</td><td>A lock for the whole Mac</td></tr>
   </tbody>
 </table>
 
@@ -713,6 +713,7 @@
   <div class="phase"><span class="dot">6</span><b>First app</b><span class="muted">You tell the Product Owner</span></div>
 </div>
 <p class="note muted">Chats, what the bots remember, and the record of your approvals stay on the computer they were made on. The guide is <code>SETUP.md</code>.</p>
+<p class="note muted"><b>On a Windows PC</b> the crew runs in Ubuntu inside Windows (WSL2), with Orca's window in Windows and all eight bots on its WSL host. The planned plugin doesn't reach that host yet; the block list is Claude Code's own and doesn't need it. Apple apps, crew view on an iPhone and its dials need a Mac. Not tried on a real PC yet. The guide is <code>docs/windows.md</code>.</p>
 
 <h2>Rollout</h2>
 <p class="note muted">The order the crew itself is built and proven in. Setting up an app doesn't wait for it.</p>
@@ -730,7 +731,7 @@
 <div class="decisions">
   <div class="decision"><b>Who writes the code</b>Claude workers, Sonnet or Opus by the ticket's level, with Codex for one of the Reviewer's five readers. The planned plugin can only stop Claude mid-task.</div>
   <div class="decision"><b>How spending is capped</b>A percentage of your Claude and Codex plans. No monthly dollar limit.</div>
-  <div class="decision"><b>Where the team runs</b>Your Mac, kept awake, to start. An always-on server at phase 5.</div>
+  <div class="decision"><b>Where the team runs</b>Your Mac, or a Windows PC with WSL, kept awake, to start. An always-on server at phase 5.</div>
   <div class="decision"><b>Who presses Merge</b>The crew: Project Manager to staging, Release bot to production after your 👍.</div>
   <div class="decision"><b>A Release bot</b>One bot owns hosting, shipping and undo.</div>
   <div class="decision"><b>Quick fixes</b>One tap from you. Undo never needs you.</div>

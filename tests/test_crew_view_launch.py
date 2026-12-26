@@ -146,6 +146,14 @@ class Pages(Folder):
         self.assertFalse(launch.in_use(self.first))
         self.assertEqual((self.run_it("stop")["stopped"], self.run_it("status")["pages"]), ([], []))
 
+    def test_a_stopped_copy_has_let_go_of_its_port(self):
+        """On Linux its command is gone a moment before its port is."""
+        ours, taken = iter((True, False)), iter((True, True, False))
+        with mock.patch.object(launch, "is_ours", lambda record: next(ours)), mock.patch.object(launch.os, "kill"), \
+                mock.patch.object(launch, "in_use", lambda port: next(taken)):
+            self.assertTrue(launch.end({"pid": 1, "port": 1, "phone": None}))
+        self.assertEqual(list(taken), [])
+
     def test_two_apps_the_demo_and_a_taken_port(self):
         self.add("Bill"), self.add("Notes")
         with socket.create_server(("", self.first)):       # on every address, which a plain bind doesn't notice
@@ -155,6 +163,7 @@ class Pages(Folder):
         self.assertEqual(self.run_it("stop", "bill")["stopped"], ["Bill"])
         self.assertEqual(len(self.run_it("status")["pages"]), 2)
 
+    @unittest.skipUnless(sys.platform == "darwin", "watching from a phone needs a Mac")
     def test_the_phone_link_lasts_until_it_is_switched_off(self):
         self.add("Bill")
         plain = self.run_it()
@@ -165,8 +174,9 @@ class Pages(Folder):
         settings = phone.read(kept)
         self.assertEqual((page["state"], page["url"], page["phone"]), ("restarted", plain["url"], plain["url"] + "/phone"))
         self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
-        command = subprocess.run(["/bin/ps", "-ww", "-o", "command=", "-p", str(record["pid"])], capture_output=True, text=True)
-        self.assertNotIn(settings["key"], json.dumps(page) + path.read_text() + command.stdout)
+        command = launch.command_of(record["pid"])
+        self.assertIn(record["copy"], command)
+        self.assertNotIn(settings["key"], json.dumps(page) + path.read_text() + command)
         self.assertTrue(launch.in_use(settings["port"]))
         self.assertEqual(self.run_it("phone")["state"], "running")
         self.run_it("stop")
@@ -195,17 +205,70 @@ class Pages(Folder):
         path.write_text(json.dumps(record | {"pid": other.pid}))
         self.assertEqual(self.run_it("status")["pages"], [])
         self.assertEqual(self.run_it()["state"], "started")
+        disowned = self.record()[1]["pid"]
         path.write_text(json.dumps(self.record()[1] | {"copy": "0" * 16}))      # nor one with another mark
         self.assertEqual(self.run_it("stop")["stopped"], [])
         self.assertIsNone(other.poll())
-        for line in subprocess.run(["/bin/ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True).stdout.splitlines():
-            if "server.py" in line and str(self.home) in line:      # the one this test disowned
-                os.kill(int(line.split()[0]), signal.SIGKILL)
+        os.kill(disowned, signal.SIGKILL)
 
     def test_a_page_that_cannot_start_says_why(self):
         said = self.run_it("demo", "nowhere", code=2)
         self.assertIn("no moment called nowhere", said["say"])
         self.assertEqual(self.run_it("status")["pages"], [])
+
+
+class OnAPc(Folder):
+    """Ubuntu inside Windows, where the browser is the one of Windows."""
+
+    def setUp(self):
+        super().setUp()
+        for patch in (mock.patch.object(launch.cc, "on_a_mac", lambda: False),
+                      mock.patch.dict(os.environ, {"WSL_DISTRO_NAME": "Ubuntu", "PATH": str(self.bin)})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def program(self, name, code):
+        (self.bin / name).write_text(f'#!/bin/sh\necho "$1" >> "{self.home}/{name}.said"\nexit {code}\n')
+        (self.bin / name).chmod(0o755)
+
+    def test_opens_the_browser_of_windows(self):
+        said = lambda name: (self.home / f"{name}.said").read_text().split()
+        self.program("explorer.exe", 1)         # its code when it worked, too
+        self.assertTrue(launch.open_in_browser("http://a"))
+        self.program("wslview", 1)
+        self.assertTrue(launch.open_in_browser("http://b"))
+        self.program("wslview", 0)
+        self.assertTrue(launch.open_in_browser("http://c"))
+        self.assertEqual((said("explorer.exe"), said("wslview")), (["http://a", "http://b"], ["http://b", "http://c"]))
+
+    def test_no_browser_is_no_error(self):
+        page = {"app": "the demo", "url": "http://127.0.0.1:1", "state": "started"}
+        for wsl in ("Ubuntu", ""):
+            with mock.patch.dict(os.environ, {"WSL_DISTRO_NAME": wsl}), mock.patch.object(launch, "start", return_value=page), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(launch.main(["demo", "--open", "--local", str(self.local)]), 0)
+            self.assertIn(page["url"], out.getvalue())
+            self.assertIn("in your browser yourself", out.getvalue())
+
+    def test_the_phone_is_refused_in_one_sentence(self):
+        for words in (["phone"], ["phone", "Bill"], ["phone", "demo"]):
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(launch.main([*words, "--local", str(self.local)]), 2)
+            self.assertEqual(err.getvalue(), "Watching from an iPhone only works when the crew runs on a Mac.\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(launch.main(["phone", "off", "--local", str(self.local)]), 0)
+
+    @unittest.skipUnless(sys.platform == "linux", "reads Linux's own list")
+    def test_a_command_without_ps(self):
+        self.assertIn("python", launch.command_of(os.getpid()))
+        self.assertEqual(launch.command_of(2**30), "")
+
+    @unittest.skipIf(sys.platform == "darwin", "a Mac has them")
+    def test_no_dials_and_no_error(self):
+        meter = mac.Meter()
+        with self.assertRaises(Exception):      # run() catches it
+            meter.read()
+        self.assertIsNone(meter.now())
 
 
 class FakeMac:
@@ -509,13 +572,14 @@ class Readings(unittest.TestCase):
     def test_errors_in_plain_words(self):
         error = server.snapshot.SourceError
         self.assertEqual(self.give("github", error("GitHub reported an error: please run: gh auth login"))["why"],
-                         "GitHub isn't signed in on this Mac")
+                         f"GitHub isn't signed in on {server.cc.here()}")
         self.assertIn("added to Orca", self.give("orca", error("Orca doesn't know the project folder " + SOMEONE))["why"])
         self.assertIn("Is it open", self.give("orca", error('Orca reported an error: {"code": "runtime_unavailable"'))["why"])
         self.assertEqual(self.give("orca", error('Orca reported an error: {"error": {"message": "No ' + SOMEONE + '"'))["why"],
                          "Orca reported an error: No ~/x")
         for address in ("https://github.com/ho" + "me/app/pull/3", "https://a.example:80/ho" + "me/app"):
             self.assertEqual(server.clean(address), address)
+        self.assertEqual(server.clean("/mnt/c/Us" + "ers/someone/x"), "~/x")
         self.assertEqual(server.cleaned({"a": ["x\n" + SOMEONE]}), {"a": ["x\n~/x"]})
         self.assertEqual(self.give("orca", error('Orca reported an error: { "id": "local"'))["why"], "Orca reported an error")
         self.assertEqual(server.clean(f"{Path.home()}/a ghp_{'a' * 20}"), "~/a (hidden)")

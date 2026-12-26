@@ -14,8 +14,10 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import crewcontrol  # noqa: E402
 import install_bots  # noqa: E402
 import setup_crew  # noqa: E402
+import this_computer  # noqa: E402
 
 CONTACT = install_bots.CONTACT
 WAS = f"{install_bots.OLD_PURPOSES[0]}\n\nAn earlier version.\n"
@@ -55,7 +57,8 @@ class SetupCrewTest(unittest.TestCase):
         self.bin, self.bots, self.local = here / "bin", here / "bots", here / "local"
         self.bin.mkdir()
         self.app = here / "Orca.app"
-        for patch in (mock.patch.dict(os.environ, {"PATH": str(self.bin), "SHELL": str(self.bin / "shell")}),
+        for patch in (mock.patch.dict(os.environ, {"PATH": str(self.bin), "SHELL": str(self.bin / "shell"), "ORCA_CLI_COMMAND": ""}),
+                      mock.patch.object(crewcontrol, "on_a_mac", lambda: True),     # OnAPc has the rest
                       mock.patch.object(setup_crew, "ORCA_APPS", (self.app,)),
                       mock.patch.object(install_bots, "main_copy", lambda: None),
                       mock.patch.object(setup_crew, "CLAUDE_HOME", here / "home" / "claude"),
@@ -629,6 +632,150 @@ class SetupCrewTest(unittest.TestCase):
             self.assertIsNone(REAL_MAIN_COPY())
 
 
+class OnAPc(SetupCrewTest):
+    """Ubuntu inside Windows. Everything a Mac's crew can do has to work there too, with other advice."""
+    ADVICE = re.compile(r"xcode|macos|\bmac\b|a terminal|zsh|\.pkg|General > Command", re.IGNORECASE)
+
+    def setUp(self):
+        super().setUp()
+        for patch in (mock.patch.object(crewcontrol, "on_a_mac", lambda: False),
+                      mock.patch.dict(os.environ, {"WSL_DISTRO_NAME": "Ubuntu"})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    # What only a Mac has
+    test_orca_missing = test_orca_command_only_inside_the_app = test_the_path_line_goes_in_the_file_the_shell_reads = None
+    test_git = test_orca_stopped_answers_with_exit_code_0 = None
+    test_claude_is_there_but_not_on_the_path = None
+    test_github = test_python_too_old_for_the_bots = None      # these two name Apple's downloads
+
+    def test_nothing_is_there_yet_and_no_advice_is_for_a_mac(self):
+        for name in ("git", "gh", "python3", "claude", "codex"):
+            (self.bin / name).unlink()
+        self.fake("shell", "echo crew-end")
+        _data, steps = self.facts(orca=False)
+        for name in ("python", "orca", "git", "github", "claude"):
+            self.assertEqual((steps[name]["state"], steps[name]["who"]), ("todo", "you"), name)
+        for name, package in (("python", "python3"), ("git", "git"), ("github", "gh")):
+            self.assertIn(f"sudo apt update && sudo apt install -y {package} ", steps[name]["do"])
+        self.assertIn("chat in Orca", steps["orca"]["do"])
+        for step in steps.values():
+            self.assertNotRegex(f"{step['title']} {step['do']}", self.ADVICE)
+
+    def test_nobody_is_signed_in(self):
+        self.fake("gh", 'echo "You are not logged into any GitHub hosts." >&2; exit 1')
+        self.fake("claude", """echo '{"loggedIn": false}'; exit 1""")
+        self.fake("codex", 'echo "Not logged in" >&2; exit 1')
+        self.fake("git", "exit 1")
+        _data, steps = self.facts()
+        self.assertIn("https://github.com/login/device", steps["github"]["do"])
+        self.assertEqual(steps["git-name"]["state"], "todo")       # Ubuntu's git saves nothing without a name
+        for step in steps.values():
+            self.assertNotRegex(f"{step['title']} {step['do']}", self.ADVICE)
+
+    def test_ubuntus_own_git_and_python_count(self):
+        with mock.patch.object(this_computer.shutil, "which", lambda name, path=None: f"/usr/bin/{name}"), \
+                mock.patch.object(setup_crew, "ask", lambda command, env=None: (0, "3.12", "")):
+            self.assertTrue(setup_crew.has_git())
+            self.assertEqual(setup_crew.python_here(), (3, 12))
+
+    def test_orca_closed(self):
+        self.orca |= {"status": STOPPED}
+        self.assertIn("Open Orca in Windows", self.facts()[1]["orca"]["do"])
+
+    def test_orca_says_where_its_command_is(self):
+        self.fake_orca()
+        (self.bin / "own").mkdir()
+        own = (self.bin / "orca").rename(self.bin / "own" / "orca")
+        self.assertIsNone(this_computer.orca())
+        with mock.patch.dict(os.environ, {"ORCA_CLI_COMMAND": str(own)}):
+            self.assertEqual(self.facts(orca=False)[1]["orca"]["state"], "done")
+        with mock.patch.dict(os.environ, {"ORCA_CLI_COMMAND": "orca-ide"}):
+            self.assertIsNone(this_computer.orca())
+
+    def test_the_screen_reader_and_the_programs_of_windows_dont_count(self):
+        seen = []
+        with mock.patch.dict(os.environ, {"PATH": f"/mnt/c/Tools:/usr/bin:{self.bin}:/mnt/data:/bin"}), \
+                mock.patch.object(this_computer.shutil, "which", lambda _name, path: seen.append(path)):
+            this_computer.which("orca")
+            this_computer.which("claude")
+        self.assertEqual(seen, [f"{self.bin}:/mnt/data", f"/usr/bin:{self.bin}:/mnt/data:/bin"])
+        self.fake("shell", f"echo '{self.bin}/python3'; echo /mnt/c/npm/claude; echo crew-end")
+        self.assertIs(setup_crew.new_chats()["claude"], False)
+
+    def test_a_folder_on_a_windows_drive(self):
+        with mock.patch.object(setup_crew, "ROOT", Path("/mnt/c/Users/x/crewcontrol")):
+            step = setup_crew.folder_step()
+            self.assertEqual((step.state, step.who), ("todo", "you"))
+            self.assertIn("Windows drive", step.title)
+            with mock.patch.object(crewcontrol, "on_a_mac", lambda: True):
+                self.assertEqual(setup_crew.folder_step().state, "done")
+        with mock.patch.object(setup_crew, "ROOT", Path("/mnt/data/crewcontrol")):
+            self.assertEqual(setup_crew.folder_step().state, "done")
+
+    def test_the_path_line_goes_in_ubuntus_file(self):
+        for shell, file in (("", ".bashrc"), ("/bin/bash", ".bashrc"), ("/usr/bin/zsh", ".zshrc")):
+            with mock.patch.dict(os.environ, {"SHELL": shell}):
+                self.assertIn(f">> ~/{file} ", setup_crew.path_fix())
+
+    def test_a_restart_that_really_reaches_ubuntu(self):
+        self.fake("shell", "echo crew-end")
+        (self.bin / "claude").unlink()
+        setup_crew.CLAUDE_HOME.parent.mkdir()
+        setup_crew.CLAUDE_HOME.write_text("#!/bin/sh\n")
+        not_found = self.facts()[1]["claude"]["do"]
+        self.fake("shell", f"echo '{self.bin}/python3'; echo '{setup_crew.CLAUDE_HOME}'; echo crew-end")
+        not_used = self.facts()[1]["claude"]["do"]
+        for said in (not_found, not_used):
+            self.assertIn("wsl --terminate Ubuntu ", said)
+            self.assertLess(said.index("stops everything"), said.index("wsl --terminate"))      # the warning goes first
+            self.assertIn("wrap up", said)
+            self.assertNotIn("lose Orca and open it again", said)
+        with mock.patch.dict(os.environ, {"WSL_DISTRO_NAME": "Ubuntu-24.04"}):
+            self.assertIn("wsl --terminate Ubuntu-24.04 ", setup_crew.path_fix())
+
+    def test_orca_may_have_to_be_connected_to_ubuntu(self):
+        self.orca |= {"status": STOPPED}
+        self.assertIn("Settings > Remote Orca servers and press Start or Connect", self.facts()[1]["orca"]["do"])
+
+    def test_every_bot_is_made_in_ubuntu(self):
+        def steps():
+            by_hand = self.facts()[1]["contact"]["do"]
+            self.make(CONTACT)
+            cards = self.facts()[1]["crew"]["do"]
+            shutil.rmtree(self.bots)
+            self.names.clear()
+            return by_hand, *cards.split("\n\n", 1)       # what the person reads, and what the bot gets
+
+        for said in steps():
+            self.assertIn("choose Ubuntu", said)
+            self.assertIn("can't be moved afterwards", said)
+            self.assertLess(said.index("choose Ubuntu"), said.index("press Create"))
+            self.assertNotIn("{", said)
+        with mock.patch.object(crewcontrol, "on_a_mac", lambda: True):
+            for said in steps():
+                self.assertNotIn("Ubuntu", said)
+                self.assertNotIn("{", said)
+
+    def test_it_knows_windows_by_its_kernel(self):
+        kernel = Path(self.tmp.name) / "osrelease"
+        with mock.patch.dict(os.environ):
+            del os.environ["WSL_DISTRO_NAME"]
+            for text, expected in (("5.15.1-microsoft-standard-WSL2\n", True), ("6.8.0-45-generic\n", False)):
+                kernel.write_text(text)
+                self.assertEqual(this_computer.in_wsl(kernel), expected)
+            self.assertFalse(this_computer.in_wsl(kernel / "none"))
+
+
+class LineEndings(unittest.TestCase):
+    def test_scripts_keep_theirs_and_pictures_are_left_alone(self):
+        rules = (ROOT / ".gitattributes").read_text().splitlines()
+        self.assertIn("* text=auto eol=lf", rules)
+        self.assertIn("*.png binary", rules)
+        for script in ("setup", "crew-view"):
+            self.assertNotIn(b"\r", (ROOT / script).read_bytes())
+
+
 class LauncherTest(unittest.TestCase):
     """The bash part, run by the Mac's own bash, with only the Pythons a test puts there."""
 
@@ -646,9 +793,10 @@ class LauncherTest(unittest.TestCase):
         (self.here / "scripts" / "setup_crew.py").write_text(
             "import sys\nprint(sys.argv[1:])\nsys.exit(int(sys.argv[1]))\n")
 
-    def run_it(self, *argv):
+    def run_it(self, *argv, **env):
+        # In Ubuntu /bin has a Python too, so only the test's own folder counts.
         return subprocess.run(["/bin/bash", str(self.launcher), *argv], capture_output=True, text=True, cwd="/",
-                              env={"PATH": f"{self.bin}:/bin", "HOME": str(self.here)})
+                              env={"PATH": str(self.bin), "HOME": str(self.here), **env})
 
     def python(self, name, body):
         (self.bin / name).write_text(f"#!/bin/sh\n{body}\n")
@@ -666,13 +814,31 @@ class LauncherTest(unittest.TestCase):
             done = self.run_it()
             self.assertEqual((done.returncode, done.stderr), (1, ""))
             self.assertIn("\nNext step · You · ", done.stdout)
-            self.assertTrue(done.stdout.endswith(f"\n\n{setup_crew.GET_PYTHON}\n"), done.stdout)
+            self.assertTrue(done.stdout.endswith(f"\n\n{setup_crew.get_python()}\n"), done.stdout)
             done = self.run_it("--yes", "--json")
             self.assertEqual((done.returncode, done.stderr), (1, ""))
             data = json.loads(done.stdout)
             self.assertEqual((data["ready"], data["next"], len(data["steps"])), (False, "python", 1))
             self.assertEqual(set(data["steps"][0]), {"id", "title", "state", "who", "do"})
-            self.assertEqual(data["steps"][0]["do"], setup_crew.GET_PYTHON)
+            self.assertEqual(data["steps"][0]["do"], setup_crew.get_python())
+
+    @unittest.skipUnless(Path("/usr/bin/dirname").exists(), "needs dirname")
+    def test_the_advice_fits_the_system(self):
+        os.symlink("/usr/bin/dirname", self.bin / "dirname")
+        for system, mac in (("darwin25", True), ("linux-gnu", False)):
+            done = self.run_it("--json", OSTYPE=system)
+            with mock.patch.object(crewcontrol, "on_a_mac", lambda: mac):
+                self.assertEqual(json.loads(done.stdout)["steps"][0]["do"], setup_crew.get_python())
+
+    @unittest.skipUnless(Path("/usr/bin/dirname").exists(), "needs dirname")
+    def test_windows_itself_gets_one_sentence(self):
+        os.symlink("/usr/bin/dirname", self.bin / "dirname")
+        text = (ROOT / "crew-view").read_text()
+        for script in (self.launcher.read_text(), text):
+            self.launcher.write_text(script)
+            done = self.run_it(OSTYPE="msys")
+            self.assertEqual((done.returncode, done.stdout, done.stderr.count("\n")), (2, "", 1))
+            self.assertIn("WSL", done.stderr)
 
     @unittest.skipUnless(Path("/usr/bin/dirname").exists(), "needs dirname")
     def test_it_goes_past_the_old_one_and_passes_everything_on(self):

@@ -1,0 +1,43 @@
+# CrewControl's own tests, on Linux, which is what a Windows PC runs them on inside WSL2.
+#
+# Which files: every tests/test_*.py, new ones included, except tests/test_xcode_*.py. Those are about Xcode and its
+# lock, with Apple's compiler, its sandbox and macOS's own calls, so they only say something on a Mac. Run them there.
+# tests/test_xcode_mark.py is the exception: it only reads the ledger, so it runs here too.
+# Single tests that need a Mac are skipped with their reason, and -v prints it. Nothing else is left out.
+#
+# The actions are pinned to a commit, because a tag can be moved. The comment says which version it is.
+
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run the tests that don't need a Mac
+        run: |
+          files=$(ls tests/test_*.py | grep -v '^tests/test_xcode_')
+          python -m unittest -v $files tests/test_xcode_mark.py

@@ -54,7 +54,7 @@ REFUSED = 15 * 60               # the first wait after "too many requests". It d
 PLACES = ("/opt/homebrew/bin", "/usr/local/bin", str(Path.home() / ".local" / "bin"),
           *(str(apps / "Orca.app" / "Contents" / "Resources" / "bin")
             for apps in (Path("/Applications"), Path.home() / "Applications")))
-SOMEONE = re.compile(rf"(?<![A-Za-z0-9.])(?:{re.escape(str(Path.home()))}(?![\w.-])|/(?:Users|home)/[^/\s\"'\\]+)")
+SOMEONE = re.compile(rf"(?<![A-Za-z0-9.])(?:{re.escape(str(Path.home()))}(?![\w.-])|(?:/mnt/[a-z])?/(?:Users|home)/[^/\s\"'\\]+)")
 SECRET = re.compile(r"\b(?:gh[a-z]_|github_pat_|lin_[a-z]+_|sk-|xox[a-z]-)[\w-]{8,}|(?<=Bearer )[\w.~+/-]{8,}")
 
 
@@ -87,13 +87,13 @@ log.short = False
 def plain(why):
     """An error, for someone who doesn't use these programs themselves."""
     if "gh auth login" in why:
-        return "GitHub isn't signed in on this Mac"
+        return f"GitHub isn't signed in on {cc.here()}"
     if "runtime_unavailable" in why or "runtime_timeout" in why:
         return "Orca isn't answering. Is it open?"
     if "doesn't know the project folder" in why:
         return "This app hasn't been added to Orca yet"
     if "Could not resolve to a Repository" in why:
-        return "This app isn't on GitHub yet, or this Mac's GitHub account can't see it"
+        return f"This app isn't on GitHub yet, or {cc.here()}'s GitHub account can't see it"
     said = re.search(r'"message"\s*:\s*"([^"]+)', why)       # Orca reports its errors as data
     if said or "{" in why:
         why = why.partition(":")[0] + (f": {said[1]}" if said else "")

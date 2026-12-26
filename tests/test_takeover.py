@@ -565,10 +565,22 @@ class ReportTest(Case):
         self.assertEqual(problems(sides=sides), "")
         self.assertIn("checks.sides.always is", problems(sides=sides | {"always": ""}))
         self.assertIn("only for local checks", problems(sides=sides, where="none"))
-        self.assertEqual(problems(xcode=True, sides=sides | {"without_xcode": "make rest"}), "")
+        with mock.patch.object(crewcontrol, "on_a_mac", lambda: True):
+            self.assertEqual(problems(xcode=True, sides=sides | {"without_xcode": "make rest"}), "")
         self.assertIn("checks.xcode is", problems(xcode="yes"))
         self.assertIn("only for an app with checks.xcode", problems(sides=sides | {"without_xcode": "make rest"}))
         self.assertIn("checks.xcode is only for local", problems(xcode=True, where="none"))
+
+    def test_an_app_that_needs_xcode_is_refused_off_a_mac(self):
+        checks, commands = FACTS["checks"], FACTS["commands"]
+        for facts in ({"checks": checks | {"xcode": True}}, {"commands": commands | {"check": "cd app && xcodebuild test -scheme App"}},
+                      {"commands": commands | {"run": "xcrun simctl boot x"}}):
+            for mac in (True, False):
+                with self.subTest(facts, mac=mac), mock.patch.object(crewcontrol, "on_a_mac", lambda: mac):
+                    said = " ".join(take_over.facts_problems(FACTS | facts))
+                    self.assertEqual("runs only on a Mac" in said, not mac, said)
+        with mock.patch.object(crewcontrol, "on_a_mac", lambda: False):
+            self.assertEqual(take_over.facts_problems(FACTS), [])
 
     def test_yes_needs_the_whole_report(self):
         self.start(*LINEAR)

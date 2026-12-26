@@ -2,6 +2,8 @@ Get Xcode and a simulator working on this Mac.
 
 # Setting up: iPhone, iPad and Mac apps
 
+**Only on a Mac.** On a Windows PC the script refuses this part, and there is no way round it.
+
 Look first, and leave out what is there already. If `~/.crewcontrol/xcode/on` exists, Xcode works already, and these commands are refused: go straight to Record it.
 
 | Look | Fine when |

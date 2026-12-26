@@ -6,6 +6,14 @@ Newest first. Each entry names the decisions it applies.
 
 - The crew no longer pauses for a moment every five minutes because "plan usage is unknown". That one figure may now be up to 11 minutes old when the crew decides, and the snapshot says when Orca read it. Every other reading keeps its 5 minutes, and the cap stays the same (D-096).
 
+## 2026-12-26 · The crew can run on a Windows PC
+
+- It runs in Ubuntu inside Windows (WSL2), with Orca in Windows. The guide is `docs/windows.md` (D-094).
+- **Not tried on a real PC yet,** only tested on Linux. Apps for iPhone, iPad and Mac, and crew view on an iPhone, still need a Mac.
+- An optional part can say on which systems it works. The parts for Apple apps aren't offered on a PC.
+- The block list refuses more ways to push to a shared branch, to merge and to change a GitHub project, and the programs of Windows. It still catches slips only.
+- **Do this, also on a Mac:** run `./setup --yes` for the new block list, and `python3 scripts/install_bots.py block <project folder>` for each app. Commit the file that writes.
+
 ## 2026-12-26 · Less work for the processor: one look at the screens, and an end for runs that hang
 
 - The judge walks a ticket's screens on one device, looks at the others once, and reads the tested lines from the full check. The full check, the whole feature's walk and every check of safety and private data stay as they were (D-095).

@@ -95,6 +95,17 @@ DEFAULT_LEVELS = {
 # There while the Xcode lock is on (xcode_turn/switch.py, D-084). A Codex outside the fence would keep the seat closed.
 XCODE_LOCK = Path.home() / ".crewcontrol" / "xcode" / "on"
 
+
+def on_a_mac():
+    """Xcode, simulators and Apple's own calls are only there."""
+    return sys.platform == "darwin"
+
+
+def here():
+    """What a message calls this computer."""
+    return "this Mac" if on_a_mac() else "this computer"
+
+
 # Which roles each crew can start. The first one is the default for `check`.
 CREW_ROLES = {
     "design": ("designer",),

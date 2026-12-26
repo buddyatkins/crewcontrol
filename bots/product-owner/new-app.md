@@ -23,5 +23,5 @@ Ask the owner whether this is a brand-new app.
 6. Bring the owner's steps to them **one at a time**, each as a `setup` card in plain words. Never ask them to paste a command. Bring the next one only when the last is done.
 7. Un-pause the project last, when every other step on both lists is done.
 8. If a step fails or is refused, stop. Tell the owner in plain words what is done and what isn't. Never work around it.
-9. If the owner's words already show that the app needs an optional part, such as `apple` for an iPhone app, offer it now (see Optional parts in your soul). The design doesn't wait for it. Building does.
+9. If the owner's words already show that the app needs an optional part, such as `apple` for an iPhone app, offer it now (see Optional parts in your soul). When the crew runs on a Windows PC, an app for iPhone, iPad or Mac can't be built: say so before step 2. The design doesn't wait for it. Building does.
 10. Hand the idea to the Designer once `crew_state.py get` says `working`. Tell the owner in one line that the app is ready, and that pictures come next.

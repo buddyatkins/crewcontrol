@@ -5,13 +5,13 @@ What only some apps need lives here, so the crew itself stays the same for every
 | Folder | For | What it adds |
 |---|---|---|
 | `browser` | Websites and web apps | How the crew looks at a page and takes pictures of it |
-| `apple` | iPhone, iPad and Mac apps | How the crew builds, uses simulators and tests Swift |
+| `apple` | iPhone, iPad and Mac apps. Only on a Mac | How the crew builds, uses simulators and tests Swift |
 | `screens-first` | Any app with a screen | A rough page early, with pictures for the owner. Work without a screen doesn't wait for it |
-| `one-xcode` | Apple apps where agents get in each other's way | Only one agent on this Mac uses Xcode at a time, held by a lock |
+| `one-xcode` | Apple apps where agents get in each other's way. Only on a Mac | Only one agent on this Mac uses Xcode at a time, held by a lock |
 
 Each folder has three files:
 
-- `component.toml`: what the owner hears, when it fits, what it needs, and the files in an app's code that hint at it.
+- `component.toml`: what the owner hears, when it fits, what it needs, and the files in an app's code that hint at it. `platforms` names the only systems it works on, `macos` or `linux`. Without it, it works on both. A Windows PC counts as `linux`.
 - `setup.md`: setting it up, checking that it works, and turning it off.
 - `rules.md`: what the bots and their workers do while it's on. It wins over their other instructions where the two differ, never over the block list, a limit, or an approval.
 

@@ -71,7 +71,7 @@ Three more, for every bot:
 6. The finished feature goes onto the private copy. The **Monitor** checks it there, and you try it.
 7. You press 👍 **Ship it**. The **Release** bot puts it live, and the Monitor watches closely for 30 minutes.
 
-**An app that isn't online yet** has no private copy. The Reviewer tries every example on your Mac, with made-up data, and saves screenshots. Your final card says that nothing goes live, and its button is 👍 **Looks right**. That press counts as your final OK.
+**An app that isn't online yet** has no private copy. The Reviewer tries every example on your computer, with made-up data, and saves screenshots. Your final card says that nothing goes live, and its button is 👍 **Looks right**. That press counts as your final OK.
 
 **If you change your mind** after the plan is approved, the work on that idea is parked. It goes back to the Designer, and building carries on once a new plan is approved.
 

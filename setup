@@ -9,9 +9,17 @@
 
 here="$(cd "$(dirname "$0")" && pwd -P)" || exit 2
 
+mac=""
+case "$OSTYPE" in
+    darwin*) mac=yes ;;
+    msys* | cygwin* | win32*)
+        echo "CrewControl can't run in Windows itself: open it in Ubuntu, inside Windows (WSL), as SETUP.md says." >&2
+        exit 2 ;;
+esac
+
 new_enough() {
-    # Without Apple's developer tools, /usr/bin/python3 only opens a pop-up.
-    if [ "$1" = /usr/bin/python3 ] && ! xcode-select -p >/dev/null 2>&1; then
+    # Without Apple's developer tools, a Mac's /usr/bin/python3 only opens a pop-up.
+    if [ "$mac" ] && [ "$1" = /usr/bin/python3 ] && ! xcode-select -p >/dev/null 2>&1; then
         return 1
     fi
     "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' </dev/null >/dev/null 2>&1
@@ -27,8 +35,13 @@ for folder in "" /opt/homebrew/bin/ /usr/local/bin/ "$HOME/.local/bin/" /Library
 done
 
 # The same step as in scripts/setup_crew.py, for when there's no Python to run that with.
-title="Python isn't on this Mac, or it's too old. The crew needs 3.11 or newer"
-fix="Download the macOS installer from https://www.python.org/downloads/macos/ and open it. Then close Orca and open it again."
+if [ "$mac" ]; then
+    title="Python isn't on this Mac, or it's too old. The crew needs 3.11 or newer"
+    fix="Download the macOS installer from https://www.python.org/downloads/macos/ and open it. Then close Orca and open it again."
+else
+    title="Python isn't on this computer, or it's too old. The crew needs 3.11 or newer"
+    fix="Run in the Ubuntu window: sudo apt update && sudo apt install -y python3   It asks for your Ubuntu password. Then run ./setup again. If Python is still too old, so is this Ubuntu: the crew needs Ubuntu 24.04 or newer."
+fi
 for option in "$@"; do
     if [ "$option" = --json ]; then
         printf '{"ready": false, "steps": [{"id": "python", "title": "%s", "state": "todo", "who": "you", "do": "%s"}], "next": "python"}\n' "$title" "$fix"

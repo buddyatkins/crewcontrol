@@ -30,9 +30,16 @@ class Parts(unittest.TestCase):
         self.facts.write_text(FACTS.format(self.profile))
         (self.home / "projects.md").write_text(f"| Project | What | Facts |\n|---|---|---|\n| App | It | {self.facts} |\n")
         self.lock = self.home / "on"
+        self.on_a(mac=True)
         real = components.catalog()
         real["one-xcode"] = components.replace(real["one-xcode"], proof=str(self.lock))
+        self.real_catalog = components.catalog
         patch = mock.patch.object(components, "catalog", lambda: real)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def on_a(self, mac):
+        patch = mock.patch.object(components.cc, "on_a_mac", lambda: mac)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -159,6 +166,46 @@ class Parts(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("rather not", said)
         self.assertEqual(self.facts.read_text(), broken)
+
+    # ---------------------------------------------------------------- a computer that isn't a Mac
+
+    def test_what_needs_a_mac_isnt_offered_or_recorded_elsewhere(self):
+        self.on_a(mac=False)
+        self.code("Package.swift", "index.html")
+        self.assertEqual(self.fitting(), ["browser", "screens-first"])
+        said = self.run_it("look")[1]
+        self.assertIn("apple: don't offer it. The app has Package.swift, but this part only works on a Mac, so not on this computer", said)
+        self.assertIn("Needs: browser\n", said)
+        self.assertEqual(self.run_it("list")[1].count("It only works on a Mac, so not on this computer"), 2)
+        self.lock.touch()
+        for name in ("apple", "one-xcode"):
+            for answer in ("agreed", "on"):
+                self.assertIn(f"{name} only works on a Mac", self.set(name, answer, code=1))
+            self.set(name, "later")
+        self.set("browser", "on")
+
+    def test_an_app_that_came_from_a_mac(self):
+        self.set("apple", "on")
+        self.set("screens-first", "on")
+        self.on_a(mac=False)
+        said = self.run_it("rules")[1]
+        self.assertIn("apple is on, but it only works on a Mac", said)
+        self.assertNotIn("components/apple/rules.md", said)
+        self.assertIn("components/screens-first/rules.md", said)
+        self.assertIn("browser first", self.set("screens-first", "on", code=1))     # apple is no help here
+        self.set("apple", "no")
+        self.on_a(mac=True)
+        self.set("apple", "agreed")
+        self.on_a(mac=False)
+        self.assertIn("apple: agreed, but it only works on a Mac", self.run_it("look")[1])
+
+    def test_a_system_nobody_knows_is_a_mistake(self):
+        folder = self.home / "parts" / "x"
+        folder.mkdir(parents=True)
+        for systems, fine in (('["macos", "linux"]', True), ('["windows"]', False), ('"macos"', False)):
+            (folder / "component.toml").write_text(f'title = "x"\noffer = "x"\nfits = "x"\nplatforms = {systems}\n')
+            with self.subTest(systems), contextlib.nullcontext() if fine else self.assertRaises(components.ComponentError):
+                self.real_catalog(self.home / "parts")
 
     # ---------------------------------------------------------------- the folders
 

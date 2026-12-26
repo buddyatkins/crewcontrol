@@ -3,3 +3,4 @@ offer = "Several of the crew's agents want to use Xcode at once, and that slows 
 fits = "An Apple app where agents overloaded the Mac or broke each other's builds or simulators more than once, although they used the queue. Not before that has happened: the queue is enough for most apps."
 needs = ["apple"]
 proof = "~/.crewcontrol/xcode/on"
+platforms = ["macos"]
