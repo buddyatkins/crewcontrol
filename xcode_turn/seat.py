@@ -227,7 +227,7 @@ def left_over(folder, folders):
     tools = in_folders([row for row in others if uses_xcode(row)], folders)
     # Any of Xcode's programs at work in the fixed copy. Elsewhere, `swift test` needs no seat.
     copy = in_folders([row for row in others if row[3].startswith(XCODE)], [Path(folder) / "copy"])
-    service = Path(folder) == FOLDER and any(row[2] == SERVICE for row in others)
+    service = Path(folder) == FOLDER and any(row[2] == SERVICE and living(row[0]) for row in others)
     booted = devices(table) & set(noted(folder).get("devices", []))
     return sorted({row[0] for row in tools + copy}), service, sorted(booted)
 
