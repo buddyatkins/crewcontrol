@@ -621,11 +621,14 @@ class FirstBuild(unittest.TestCase):
         mine, other, twin = ("X", ""), ("P", "P"), ("X", "Package")
         self.assertEqual(self.choose_scheme(there(1, other, mine)), ([], None))
         self.assertEqual(self.choose_scheme(there(0, other, mine), there(1, other, mine)), (["X"], None))
+        for name in ("X project", "X.xcodeproj"):
+            self.assertEqual(self.choose_scheme(there(0, twin, ("X", name)), there(1, twin, ("X", name))), ([f"X ({name})"], None))
         two = [twin, ("X", "X.xcodeproj")]
         self.assertEqual(self.choose_scheme(there(0, *two), there(1, *two)), (["X (X.xcodeproj)"], None))
         self.assertEqual(self.choose_scheme(there(0, other, truncated=True), there(0, mine, other)), (["X"], None))
         for answers, words in (([there(0, other)], "offers P"), ([{}], "offers none"), ([there(0, other, mine)] * 2, "can't be chosen"),
-                               ([there(0, twin, ("X", "Another"))], "can't be chosen"), ([turn.HelperError("it says no")], "it says no")):
+                               ([there(0, twin, ("X", "Another"))], "can't be chosen"),
+                               ([there(0, twin, other)], "can't be chosen"), ([there(0, ("X", "X package"))], "can't be chosen"), ([turn.HelperError("it says no")], "it says no")):
             self.assertIn(words, self.choose_scheme(*answers)[1])
         for error in ("the helper ended", "the fixed copy's settings file isn't the one this was built with"):
             with self.assertRaisesRegex(turn.HelperError, error):       # these have a meaning of their own

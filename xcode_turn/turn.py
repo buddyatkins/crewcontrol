@@ -373,8 +373,9 @@ class Turn:
             said = self.helper.tool("XcodeListSchemes", 60)
             self.log("the list of schemes", answer=json.dumps(said)[:4000])
             found = [one for one in said.get("schemes") or [] if one.get("name") == wanted]
-            if len(found) > 1:      # a package has one with the same name
-                found = [one for one in found if Path(str(one.get("containerName"))).stem == project]
+            # A package can have one with the same name. Apple's service writes "X project" for the project's own (2026-12-26).
+            found = [one for one in found if (len(found) == 1 and not one.get("containerName"))
+                     or one.get("containerName") in (project, f"{project} project", f"{project}.xcodeproj")]
             return said, found[0] if len(found) == 1 else {}
         try:
             said, mine = look()
