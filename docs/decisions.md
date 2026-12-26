@@ -1079,6 +1079,31 @@ Not proven yet: a real iPhone, and Tailscale. The Project view has no phone layo
 
 Affects: `crew-view`, `crew_view/`, AGENTS.md, README.md, the runbook, design.md Oversight and the Product Owner's soul. Extends D-060.
 
+### D-081 · One agent at a time in Xcode, held by five layers
+Accepted, being built · 2026-12-25 · owner
+
+Only one agent on this Mac may use Xcode at a time, whatever the app or the crew: Apple's agent service, an app build, a simulator or the Mac app. The owner asked for a rule that is as strict as this Mac allows, saw what it can't do, and chose it: "go with the strict one-agent rule".
+
+- **The seat.** One lock for the whole Mac. macOS holds it, so it's free again when its holder crashes. Every turn starts and ends by looking for work that was left behind.
+- **The line.** A check that a merge waits for goes first, then a fix, then new screen work.
+- **The helper.** A small compiled program, and the only one Apple's service gets an approval for. It takes the seat itself, starts nothing but Apple's connection, and lets through only a list of tools for one fixed copy of the app. That copy has a name and a server address of its own, compiled into the helper, so a picture never comes from the owner's app or its server.
+- **The fence.** A macOS rule around an agent's shell commands. Xcode's tools can't be started inside it, not from a script either. Nor can `open`, `launchctl` and `osascript`, which would start something outside it.
+- **The door.** Allowed work is handed to a small program outside the fence, which runs it through the queue.
+- **The watch.** While somebody has the seat, app builds and simulators in the crew's folders that don't belong to it are stopped and reported.
+- **The order of the locks is fixed:** the seat, then the app's turn, then a place in the queue. So no two runs wait for each other.
+
+What it can't do, and the owner accepted: something started outside the fence, through a new Orca terminal, can run for up to 5 seconds before the watch stops it. An agent that goes round it on purpose isn't stopped by this either.
+
+Rejected:
+- **Only a rule in the instructions.** D-077's queue was got round on its first day (D-079).
+- **The seat without the fence.** Simpler, but any script could start a build for some seconds.
+- **A second Mac or a virtual machine.** The only real wall, at the price of money or memory.
+- **A hook that rewrites commands, or Claude's own sandbox.** The block list would judge the rewritten command, and an agent can run a command again outside that sandbox.
+
+Not proven yet: everything about Apple's service, and the fence around a real worker. A short test on a separate copy of an app comes first. Nothing of this is switched on before the owner has seen its result, and the instructions and design.md change only then.
+
+Affects: `xcode_turn/`, `heavy_run.py`, `local_checks.py`. Extends D-077 and D-079. From I-057.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
