@@ -22,9 +22,9 @@ Every ticket has a line **Xcode** instead of **Mac load**, and the same word in 
 
 "Xcode" means an app build, a preview, a simulator, the Mac app or Apple's agent service. The tests of a Swift package that need no app aren't Xcode: they go through `heavy_run.py` as always, without `--xcode`.
 
-The seat for Xcode looks the mark up. A ticket marked no, or not marked, is refused, for whoever builds it and whoever reviews it. **A refusal is never something to go round.** If a ticket marked no can't be proven without a screen, the ticket is wrong: stop, and it goes back to the Architect. Nobody writes "not seen on screen" and leaves it to the review.
+The seat for Xcode looks the mark up. A ticket marked no, or not marked, is refused, for whoever builds it and whoever reviews it. So is a run that doesn't say which ticket it's for. **A refusal is never something to go round.** If a ticket marked no can't be proven without a screen, the ticket is wrong: stop, and it goes back to the Architect. Nobody writes "not seen on screen" and leaves it to the review.
 
-The full check goes by the changed files, not by the mark. So a wrong mark never makes a check smaller.
+The full check goes by the changed files, not by the mark. So a wrong mark never makes a check smaller. This lighter check counts for every feature of the app, not only for the ideas of this trial. The check of a whole feature always runs everything, whatever the feature.
 
 ## Architect
 
@@ -67,7 +67,7 @@ The full check goes by the changed files, not by the mark. So a wrong mark never
 
 After a `FIX`, add `--line fix` to both commands.
 
-**If the ticket says that pictures come from the simulator instead of previews,** take them in a run with `heavy_run.py --xcode`.
+**If the ticket says that pictures come from the simulator instead of previews,** take them in a run with `heavy_run.py <profile> --xcode --ticket <KEY> -- <command>`.
 
 ### Early pictures
 
@@ -87,11 +87,14 @@ After a `FIX`, add `--line fix` to both commands.
 
 ## Reviewer
 
+- **Compare the marks first:** the ticket, the plan and the newest `ticket_marked` line in the ledger say the same, and that line is the Architect's. A difference is a blocker, for the Architect.
 - **A ticket marked no:** the same readers, the same score, the same "try to break it". Try it by calling the code or a local server. Start no app build, simulator or browser, and tell each reader so.
   - A changed file of a side that needs Xcode is a blocker: the mark or the change is wrong.
   - So is a criterion that only a screen can prove. Give that one to the Architect, not to the Builder.
   - Read a change to shared code for what could stop the app from compiling, because its check doesn't build the app.
 - **A ticket marked yes:** take your own turn, with `--ticket <KEY> --line check`, and your own pictures. The builder's prove nothing.
+  - It changes at least one file of a side that needs Xcode. If not, that's a blocker: its check would leave the app out.
+  - **End your turn before you start the full check.** The check needs the seat too, and would wait for you.
 - **The whole feature:** the full check runs everything, and you walk every acceptance example on the screen. `heavy_run.py --xcode` and `turn.py start` then take `--feature <slug>`.
 - With the integration verdict, run `python3 <crewcontrol>/scripts/screens_report.py <project>/.crewcontrol/ledger.jsonl <slug>`. Put the table in the comment, and add the two lines that have to be written by hand.
 

@@ -1089,7 +1089,7 @@ Only one agent on this Mac may use Xcode at a time, whatever the app or the crew
 - **The helper.** A small compiled program, and the only one Apple's service gets an approval for. It takes the seat itself, starts nothing but Apple's connection, and lets through only a list of tools for one fixed copy of the app. That copy has a name and a server address of its own, compiled into the helper, so a picture never comes from the owner's app or its server.
 - **The fence.** A macOS rule around an agent's shell commands. Xcode's tools can't be started inside it, not from a script either. Nor can `open`, `launchctl` and `osascript`, which would start something outside it.
 - **The door.** Allowed work is handed to a small program outside the fence, which runs it through the queue.
-- **The watch.** While somebody has the seat, app builds and simulators in the crew's folders that don't belong to it are stopped and reported.
+- **The watch.** While somebody has the seat, app builds and simulators in the crew's folders that don't belong to it are stopped and reported. With the Simulator app or Xcode open, a new simulator may be the owner's. Then it stays on, and the watch says so, even if it was the crew's own.
 - **The order of the locks is fixed:** the seat, then the app's turn, then a place in the queue. So no two runs wait for each other.
 
 What it can't do, and the owner accepted: something started outside the fence, through a new Orca terminal, can run for up to 5 seconds before the watch stops it. An agent that goes round it on purpose isn't stopped by this either.
@@ -1109,14 +1109,23 @@ Accepted, as a trial for one feature · 2026-12-25 · owner
 
 Hidden parts used to be built first and the screen last, so the owner waited hours for something to look at. For one feature the crew now works the other way round, by rules in one file, `bots/shared/screens-first.md`. One line in the app's project facts switches them on, and taking it out switches them off.
 
-- **A mark on each ticket:** "Xcode: no" or "Xcode: yes, for …", in the ticket, the plan and the ledger (`ticket_marked`). The seat asks the ledger. A ticket marked no, or without a mark, doesn't get in, for its building or its review.
-- **The check goes by the changed files, not by the mark** (D-079). An app's facts can say which sides need Xcode, and which side includes another. Two sides without Xcode, or the contract with them, get everything but the screens. A forgotten word means "needs Xcode".
+- **A mark on each ticket:** "Xcode: no" or "Xcode: yes, for …", in the ticket, the plan and the ledger (`ticket_marked`). The seat asks the ledger. A ticket marked no doesn't get in, for its building or its review. Nor does one without a mark, once its idea has any. An idea without marks works as before, one agent at a time.
+- **Nobody gets the seat without saying for what,** once the file `marks` lies beside it: `--ticket`, or `--feature` for the review of a whole feature.
+- **The check goes by the changed files, not by the mark** (D-079). An app's facts can say which sides need Xcode, and which side includes another. Two sides without Xcode, or the contract with them, get everything but the screens. A forgotten word means "needs Xcode". **This counts for every feature of that app,** not only for the trial's: a ticket that changes nothing for a screen gets no app build before it's merged into its feature branch. The owner asked for all of the app's open tickets to be split this way. A whole feature, whatever its name, always gets everything on its way to staging.
 - **The full check takes the seat first,** then the app's turn, then a place in the queue. A check without a screen waits for none of the first.
 - **One worker builds a whole screen,** a rough page with invented data first, then in normal-sized steps with a review each.
 - **An early look is a plain message with pictures.** It's recorded, but every reader of the ledger passes over it: it's no approval, no sign of progress and no answer to a card.
 - **What stays:** the independent readers, every limit, the protection of private data, and everything on the whole feature before staging.
 
 The price: a contract or shared-code change that breaks the app shows up in the next ticket with Xcode, or on the whole feature.
+
+**Switching it on,** in this order, at a quiet moment:
+1. The strict rule of D-081, with the file `on` beside the seat, and the file `marks` beside it in the same step.
+2. In `worker.md`: "With the seat on, an app build, a simulator or the Mac app takes `--xcode --ticket <KEY>` instead of `--exclusive`." Without this line, work outside the trial is stopped.
+3. The app's facts with the new words. From then on its checks take the seat.
+4. The line in the app's project facts that names the rules.
+
+**Undoing it,** in this order: the line in the project facts, then the file `marks`, or everybody stays refused who gives no ticket. Then the old facts, and only after them an older `local_checks.py`, which refuses the new words. Then `on`, together with the line in `worker.md`. `ledger.ASIDE` and what reads it stay for good, in `ledger.py`, `roll_call.py` and crew view: older code takes the lines `ticket_marked` and `early_look` for progress, so a stalled idea looks busy and an answer of the owner that nobody acted on disappears.
 
 Rejected:
 - **An early look as a card.** An open card says that the owner has something to do.
