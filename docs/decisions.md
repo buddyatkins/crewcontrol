@@ -1496,6 +1496,27 @@ In a window narrower than 1,000 points that isn't a phone, the dials are left ou
 
 Affects: `crew_view/mac.py`, `crew_view/page/mac.js`, `server.py`, `now.js`, `sample.py`, crew view's README, design.md and design.html. Extends D-060 and D-080.
 
+### D-095 · One look at the screens, an end for runs that hang, and no search of the whole disk
+Proposed · 2026-12-26 · the owner wants the crew efficient again, because the processor is what everybody waits for
+
+Three things used it for nothing, all seen on one afternoon.
+
+- **A review of one ticket looks at its screens once.** The judge walks what the ticket needs on one device, looks at the other devices once, and repeats only what failed or changed. It reads the tested lines from the full check. Before, one review took seven runs in a row in the queue, 28 minutes, partly to repeat walks on other devices.
+- **What stays as complete as it was:** the full check of each ticket and of the whole feature, the walk through every acceptance example of a whole feature, and every check of food safety, other safety and private data.
+- **A heavy run has a time limit:** 90 minutes from its own start, or what `--minutes` says. Then it's stopped with everything it started, and its place is free. Waiting for a turn or for a simulator's start doesn't count.
+- **Why no limit helped before:** only the steps of the full check had one. Two tests that a judge wrote itself never ended. The judge had started them in the background, so the limit of its own shell only ended the command that waited for them. They held both places for half an hour.
+- **Why 90:** the longest normal run seen took about 30 minutes, and the longest with its waits 55. A limit that everybody gets must never cut off normal work, so it's only the last resort. It would not have been quicker that afternoon. The judge and the workers therefore give a test of their own a short limit, such as `--minutes 10`.
+- **No search of the whole disk or home folder.** One `find /` took 3 to 4 of 10 cores for over three minutes, after its command was gone. The crew's fence now refuses such a `find` and says what to do instead. The rules of the workers, the judge and the readers say the same for every other way.
+- **Nobody reads a running command's own output file from inside a command,** because that can go on for good.
+
+What it doesn't do: a program in the background whose own starter has ended can be missed when a run is stopped, but only if the run didn't come through the crew's fence. It holds no place any more. The fence works only while the Xcode lock is on, sees only `find` typed as a command, not one inside a script, and refuses a text that has such a command at the start of a line.
+
+Rejected: stopping a run that prints nothing or uses much processor time. A long build or test does both.
+
+Not proven yet: how many runs a review with screens takes now.
+
+Affects: `scripts/heavy_run.py`, `xcode_turn/fence`, `judge.md`, `readers.md`, `worker.md`, `takeover/survey.md`, design.md, design.html. Changes D-081 and D-091.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

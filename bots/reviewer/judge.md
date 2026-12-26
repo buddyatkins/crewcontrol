@@ -50,6 +50,20 @@ For an app divided into sides, such as server and app, `local_checks.py` runs on
 
 - A run that uses a simulator, a browser, the screen or anything else only one run may use gets `--exclusive`.
 - "heavy_run: stopped, because…" means it broke this rule. Correct the command. It says nothing about the change.
+- **Give a test of your own a time limit:** `--minutes 10` before the `--`, or a little more than you expect. One that never ends would hold its place, and others wait. Without it, a run is stopped after 90 minutes. "heavy_run: stopped after … minutes" is no result: find out whether your test or the change hangs. A change that hangs is a blocker.
+- **Never search the whole disk or the home folder,** such as with `find /`, `find ~` or `grep -r` there. It takes several processors for minutes, and goes on after your command has ended. Search in your workspace, `<project>` or `<crewcontrol>`.
+- **Never read a running command's own output file from inside a command,** such as with `cat` or `tail -f`: that can go on for good. Use your Read tool, or wait for the notice that it's done.
+
+## A ticket with screens
+
+Everybody waits for the simulator and the processor, so look once, and well. This is for one ticket. A whole feature gets every acceptance example, as below.
+
+1. **Walk what the ticket needs, on one device:** its acceptance criteria, and your ways to break it. Take the device the ticket names, or else the one its users have most. Write the whole walk first, and put it into one run.
+2. **Look at the other devices once,** where the ticket shows on them: open the changed screen on each, and take the pictures. Walk there only what works differently on that device.
+3. **Repeat only what failed or changed,** and only on the device where it did. After a mistake in your own test, repeat that step, not the walk. A later round looks at what the fix touched. Another device comes again only if the fix changes how it looks or works there.
+4. **Leave to the full check what it does anyway:** its tests, its builds and the tested lines. Don't run tests again to measure lines. Read them in the score that the full check prints. For files listed there as not measured, read the code and find the test that runs them.
+
+**None of this shortens a check of safety or private data.** What `review.md` says always blocks, food safety and other harm to people, sign-in, permissions and private data: try all of it, on every device where it works differently, as often as you need to be sure. The full check stays whole, for each ticket and for the whole feature.
 
 ## Kinds of review
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a heavy command (a full check, an app build, a simulator) when this computer has room.
 
-    python3 scripts/heavy_run.py <profile> [--exclusive] [--xcode] [--alone] -- <command> [args...]
+    python3 scripts/heavy_run.py <profile> [--exclusive] [--xcode] [--alone] [--minutes N] -- <command> [args...]
 
 At most [limits] max_heavy_runs of these run at once on this computer, across
 every crew and project. The rest wait their turn. The slot is freed when the
@@ -20,6 +20,8 @@ for one that a merge waits for, fix for a fix, and screen for the rest. Not in u
 --alone waits until no other heavy run is left and the computer has calmed down,
 for up to 10 minutes. The last line says how busy the computer was, because a
 test that fails on an overloaded one says little about the code.
+--minutes is how long the command may run, 90 without it. Then it is stopped with all it started, because one that hangs
+would hold its place for good. Waiting for a turn doesn't count. The full check's own steps have their own limit (D-095).
 
 A simulator that starts has the queue to itself until it has settled: it waits until the other runs have ended,
 and no new one begins meanwhile. Both waits have a limit, and whoever reaches it goes on and says so. A command that
@@ -51,6 +53,8 @@ WITHOUT_SEAT = "without the seat"       # local_checks.py looks for it
 BUSY = 8 * CORES        # load average from which a failed test may be the computer's fault
 CALM = 2 * CORES        # what --alone waits for
 SETTLE = 600            # seconds, at most
+LONGEST = 90            # minutes a command may run, unless --minutes says otherwise. The longest seen took about 30
+OUT_OF_TIME = 124       # the exit code then, as the program `timeout` has it
 # A simulator's start (D-092). It takes most of the computer for about 40 seconds. All in seconds, but for the cores.
 START_WAIT = 480        # for the runs that are going on, at most. A check of one side usually takes less
 GATE_WAIT = 600         # for a start, at most, by everybody else
@@ -451,14 +455,27 @@ def stop_all(rows):
     return not seat_module().stop(list({one[0] for row in rows for one in started_by(row[0], table)}))
 
 
+def everything(child, family):
+    """The numbers of all that a run started and that is still there. Without the door, one in the background whose own
+    starter is gone already can be missed. It no longer holds a place then."""
+    found = {row[0] for row in started_by(child.pid, processes(needed))}
+    return list(found | (family.look() if family else set()) | {child.pid})
+
+
 def run(command, stopped, loads, exclusive=False, watch=None, strict=False, door=None, folder=SEAT_DIR,
-        starts=None):
+        starts=None, minutes=None):
     """Run it, and pass on a signal to stop. stopped: the signals so far. loads: how busy it was, for the caller.
     watch: looks for a second user of Xcode, for a run with the seat. strict: nothing uses Xcode without it, nor does
     anything it left in the background. door: the process that macOS started for this run. folder: the seat's.
-    starts: for the simulators that it starts."""
+    starts: for the simulators that it starts. minutes: how long it may take, without its waits for a simulator's start."""
     child = subprocess.Popen(command, env=starts.variables() if starts else None)
-    family = mac_processes.Family(child.pid, door) if strict else None
+    began = time.monotonic()
+    try:
+        family = mac_processes.Family(child.pid, door)
+    except (AttributeError, OSError):       # it isn't a Mac
+        if strict:
+            raise
+        family = None
     watched = FULL_CHECK not in command
     if watch:
         watch.roots.append(child.pid)
@@ -479,6 +496,13 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False, door
             except subprocess.TimeoutExpired:
                 pass
             loads.append(os.getloadavg()[0])
+            waited = waited_for_starts(starts.folder / "asks") if starts else 0
+            if minutes and watched and code is None and time.monotonic() - began - waited > minutes * 60:
+                say(f"heavy_run: stopped after {minutes:g} minutes, with everything it started, so that others get their turn. "
+                    "Find out whether it hangs before you start it again. If it only needs longer, give it --minutes <more>")
+                seat_module().stop(everything(child, family), patience=5)
+                child.wait()
+                return OUT_OF_TIME
             if starts and code is None:
                 try:
                     starts.step()
@@ -542,6 +566,7 @@ def main(argv=None):
     parser.add_argument("profile")
     parser.add_argument("--exclusive", action="store_true", help="it uses a simulator, the screen or the like")
     parser.add_argument("--alone", action="store_true", help="wait until nothing else heavy runs")
+    parser.add_argument("--minutes", type=float, default=LONGEST, help=f"how long it may run, {LONGEST} without this")
     parser.add_argument("--xcode", action="store_true", help="it builds the app, or uses a simulator or the Mac app")
     parser.add_argument("--line", choices=("check", "fix", "screen"), default="screen", help="who goes first for Xcode")
     parser.add_argument("--ticket", help="the ticket that needs Xcode")
@@ -556,6 +581,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.xcode and args.seat_fd is not None:
         parser.error("--xcode asks for the seat, and --seat-fd brings it")      # it would wait for itself
+    if not args.minutes > 0:
+        parser.error("--minutes has to be more than 0")
     args.exclusive = args.exclusive or args.xcode
     try:
         profile = crewcontrol.load_profile(args.profile)
@@ -607,7 +634,7 @@ def main(argv=None):
         code = run(args.command, stopped, loads, args.exclusive, watch,
                    not watch and (from_door or args.strict or (args.seat_dir / "on").exists()),
                    os.getppid() if from_door else None, args.seat_dir,
-                   Starts(quiet.name, args.slots_dir, held[1]) if quiet else None)
+                   Starts(quiet.name, args.slots_dir, held[1]) if quiet else None, args.minutes)
     except OSError as error:
         print(f"error: can't run {args.command[0]} ({error.strerror})", file=sys.stderr)
         return 127

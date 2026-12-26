@@ -114,6 +114,23 @@ class Fence(Folder):
         done = subprocess.run([FENCE, "/bin/echo", "a", "b  c"], capture_output=True, text=True)
         self.assertEqual(done.stdout, "a b  c\n")
 
+    def test_a_search_of_the_whole_disk_or_home_folder_isnt_started(self):
+        # The test's home folder is empty, and -quit ends a search of the disk at once if one gets through.
+        for command in ("find / -quit", "/usr/bin/find / -name try.md -quit 2>/dev/null | head", "find ~ -quit", "find ~/ -quit",
+                        "find $HOME -quit", 'find "$HOME" -quit', "find ${HOME}/ -quit", f"find {self.home} -quit",
+                        "find -x / -quit", "find /Users -quit", "cd . && find / -quit", "echo a; find / -quit",
+                        "echo a\nfind / -quit", "x=$(find / -quit)", "timeout 60 find / -quit", "nice find / -quit"):
+            with self.subTest(command=command):
+                done = self.inside(command)
+                self.assertEqual((done.returncode, done.stdout), (2, ""))
+                self.assertIn("Name the folder", done.stderr)
+        (self.home / "work").mkdir()
+        for command in ("find . -name a", "find work -name a", "find ~/work -name a", f"find {self.home}/work -name a",
+                        "find $HOME/work", "find / -maxdepth 0", "find ./work | grep /", "echo find / it", "grep 'find / ' /dev/null; true"):
+            with self.subTest(command=command):
+                done = self.inside(command)
+                self.assertEqual((done.returncode, done.stderr), (0, ""))
+
     @unittest.skipUnless(TOOLS.exists(), "needs Xcode")
     def test_make_and_swift_work_inside_on_a_mac_that_never_looked_them_up(self):
         """The test's home folder is new, so xcrun remembers nothing for it."""
