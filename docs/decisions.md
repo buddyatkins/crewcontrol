@@ -1310,7 +1310,7 @@ Not proven yet: that the live bots record a hold each time, and end it (T21).
 
 Affects: `scripts/hold.py`, `ledger.py`, `roll_call.py`, `review_waiting.py`, crew view, the Product Owner's, Project Manager's, Builder's and Architect's souls, `roll-call.md`, design.md, design.html, runbook.md. Changes D-043.
 
-### D-089 · What only some apps need is an optional part, and the Product Owner offers it
+### D-090 · What only some apps need is an optional part, and the Product Owner offers it
 Accepted, not tried live · 2026-12-26 · owner
 
 The owner wants the crew to be usable by anyone, for any coding project. Its flow was general already, but the rules for early pictures and one agent at a time were written for Apple apps, and every worker read about simulators and Swift. Now such things are optional parts, in `components/`. The bots notice when one would help, the Product Owner asks the owner, and guides them through setting it up.

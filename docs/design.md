@@ -1043,7 +1043,7 @@ The crew installs from its repository (D-056). Someone clones it on a Mac, opens
 
 ### Optional parts
 
-What only some apps need is an optional part, so the crew stays the same for every kind of app (D-089). An app has none until its owner says yes.
+What only some apps need is an optional part, so the crew stays the same for every kind of app (D-090). An app has none until its owner says yes.
 
 | Part | For | What it adds |
 |---|---|---|
