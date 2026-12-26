@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · A simulator that starts has the queue to itself
+
+- A start waits until other heavy runs have ended, and none begins until the simulator has settled. Both waits have a limit, and whoever reaches it goes on and says so (D-090).
+- Trying the app several times in a row works again. Apple's service refused the later tries, because they all had the same session name.
+
 ## 2026-12-26 · Apple's approval for the crew's helper can last
 
 - One command signs the helper with the owner's developer certificate, puts it in, and has Apple's service allow it and the crew's copy of the app without an end date. If anything fails, it puts the helper from before back. Nothing changes until the owner runs it (D-089).

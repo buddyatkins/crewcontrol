@@ -1,0 +1,42 @@
+#!/bin/bash
+# Stands before Apple's xcodebuild and xcrun for the commands of heavy_run.py, under their names (D-090). One that starts
+# a simulator asks heavy_run.py first, and waits until no other heavy run is left. Everything else goes straight on.
+# Then it becomes Apple's program, with the same process number, and nothing of this is left.
+
+name=${0##*/}
+rest=$PATH: clean=
+while [ -n "$rest" ]; do        # without any folder where this very file is what would be found, or it would find itself
+  one=${rest%%:*} rest=${rest#*:}
+  [ "$one/$name" -ef "$0" ] || clean=$clean:$one
+done
+export PATH=${clean#:}
+
+starts() {
+  local word before= tool=$1 tests= device= other=
+  shift
+  for word in "$@"; do
+    case $tool in
+      xcrun) case $word in xcodebuild | */xcodebuild) tool=xcodebuild ;; simctl | */simctl) tool=simctl ;; esac ;;
+      simctl) case $word in boot | bootstatus) return 0 ;; esac ;;
+      xcodebuild)
+        case $before in
+          -destination) case $word in *platform=macOS* | *"platform=OS X"*) other=yes ;; *) device=yes ;; esac ;;
+          -*) case $word in test | test-without-building) [ "$before" != -scheme ] && tests=yes ;; esac ;;
+          *) case $word in test | test-without-building) tests=yes ;; esac ;;
+        esac
+        ;;
+    esac
+    before=$word
+  done
+  [ -n "$tests" ] && { [ -n "$device" ] || [ -z "$other" ]; }     # without a destination, it may be one
+}
+
+if [ -n "${CREW_STARTS:-}" ] && starts "$name" "$@"; then
+  : >"$CREW_STARTS/$$" || exit 75
+  until [ -e "$CREW_STARTS/$$.go" ]; do
+    # Without heavy_run.py nobody keeps the seat and the queue any more, so no simulator starts.
+    kill -0 "$CREW_STARTS_BY" 2>/dev/null || exit 75
+    sleep 0.5
+  done
+fi
+exec "$name" "$@"

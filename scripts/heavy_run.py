@@ -20,6 +20,10 @@ for one that a merge waits for, fix for a fix, and screen for the rest. Not in u
 --alone waits until no other heavy run is left and the computer has calmed down,
 for up to 10 minutes. The last line says how busy the computer was, because a
 test that fails on an overloaded one says little about the code.
+
+A simulator that starts has the queue to itself until it has settled: it waits until the other runs have ended,
+and no new one begins meanwhile. Both waits have a limit, and whoever reaches it goes on and says so. A command that
+starts one from a script waits right there (xcode_turn/start_quietly), and that isn't counted as its own time.
 """
 
 import argparse
@@ -30,6 +34,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -46,6 +51,14 @@ WITHOUT_SEAT = "without the seat"       # local_checks.py looks for it
 BUSY = 8 * CORES        # load average from which a failed test may be the computer's fault
 CALM = 2 * CORES        # what --alone waits for
 SETTLE = 600            # seconds, at most
+# A simulator's start (D-090). It takes most of the computer for about 40 seconds. All in seconds, but for the cores.
+START_WAIT = 480        # for the runs that are going on, at most. A check of one side usually takes less
+GATE_WAIT = 600         # for a start, at most, by everybody else
+START_LONGEST = 600     # until a simulator comes on, such as when its tests are built first. Then others may begin
+START_SHORTEST, START_SETTLED = 20, 120     # after it came on: never settled before, and always after
+SETTLED_FOR, SETTLED_CORES = 5, 2           # settled: for so long it used less than so many cores
+GATE = "simulator-start.lock"               # beside the slots
+WAITS = "waits"         # in the slot of a run whose own start waits for somebody else's: it holds nobody up
 FULL_CHECK = "--limited"     # how local_checks.py starts the app's own check. It holds the app's lock already
 DEVICE = re.compile(r"(?<!generic/)platform=\w+ Simulator\b")
 XCODE_TOOLS = {"xcodebuild", "simctl", "mcpbridge", "mcp-server"}
@@ -87,6 +100,208 @@ def wait_for(ready, why, stopped, seconds=None):
             why = None
         time.sleep(1)
     return None
+
+
+def taken(path):
+    """Whether somebody has this lock. Two that look at the same moment don't disturb each other."""
+    try:
+        with open(path) as file:
+            fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:         # nobody ever had it
+        return False
+    return False
+
+
+class Place:
+    """Asks for one slot, or for all of them. Gives the locks once this run may begin, for wait_for.
+
+    Whoever begins takes its slot first and looks at the gate afterwards. A start closes the gate first and looks at the
+    slots afterwards. So one of the two always sees the other. And whoever finds the gate closed lets go of its slot
+    before it waits, so a start never waits for somebody who waits for it."""
+
+    def __init__(self, slots_dir, count, alone=False, gate=True, tell=None):
+        """gate: False for whoever starts the simulator itself."""
+        self.slots_dir, self.count, self.alone, self.gate, self.tell = slots_dir, count, alone, gate, tell
+        self.held, self.told, self.waited, self.last = [], set(), 0, None
+
+    def say_once(self, what):
+        if self.tell and what not in self.told:
+            self.told.add(what)
+            self.tell(what)
+
+    def __call__(self):
+        wanted = self.count if self.alone else 1
+        while len(self.held) < wanted:
+            one = take(self.slots_dir / f"slot-{len(self.held) + 1}.lock") if self.alone else take_slot(self.slots_dir, self.count)
+            if not one:
+                break
+            one.truncate(0)
+            self.held.append(one)
+        if self.gate and taken(self.slots_dir / GATE):
+            now = time.monotonic()
+            self.waited += now - self.last if self.last else 0
+            self.last = now
+            if self.waited < GATE_WAIT:
+                for one in self.held:
+                    one.close()
+                self.held = []
+                self.say_once("Waiting: a simulator is starting, and has the computer to itself until it has settled")
+                return None
+            self.say_once(f"heavy_run: a simulator has been starting for {GATE_WAIT // 60} minutes, so this no longer waits for it")
+        else:
+            self.last = None
+        if len(self.held) == wanted:
+            return self.held
+        self.say_once("Waiting: this one runs alone, once the other heavy runs are done" if self.alone else
+                      f"Waiting: {self.count} heavy runs are already going on this computer")
+        return None
+
+
+class Start:
+    """One start of a simulator. Ask ready() until it's true, then start it, then ask over() until that is true.
+    The gate is a lock of this process, so it's free again as soon as the process is gone, however it ended."""
+
+    def __init__(self, slots_dir, own=()):
+        """own: the slots that this very run holds."""
+        self.slots_dir, self.own = slots_dir, own
+        self.gate, self.late, self.asked, self.waited = None, False, time.monotonic(), 0
+        self.before, self.went, self.came, self.last, self.work, self.quiet = set(), None, None, None, None, 0
+
+    def mark(self, what):
+        for one in self.own:
+            if one.closed:
+                continue
+            one.truncate(0)
+            one.write(what)
+            one.flush()
+
+    def others(self):
+        """Whether another run is going on."""
+        mine = {Path(one.name).name for one in self.own}
+        for path in self.slots_dir.glob("slot-*.lock"):
+            if path.name not in mine and taken(path) and path.read_text() != WAITS:
+                return True
+        return False
+
+    def ready(self):
+        """Whether the simulator may start now: no other run is left and none can begin, or the time is up (late)."""
+        if not self.gate:
+            self.slots_dir.mkdir(parents=True, exist_ok=True)
+            self.gate = take(self.slots_dir / GATE)
+            self.mark("" if self.gate else WAITS)
+        self.waited = time.monotonic() - self.asked
+        alone = self.gate and not self.others()
+        if not alone and self.waited < START_WAIT:
+            return False
+        self.mark("")
+        self.late = not alone
+        self.before, self.went = simulators_on(processes(needed)), time.monotonic()
+        return True
+
+    def over(self, working):
+        """Whether it has settled, so that others may begin. working: whether what starts it is still at it."""
+        now, table = time.monotonic(), processes(needed)
+        if not self.gate:
+            return True
+        new = simulators_on(table) - self.before
+        if not table:       # macOS didn't say, and that isn't the same as no simulator
+            return now - (self.came or self.went) >= START_LONGEST
+        if not new:         # it went off again, or none came
+            return bool(self.came) or not working or now - self.went >= START_LONGEST
+        self.came = self.came or now
+        work = {row[0]: mac_processes.work_of(row[0]) or 0 for one in new for row in started_by(one, table)}
+        if self.work is not None and now > self.last:
+            cores = sum(max(0, seconds - self.work.get(number, 0)) for number, seconds in work.items()) / (now - self.last)
+            self.quiet = self.quiet + now - self.last if cores < SETTLED_CORES else 0
+        self.work, self.last = work, now
+        there = now - self.came
+        return there >= START_SETTLED or there >= START_SHORTEST and self.quiet >= SETTLED_FOR
+
+    def drop(self):
+        self.mark("")
+        if self.gate:
+            self.gate.close()
+            self.gate = None
+
+
+def simulators_on(table):
+    """The first process of each simulator that is on."""
+    return {number for number, _, program, _ in table if program == "launchd_sim"}
+
+
+def there(number):
+    try:
+        os.kill(number, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+class Starts:
+    """The simulators that a command's own scripts start. In front of Apple's xcodebuild and xcrun, the command finds
+    start_quietly. That puts a file with its number here before it starts a simulator, and goes on once <number>.go is
+    there. A simulator that comes on without having asked can't be held up any more, but it still keeps others waiting."""
+
+    def __init__(self, folder, slots_dir, own):
+        self.folder, self.slots_dir, self.own = Path(folder), slots_dir, own
+        (self.folder / "bin").mkdir()
+        (self.folder / "asks").mkdir()
+        for name in ("xcodebuild", "xcrun"):
+            (self.folder / "bin" / name).symlink_to(ROOT / "xcode_turn" / "start_quietly")
+        self.start, self.asker, self.known = None, None, simulators_on(processes(needed))
+
+    def variables(self):
+        return {**os.environ, "PATH": f"{self.folder / 'bin'}:{os.environ.get('PATH', os.defpath)}",
+                "CREW_STARTS": str(self.folder / "asks"), "CREW_STARTS_BY": str(os.getpid())}
+
+    def step(self):
+        """Call it every other second."""
+        if not self.start:
+            asks = [path for path in (self.folder / "asks").glob("*[0-9]") if not path.with_suffix(".go").exists()
+                    and there(int(path.name))]
+            on = simulators_on(processes(needed))
+            if asks:
+                self.start, self.asker = Start(self.slots_dir, self.own), asks[0]
+            elif on - self.known:
+                self.start, self.asker = Start(self.slots_dir, self.own), None
+                self.start.gate = take(self.slots_dir / GATE)
+                self.start.before, self.start.went = self.known, time.monotonic()
+                say("heavy_run: a simulator came on without waiting for its turn. "
+                    "Other heavy runs wait until it has settled")
+            self.known = on
+            if not self.start:
+                return
+        working = self.asker is not None and there(int(self.asker.name))
+        if self.start.went is None:
+            if working and not self.start.ready():
+                return
+            if working:
+                if self.start.late:
+                    say(f"heavy_run: other heavy work was still going on after {START_WAIT // 60} minutes, so the simulator "
+                        "starts beside it")
+                new = self.asker.with_suffix(".new")
+                new.write_text(f"{self.start.waited:.1f}")
+                new.rename(self.asker.with_suffix(".go"))
+                return
+        elif not self.start.over(working):
+            return
+        self.start.drop()
+        self.start, self.known = None, simulators_on(processes(needed))
+
+
+def waited_for_starts(folder):
+    """The seconds that a command has waited there so far. They don't count as its own time."""
+    seconds = 0
+    for path in Path(folder).glob("*[0-9]") if folder else ():
+        try:
+            seconds += float(path.with_suffix(".go").read_text())
+        except OSError:
+            seconds += max(0, time.time() - path.stat().st_mtime) if there(int(path.name)) else 0
+    return seconds
 
 
 def seat_module():
@@ -131,8 +346,8 @@ def callers():
 
 
 def take_turn(args, profile, stopped):
-    """Every lock this run needs, or None when stopped. The seat always comes first, then the app's lock and
-    the slots in order, so two runs can't wait for each other."""
+    """(every lock this run needs, the slots among them), or None when stopped. The seat always comes first, then the
+    app's lock and the slots in order, so two runs can't wait for each other. See Place for a simulator that starts."""
     held, count = [], profile.max_heavy_runs
     if args.xcode:
         seat, asked = seat_module(), time.monotonic()
@@ -143,19 +358,17 @@ def take_turn(args, profile, stopped):
         seat.record(args.seat_dir, "queue", "started", ticket=args.ticket, feature=args.feature,
                     seconds=round(time.monotonic() - asked, 1))
         seat.clean(args.seat_dir, say=lambda what: say(f"heavy_run: {what}"))
-    wanted = [(lambda: take_slot(args.slots_dir, count), f"{count} heavy runs are already going on this computer")]
-    if args.alone:
-        wanted = [(lambda number=number: take(args.slots_dir / f"slot-{number}.lock"),
-                   "this one runs alone, once the other heavy runs are done") for number in range(1, count + 1)]
     if args.exclusive:
-        wanted.insert(0, (lambda: take(app_lock(profile.repository)), "another run of this app has the simulator or screen"))
-    for ready, why in wanted:
-        held.append(wait_for(ready, why, stopped))
+        held.append(wait_for(lambda: take(app_lock(profile.repository)), "another run of this app has the simulator or screen",
+                             stopped))
         if held[-1] is None:
             return None
+    slots = wait_for(Place(args.slots_dir, count, args.alone, tell=say), None, stopped)
+    if slots is None:
+        return None
     if args.alone:
         wait_for(lambda: os.getloadavg()[0] < CALM, "for this computer to calm down", stopped, args.settle)
-    return held
+    return held, slots
 
 
 def processes(whole=None):
@@ -237,11 +450,13 @@ def stop_all(rows):
     return not seat_module().stop(list({one[0] for row in rows for one in started_by(row[0], table)}))
 
 
-def run(command, stopped, loads, exclusive=False, watch=None, strict=False, door=None, folder=SEAT_DIR):
+def run(command, stopped, loads, exclusive=False, watch=None, strict=False, door=None, folder=SEAT_DIR,
+        starts=None):
     """Run it, and pass on a signal to stop. stopped: the signals so far. loads: how busy it was, for the caller.
     watch: looks for a second user of Xcode, for a run with the seat. strict: nothing uses Xcode without it, nor does
-    anything it left in the background. door: the process that macOS started for this run. folder: the seat's."""
-    child = subprocess.Popen(command)
+    anything it left in the background. door: the process that macOS started for this run. folder: the seat's.
+    starts: for the simulators that it starts."""
+    child = subprocess.Popen(command, env=starts.variables() if starts else None)
     family = mac_processes.Family(child.pid, door) if strict else None
     watched = FULL_CHECK not in command
     if watch:
@@ -259,10 +474,15 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False, door
         code = None
         while code is None:
             try:
-                code = child.wait(timeout=2 if watch or strict else 5)
+                code = child.wait(timeout=2 if watch or strict or starts else 5)
             except subprocess.TimeoutExpired:
                 pass
             loads.append(os.getloadavg()[0])
+            if starts and code is None:
+                try:
+                    starts.step()
+                except OSError as error:        # the command goes on, and still has to be waited for
+                    say(f"heavy_run: couldn't look for a simulator that starts: {error}")
             try:
                 looked = watch.look() if watch and code is None else []
             except LookupError as error:        # that's not the same as a quiet Mac
@@ -360,13 +580,13 @@ def main(argv=None):
     for number in STOP:
         signal.signal(number, lambda number, _frame: stopped.append(number))
     try:
-        held = take_turn(args, profile, stopped)    # kept until this ends
+        held = take_turn(args, profile, stopped)
     except Exception as error:
         if type(error).__name__ != "NotClean":
             raise
         say(f"heavy_run: not started, because {error}")
         return 75
-    if held is None or stopped:
+    if held is None or stopped:     # held: kept until this ends
         return 128 + stopped[0]
     loads = []
     fenced = not args.xcode and not given and (args.seat_dir / "marks").exists()
@@ -379,14 +599,20 @@ def main(argv=None):
     except seat_module().NotClean as error:
         say(f"heavy_run: not started, because {error}")
         return 75
+    quiet = None        # inside the fence nothing can start a simulator
+    if not fenced and (args.exclusive or given or FULL_CHECK in args.command):
+        quiet = tempfile.TemporaryDirectory(prefix="crew-starts-")
     try:
         code = run(args.command, stopped, loads, args.exclusive, watch,
                    not watch and (from_door or args.strict or (args.seat_dir / "on").exists()),
-                   os.getppid() if from_door else None, args.seat_dir)
+                   os.getppid() if from_door else None, args.seat_dir,
+                   Starts(quiet.name, args.slots_dir, held[1]) if quiet else None)
     except OSError as error:
         print(f"error: can't run {args.command[0]} ({error.strerror})", file=sys.stderr)
         return 127
     finally:
+        if quiet:
+            quiet.cleanup()
         if watch:
             watch.last_look()
         if seat:

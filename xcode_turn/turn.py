@@ -23,8 +23,10 @@ reads back that it's chosen. If that isn't possible, there is no turn. Before it
 service has read the project. When the app has to be built from nothing, it's built first, and the simulator of the
 previews starts after that. A first build that fails is tried once more, and the answer says so (`second_try`).
 
-Two simulators never start at once, and each starts only on a calm Mac. Those of the previews may stay on together. The
-one the app is tried in runs without the others: the turn switches those off that it started itself, and no others.
+Two simulators never start at once, and each starts only on a calm Mac. It first waits up to 8 minutes for the other heavy
+runs of the queue, and none begins until it has settled (D-090). If one is still going on after that, the answer says so
+(`beside`). Those of the previews may stay on together. The one the app is tried in runs without the others: the turn
+switches those off that it started itself, and no others.
 
 One agent has the turn. Nobody gets anything out of it without its number. If somebody waits, it ends after 30
 minutes, or 10 minutes after the last request, and without anybody waiting 30 minutes after that. Begin again then.
@@ -65,6 +67,7 @@ CALM, PATIENCE = 20, 300        # the load to wait for before a turn and before 
 READY, IDLE, QUIET_FOR, AGAIN = 60, 0.3, 3, 10      # Apple's service has read the project when it uses less than this part of one
                         # processor for so many seconds. The limit is READY, and before a second try it's AGAIN at least
 DERIVED = Path.home() / "Library/Developer/Xcode/DerivedData"
+BEFORE_A_START = 600    # seconds that a simulator waits at most, for the queue and for a calm Mac together
 PLACES = 2              # in the queue. The same as max_heavy_runs has always been
 BUILD_FILES = re.compile(r"\.(xcconfig|plist|entitlements)$|\.xcodeproj/|/Package\.(swift|resolved)$")
 KEEPER = [sys.executable, str(Path(__file__).resolve())]
@@ -227,7 +230,8 @@ class Turn:
         self.gap = 0            # seconds, the longest between two looks of the watch
         self.tried_again = False
         self.simulators = {}    # {name: number} of those the app was tried in
-        self.builds, self.waited = 0, 0         # what heavy() did, and the seconds this turn waited for a calm Mac
+        self.coming, self.starting, self.beside = None, None, False      # a start that may begin now, one that hasn't settled, and whether one wasn't alone
+        self.builds, self.waited = 0, 0         # what heavy() did, and the seconds this turn waited before heavy work
 
     def log(self, what, **more):
         with open(self.copy.folder / "turns.jsonl", "a") as file:
@@ -285,10 +289,11 @@ class Turn:
                 self.log("a long gap between two looks", longest_gap=round(now - looked, 2))
             self.gap, looked = max(self.gap, now - looked), now
 
-    def until_calm(self, what, stopped=()):
+    def until_calm(self, what, stopped=(), at_most=None):
         """Wait until the load is low, so one heavy thing doesn't come on top of another. Never for longer than PATIENCE."""
+        at_most = PATIENCE if at_most is None else min(PATIENCE, at_most)
         started = time.monotonic()
-        while (load := os.getloadavg()[0]) >= CALM and time.monotonic() - started < PATIENCE and not stopped:
+        while (load := os.getloadavg()[0]) >= CALM and time.monotonic() - started < at_most and not stopped:
             if self.ending.wait(1):
                 break
         seconds = round(time.monotonic() - started, 1)
@@ -306,14 +311,60 @@ class Turn:
     def heavy(self, work):
         """The same, with a place in the queue, so kit and server checks can go on beside a turn that only thinks."""
         self.builds += 1
-        place = heavy_run.wait_for(lambda: heavy_run.take_slot(heavy_run.SLOTS_DIR, PLACES), None, self.ending)
-        if not place:
-            raise Refused("the turn was ended")
+        start, self.coming, done = self.coming, None, threading.Event()
+        try:
+            if start and start.late:        # it has waited long enough, so it goes on, with a place or without
+                place = heavy_run.take_slot(heavy_run.SLOTS_DIR, PLACES)
+            else:
+                place = heavy_run.wait_for(heavy_run.Place(heavy_run.SLOTS_DIR, PLACES, gate=not self.starting,
+                                                           tell=lambda what: self.log("the queue", said=what)), None, self.ending)
+                if not place:
+                    raise Refused("the turn was ended")
+                place = place[0]
+        except BaseException:
+            if start:
+                self.settled(start)
+            raise
+        if start:
+            threading.Thread(target=self.until_settled, args=(start, done), daemon=True, name="until settled").start()
         try:
             started = time.monotonic()
             return self.apple(work), round(time.monotonic() - started, 2)
         finally:
-            place.close()
+            done.set()
+            if place:
+                place.close()
+
+    def alone(self):
+        """Before a simulator starts: wait until no other heavy run is left, and let none begin until it has settled."""
+        start = heavy_run.Start(heavy_run.SLOTS_DIR)
+        while not start.ready() and not self.ending.wait(1):
+            pass
+        seconds = round(start.waited, 1)
+        self.waited += seconds
+        self.beside = self.beside or start.late
+        self.log("waited for other heavy runs", when="before a simulator starts", seconds=seconds, still_there=start.late)
+        if not self.ending:
+            self.until_calm("before a simulator starts", at_most=BEFORE_A_START - seconds)
+        if self.ending:
+            start.drop()
+            raise Refused("the turn was ended")
+        self.coming = self.starting = start
+
+    def until_settled(self, start, done):
+        """Beside the request, so that a picture is answered at once and others still wait."""
+        with suppress(Exception):       # whatever happens, the others may go on in the end
+            while not self.ending.wait(seat.EVERY) and not start.over(not done.is_set()):
+                pass
+        self.settled(start)
+        if not self.ending:         # the turn's last line comes from its end
+            self.log("a simulator has settled", came_on=bool(start.came),
+                     seconds=round(time.monotonic() - start.went, 1))
+
+    def settled(self, start):
+        if self.starting is start:
+            self.starting = None
+        start.drop()
 
     # the copy
 
@@ -448,7 +499,7 @@ class Turn:
     def make_room(self, preview=None, app=None):
         """Before a simulator is used: the previews' own for this model, or the one with this name for trying the app. The
         app's runs alone, because three at once were too much for this Mac. Only what this turn provably started is
-        switched off, and nothing while Xcode or the Simulator app is open. One that has to start waits for a calm Mac."""
+        switched off, and nothing while Xcode or the Simulator app is open. One that has to start waits until it's alone."""
         self.watch.note_previews()
         table = heavy_run.processes(heavy_run.needed)
         on, drawn = seat.devices(table), seat.previews(table)
@@ -464,9 +515,7 @@ class Turn:
             self.log("switched simulators off", which=[*others[0], *others[1]], still_on=still)
         there = self.simulators.get(app) in on if app else any(seat.preview_name(one) == preview for one in drawn)
         if not there:
-            self.until_calm("before a simulator starts")
-            if self.ending:
-                raise Refused("the turn was ended")
+            self.alone()
 
     def get_ready(self, wanted):
         """Before the turn's first build: Apple's service has to be ready. When nothing is built yet, the app is built before
@@ -605,6 +654,7 @@ class Turn:
                          preview=said.get("displayName"), variants=variants or {}, seconds=seconds, errors=errors)
 
     def run_app(self, folder, device, arguments):
+        """The session's name is new each time: Apple's service refuses one that was used shortly before."""
         commit = self.bring(folder)
         self.stop_app()
         failed = None
@@ -614,7 +664,7 @@ class Turn:
         self.make_room(app=device)
         self.chosen = None      # it may switch to that simulator
         said, start = self.heavy(lambda: self.helper.tool("DeviceInteractionStartWorkspaceSession", RUN,
-                                                          sessionIdentifier="Crew Try", deviceIdentifier=device))
+                                                          sessionIdentifier=f"Crew Try {secrets.token_hex(4)}", deviceIdentifier=device))
         self.device = said["interactionSessionKey"]
         if said.get("deviceUUID"):
             self.simulators[device] = said["deviceUUID"]
@@ -670,9 +720,15 @@ class Turn:
             self.interrupt()
             return {"ended": True}
         if what in ("picture", "run", "mac"):
-            waited = self.waited
-            said = self.with_second_try(lambda: getattr(self, {"picture": "picture", "run": "run_app", "mac": "run_mac"}[what])(**given))
-            return {**said, **({"waited": round(self.waited - waited, 1)} if self.waited > waited else {})}
+            waited, self.beside = self.waited, False
+            try:
+                said = self.with_second_try(lambda: getattr(self, {"picture": "picture", "run": "run_app", "mac": "run_mac"}[what])(**given))
+            finally:
+                if self.coming:         # nothing started after all
+                    self.settled(self.coming)
+                    self.coming = None
+            return {**said, **({"waited": round(self.waited - waited, 1)} if self.waited > waited else {}),
+                    **({"beside": "other heavy work was still going on when the simulator started"} if self.beside else {})}
         todo = {"do": self.interact,
                 "stop": lambda: self.stop_app() or {"stopped": True}}.get(what)
         if not todo:

@@ -455,6 +455,9 @@ class FirstBuild(unittest.TestCase):
             patch = mock.patch.object(turn, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+        patch = mock.patch.object(turn.heavy_run, "SLOTS_DIR", self.home / "slots")
+        patch.start()
+        self.addCleanup(patch.stop)
         (self.home / "x.png").write_text("x")
 
     def one(self, answers, build=lambda: {"buildResult": "The project built successfully."}):
@@ -645,13 +648,15 @@ class FirstBuild(unittest.TestCase):
         one.simulators, one.device, one.watch.before = dict(tried or {}), None, set(before)
         one.stop_app = lambda: ran.append("the app")
         seat.note(self.home, previews=["P1", "P2"], devices=["A1"])
-        with mock.patch.object(turn.heavy_run, "processes", lambda *_: ["x"]), mock.patch.object(seat, "devices", lambda _t: {
+        with mock.patch.object(turn.heavy_run, "processes", lambda *_: [(1, 0, "x", "x")]), mock.patch.object(seat, "devices", lambda _t: {
                 name for name, theirs in on.items() if not theirs}), mock.patch.object(seat, "previews", lambda _t: {
                     name for name, theirs in on.items() if theirs}), mock.patch.object(seat, "preview_name", names.get), \
                 mock.patch.object(seat, "somebody_looks", lambda _t: self.looks), \
                 mock.patch.object(seat, "switch_off", lambda booted, drawn: ran.extend([*booted, *drawn]) or [on.pop(name) for name in (*booted, *drawn)]):
             before = len(self.logged("waited for a calm")) if (self.home / "turns.jsonl").exists() else 0
             one.make_room(**{"app" if app else "preview": wanted})
+            if one.starting:
+                one.settled(one.starting)
             one.log("end")
         return ran, len(self.logged("waited for a calm")) - before
 
