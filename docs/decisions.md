@@ -1518,6 +1518,19 @@ Not proven yet: how many runs a review with screens takes now.
 
 Affects: `scripts/heavy_run.py`, `xcode_turn/fence`, `judge.md`, `readers.md`, `worker.md`, `takeover/survey.md`, design.md, design.html. Changes D-081 and D-091.
 
+### D-096 · Plan usage may be 11 minutes old
+Accepted · 2026-12-26 · owner
+
+The crew goes by a plan usage figure that is up to 11 minutes old, instead of 5. An older one, or none, still stops the step. Nothing else changes: every other reading keeps `stale_after_seconds`, 5 minutes by default, and the cap stays at the percentage in the profile.
+
+Why: Orca renews the figure about every 5 minutes, so for a few seconds each time the last one was just over the limit. The crew then said "plan usage is unknown" and paused the step, though a second try a minute later worked. With 11 minutes, one missed renewal doesn't stop anything either.
+
+What it costs: the crew can notice up to 6 minutes later than before that the cap is reached. As before, the figure's age is judged when the snapshot is taken, and a decision may use that snapshot for another 5 minutes.
+
+Rejected: a longer `stale_after_seconds`, because it counts for the reviews and the counts too. A new line in the profile, because every app would need it and nobody has a reason to choose another number.
+
+Affects: `scripts/snapshot.py`, `examples/profile.toml`, docs/snapshot.md, docs/policy.md.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

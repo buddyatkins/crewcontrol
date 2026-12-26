@@ -56,7 +56,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | `taken_at` | ISO 8601 time with a time zone, e.g. `"2026-12-18T15:00:00Z"` | Collector clock | Staleness |
 | `crew_state` | `"working"`, `"wrapping_up"`, `"stopped"`, or `null` | Ledger: the latest `crew_state` line | What may start and merge ([below](#crew-states)) |
 | `spend_usd` | Decimal string (preferred) or number, ≥ 0, or `null` | Codeburn, Mac-wide, this month | Shown to the owner. No decision uses it |
-| `plan_usage_percent` | Object: `claude`, `codex` → number or `null` | `orca account list --json` → `result.rateLimits.<provider>`: the fullest of the session, weekly and monthly windows. Older than the stale limit is unknown. Fable's own weekly window isn't included | Plan usage cap for the provider of the role being started |
+| `plan_usage_percent` | Object: `claude`, `codex` → number or `null` | `orca account list --json` → `result.rateLimits.<provider>`: the fullest of the session, weekly and monthly windows. Older than 11 minutes is unknown, whatever `stale_after_seconds` says (D-096). Fable's own weekly window isn't included | Plan usage cap for the provider of the role being started |
 | `builders_without_pr` | Whole number ≥ 0, or `null` | `orca orchestration worker-list --json`, for this project's builders, minus those whose ticket or branch has an open pull request | `max_builders`, `max_open_prs` |
 | `open_prs` | Whole number ≥ 0, or `null` | `gh api graphql`, counting only builder pull requests: tickets, tweaks and quick fixes. Feature-into-staging, release and merge-back pull requests don't count. | `max_open_prs` |
 | `designs` | Object: design slug → design (below) | Ledger, GitHub | Staging slot, releases, quick fixes |

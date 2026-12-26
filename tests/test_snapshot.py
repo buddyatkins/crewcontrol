@@ -785,15 +785,36 @@ class Reading(unittest.TestCase):
         def usage(**fields):
             entry = {"status": "ok", "session": {"usedPercent": 43}, "weekly": {"usedPercent": 60}, "monthly": None,
                      "updatedAt": NOW.timestamp() * 1000} | fields
-            return reader.plan_usage({"claude": entry}, NOW, 300)[0]["claude"]
+            return reader.plan_usage({"claude": entry}, NOW)[0]["claude"]
         self.assertEqual(usage(), 60)
         self.assertIsNone(usage(status="error"))
         self.assertIsNone(usage(session=None, weekly=None))
-        self.assertIsNone(usage(updatedAt=(NOW - timedelta(minutes=6)).timestamp() * 1000))
-        self.assertIsNone(reader.plan_usage(None, NOW, 300)[0]["codex"])
+        self.assertIsNone(usage(updatedAt=None))
+        self.assertIsNone(reader.plan_usage(None, NOW)[0]["codex"])
         entry = {"status": "ok", "weekly": {"usedPercent": 60}, "updatedAt": NOW.timestamp() * 1000}
-        self.assertEqual(reader.plan_usage({"claude": entry}, NOW, 300, ("claude",)), ({"claude": 60, "codex": None}, []))
+        self.assertEqual(reader.plan_usage({"claude": entry}, NOW, ("claude",)), ({"claude": 60, "codex": None}, []))
         self.assertEqual(reader.agents_of(PROFILE), ("claude", "codex"))
+
+    def test_plan_usage_may_be_11_minutes_old_and_nothing_else(self):
+        def usage(used, **age):
+            entry = {"status": "ok", "weekly": {"usedPercent": used}, "updatedAt": (NOW - timedelta(**age)).timestamp() * 1000}
+            return reader.plan_usage({"claude": entry}, NOW, ("claude",))
+
+        def refused(used, **age):
+            snapshot = cc.parse_snapshot({"taken_at": NOW.isoformat(), "plan_usage_percent": usage(used, **age)[0]})
+            return cc._plan_reasons(PROFILE, snapshot, "claude")
+        self.assertEqual(usage(60, minutes=10, seconds=59), ({"claude": 60, "codex": None}, []))
+        self.assertEqual(refused(60, minutes=10, seconds=59), [])
+        self.assertEqual(usage(60, minutes=11, seconds=1),
+                         ({"claude": None, "codex": None}, ["Orca's Claude plan usage is out of date"]))
+        self.assertEqual(refused(60, minutes=11, seconds=1), ["Claude plan usage is unknown"])
+        self.assertIn("has reached its limit (80%)", refused(80, minutes=10, seconds=59)[0])       # the cap is as it was
+
+        # The snapshot itself, with its counts and reviews, still counts for 5 minutes.
+        self.assertEqual(PROFILE.stale_after_seconds, 300)
+        taken = cc.parse_snapshot({"taken_at": (NOW - timedelta(minutes=5)).isoformat()})
+        self.assertIsNone(cc.staleness(PROFILE, taken, NOW))
+        self.assertIn("5 minutes", cc.staleness(PROFILE, taken, NOW + timedelta(seconds=1)))
 
     def test_spend(self):
         with mock.patch.object(reader, "run_json", return_value={"currency": "USD", "month": {"cost": 12.5}}):
