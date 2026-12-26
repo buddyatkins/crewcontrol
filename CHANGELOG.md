@@ -12,6 +12,12 @@ Newest first. Each entry names the decisions it applies.
 - **Do this for an existing Apple app, at the same moment:** `python3 scripts/components.py set <profile> apple on`, and with the Xcode lock also `one-xcode on`. Without it, its workers don't get those rules.
 - Not tried live yet, and not on a website.
 
+## 2026-12-26 · Apple's approval for the crew's helper can last
+
+- One command signs the helper with the owner's developer certificate, puts it in, and has Apple's service allow it and the crew's copy of the app without an end date. If anything fails, it puts the helper from before back. Nothing changes until the owner runs it (D-089).
+- **It protects less than the daily approval.** Another program signed the same way would be let in too. `--back` returns to the strict way.
+- The command for the unsigned helper now really renews an approval that still counts. Before, it said it was done and had renewed nothing.
+
 ## 2026-12-26 · An idea with only set-up work ends when that is done
 
 - When all of an idea's tickets are set-up tickets, all done and without a pull request, the roll call, the idea list and crew view show it as finished. Before, it stayed "ready for staging" with nothing to put there, and bots were woken for it again and again.

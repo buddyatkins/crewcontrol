@@ -160,6 +160,24 @@ def wait_for(folder, kind, taking, stopped, tell=None, pause=0.5):
             place.close()
 
 
+@contextlib.contextmanager
+def ahead_of_all(folder):
+    """The first place in the line while this lasts, so that nobody of the crew gets the seat between two steps of the
+    owner's own command. Gives False when somebody has the seat or waits for it. Then it changes nothing."""
+    with _line(folder) as line:
+        place = None if _places(line) else heavy_run.take(line / f"0-0-{os.getpid()}.wait")
+    try:
+        mine = place and take(folder, "the owner's own command")
+        if mine:
+            mine.close()        # the helper takes it itself
+        yield bool(mine)
+    finally:
+        if place:
+            with _line(folder):
+                Path(place.name).unlink(missing_ok=True)
+                place.close()
+
+
 # looking at what runs
 
 def works_in(rows):
