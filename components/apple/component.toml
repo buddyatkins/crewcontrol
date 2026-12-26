@@ -1,0 +1,4 @@
+title = "Building iPhone, iPad and Mac apps"
+offer = "To build an app for iPhone, iPad or Mac, the crew needs Xcode, Apple's free program for that. It's a big download, and you install it yourself from the App Store. I'll guide you."
+fits = "The app runs on an iPhone, an iPad or a Mac. Then it isn't a choice: without it, nothing can be built."
+signs = ["*.xcodeproj/*", "*.xcworkspace/*", "Package.swift", "*/Package.swift", "*.swift"]

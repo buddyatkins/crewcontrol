@@ -2,9 +2,20 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · Optional parts, so the crew fits any kind of app
+
+- What only some apps need is now an optional part in `components/`: looking at a website, building Apple apps, a rough page early, and the lock for Xcode. An app has none until its owner says yes (D-089).
+- The Product Owner notices what fits, asks, and guides the owner through the set-up one step at a time. Any bot can suggest a part to it.
+- A rough page early works for any app with a screen. Tickets then say "Screen: yes" or "no".
+- The rules for Xcode, simulators and Swift are out of the workers' and the Reviewer's general instructions. Only an app with those parts gets them.
+- **Do this:** run `./setup --yes`, because the instructions of the Product Owner, the Architect and the Reviewer changed.
+- **Do this for an existing Apple app, at the same moment:** `python3 scripts/components.py set <profile> apple on`, and with the Xcode lock also `one-xcode on`. Without it, its workers don't get those rules.
+- Not tried live yet, and not on a website.
+
 ## 2026-12-26 · The security rule counts in the Screens first trial too
 
 - The trial's rules still asked for the security reader on every code change, and they win over the Reviewer's instructions. Now D-086 counts there too.
+
 ## 2026-12-26 · Paused on purpose looks different from stale
 
 - Work that the crew holds on purpose shows as "Paused" in crew view, in a calm color, with the reason and since when. It's never red, and nobody is woken about it (D-088).

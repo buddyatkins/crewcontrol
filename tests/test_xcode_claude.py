@@ -404,7 +404,7 @@ class WithOrca(WithApp):
         self.profile = local / "app.toml"
         self.text = (ROOT / "examples/profile.toml").read_text()
         self.profile.write_text(self.text)
-        (crew / "project.md").write_text(f"- Profile: `{self.profile}`\n")
+        (crew / "project.md").write_text(f"- Profile: `{self.profile}`\n\n## Components\n\n- one-xcode: agreed, 2026-12-26\n")
         (local / "projects.md").write_text(f"| App | Facts |\n|---|---|\n| App | [facts]({crew / 'project.md'}) |\n")
         self.facts = crew / "takeover" / "facts.json"
         self.facts.write_text(json.dumps(FACTS))
@@ -609,7 +609,9 @@ class Switching(WithOrca):
         def codex():
             self.profile.write_text(self.text)
         held = []
-        for words, spoil in (("xcode", lambda: self.facts.write_text('{"checks": {}}')),
+        for words, spoil in (("don't have the part one-xcode", lambda: self.facts.parent.with_name("project.md").write_text(
+                                 f"- Profile: `{self.profile}`\n")),
+                             ("xcode", lambda: self.facts.write_text('{"checks": {}}')),
                              ("with_xcode", lambda: self.facts.write_text('{"checks": {"xcode": true}}')),
                              ("could run anything", lambda: self.facts.write_text('{"checks": {"xcode": true, "with_xcode": ["bash *"]}}')),
                              (f"open in {self.work}", lambda: self.table.append((9, 1, "claude", f"claude {self.work}"))),

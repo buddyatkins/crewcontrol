@@ -264,6 +264,7 @@ A soul is loaded in every chat, so a procedure that comes up only now and then h
 | File in `bots/` | What it holds |
 |---|---|
 | `product-owner/new-app.md` | Setting up a new app |
+| `product-owner/components.md` | Offering and setting up an [optional part](#optional-parts) |
 | `architect/tickets.md` | Creating tickets |
 | `project-manager/roll-call.md` | What to do for each stuck step |
 | `release/set-up.md` | Project set-up, and each set-up ticket |
@@ -283,6 +284,7 @@ The scripts and these files are read straight from the repository, so a change t
   - Bring you every card, one question per idea at a time, and record your answers.
   - Tell you where everything stands, from a fresh reading.
   - Decide whether something is a bug, and send bugs straight to the Architect.
+  - Notice when an [optional part](#optional-parts) would help your app, ask you, and guide you through setting it up.
   - Chase the Designer and the Architect until the plan is approved.
   - Pass on "wrap up", "stop now", "start up", "cancel" and "undo the last release", and tell you when it's done.
   - Ask the Architect for the next milestone when one is live.
@@ -581,6 +583,8 @@ Orca bots act as you. **Your own Linear changes never start a bot rule, and your
 | Project Manager → Product Owner | Blocked, Acceptance, It's live, Incident, Quick fix and Set-up step cards | Direct message, to the idea's chat |
 | Product Owner → you | Designs, questions and every card | **Needs you**, asked in the idea's chat |
 | Any bot → Product Owner | A critical security finding | Urgent direct message, to its Home Chat |
+| Any bot → Product Owner | "Optional part: `<name>`": one that would help this app, with the reason | Direct message |
+| Product Owner → Architect, Project Manager | "Optional parts changed". The Project Manager passes it on to the Builder, Reviewer and Release | Direct message |
 | Any bot → Project Manager | A refusal by Orca or the policy | Direct message |
 
 Handoffs pass **links to files**, never pasted documents.
@@ -1036,6 +1040,24 @@ The crew installs from its repository (D-056). Someone clones it on a Mac, opens
 - **Updating** is `git pull`, then `./setup --yes`. Moving the folder needs that too, and new automations, because those hold full paths ([runbook](runbook.md#moving)).
 - **What stays on the old computer:** chats, the bots' memory, `.local/` and each project's `.crewcontrol/`.
 
+### Optional parts
+
+What only some apps need is an optional part, so the crew stays the same for every kind of app (D-089). An app has none until its owner says yes.
+
+| Part | For | What it adds |
+|---|---|---|
+| `browser` | Websites and web apps | How the crew looks at a page and takes pictures of it |
+| `apple` | iPhone, iPad and Mac apps | Xcode, simulators and Swift |
+| `screens-first` | Any app with a screen | A rough page early, with pictures for you. Work without a screen doesn't wait for it |
+| `one-xcode` | Apple apps where agents get in each other's way | One agent at a time in Xcode, on the whole Mac |
+
+1. **Notice.** The Product Owner looks for what fits when an idea starts, from the names of the app's files. Any bot can suggest one to it.
+2. **Ask.** One question, in plain words: what you get, what you have to do, what it costs. A part the crew can't go on without is asked about at once. A useful one waits until nothing else is open, one a week at most.
+3. **Set up.** The crew does its part, and brings you yours one step at a time.
+4. **Check.** It's on only once its check worked. Then every bot and worker on that app reads its rules.
+
+Your answers stand in the app's facts file, under Components. After "Not now" or "No" it isn't offered again, unless you ask or the crew can't go on without it. Say so to turn one off. [components/README.md](../components/README.md) says how to add a new one.
+
 ### Repository layout
 
 ```
@@ -1047,12 +1069,13 @@ crewcontrol/
   crew.toml              every bot: name, soul folder, role, job, who it messages
   bots/                  souls, copied into ~/.orca/bots/<bot>/SOUL.md by ./setup --yes
     product-owner/ designer/ architect/ project-manager/ builder/ reviewer/ release/ monitor/   SOUL.md each
-    product-owner/new-app.md, architect/tickets.md, project-manager/roll-call.md, release/set-up.md
+    product-owner/new-app.md, product-owner/components.md, architect/tickets.md, project-manager/roll-call.md, release/set-up.md
                          reviewer/readers.md and reviewer/readers/: the readers' rules and their five guides
                          procedures read when needed
     shared/worker.md     the coding worker's rules
     shared/watcher.md    brief for read-only watcher workers
     shared/blocked-actions.json   the block list
+  components/            the optional parts: a folder each, with component.toml, setup.md and rules.md
   templates/             design-doc, plan, plan-brief, ticket, verdict, blocked-card,
                          acceptance-pack, status-update, security-alert, release-notes,
                          incident, quick-fix, setup-step, environments, project
@@ -1074,6 +1097,7 @@ crewcontrol/
   scripts/save_docs.py   saves a design and its plan to GitHub
   scripts/projects.py    which apps are on this computer, and whether each has a Linear workspace of its own
   scripts/fresh_code.py  a read-only copy of the app's newest code, for the bots that read it
+  scripts/components.py  the optional parts: which fit an app, and which its owner wants
   scripts/new_project.py sets up the local side of a new project, and publishes it to GitHub
   crewcontrol.py         policy decision function
   examples/              profile and snapshot

@@ -47,6 +47,12 @@ Also for "what is the crew doing?" or "open the live page". Run `./crew-view --o
 - Never make it start at login.
 - After "Update the crew", run `./crew-view status`. If a page has an older version, run `./crew-view "<app>"`.
 
+## Optional parts
+
+What only some apps need, such as early pictures of a page, or the tools for iPhone apps. The Product Owner offers them and guides the person, so send them there: "Ask the Product Owner what else the crew can do for this app."
+
+"Switch on the Xcode lock for <app>", or "switch off": the Product Owner sent them, because the bots can't do that one. Follow "That chat's part" in [its guide](components/one-xcode/setup.md), after the crew is wrapped up. Asking for it is their yes.
+
 ## Take over an existing app
 
 Also for "use this on an app I already have". Follow [takeover/GUIDE.md](takeover/GUIDE.md). The crew must be ready first. After an interruption, `python3 takeover/take_over.py status` says what's done and the one next step.
@@ -78,6 +84,7 @@ Also for "use this on an app I already have". Follow [takeover/GUIDE.md](takeove
 | The bots, and who messages whom | [crew.toml](crew.toml). In words: [docs/crew.md](docs/crew.md) |
 | Each bot's instructions | `bots/<bot>/SOUL.md`, with its rarer procedures in files beside it |
 | The coding workers' rules | `bots/shared/worker.md` |
+| The optional parts | `components/`, starting at [components/README.md](components/README.md) |
 | What bots may never do | `bots/shared/blocked-actions.json`, and this computer's own additions in `.local/blocked-actions.json` |
 | How the flow works. Source of truth. | [docs/design.md](docs/design.md) |
 | Why it works that way | [docs/decisions.md](docs/decisions.md) |

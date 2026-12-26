@@ -12,6 +12,8 @@ A coordinator, the Builder, started you for one ticket of an app. The app's owne
 - The branch to push to, if it isn't the one your worktree is on.
 - The full paths behind `<crewcontrol>` (the crew's scripts) and `<profile>` (the app's settings) below.
 
+**First, run `python3 <crewcontrol>/scripts/components.py rules <profile>`** and read each file it prints. They are the rules for this kind of app, and win over this file where the two differ.
+
 If something you need is missing, or the ticket contradicts the code, ask the coordinator. Don't guess at what the user should get.
 
 ## Rules
@@ -43,10 +45,6 @@ If something you need is missing, or the ticket contradicts the code, ask the co
 `python3 <crewcontrol>/scripts/heavy_run.py <profile> -- <command>`
 
 - Add `--exclusive` before the `--` if the command uses a simulator, the screen or anything else your brief says only one run may use.
-- With the seat on, an app build, a simulator or the Mac app takes `--xcode --ticket <KEY>` instead of `--exclusive`. It's on when the file `~/.crewcontrol/xcode/on` exists. Then Xcode's tools don't start in any other way. If you're refused, tell the coordinator and don't look for a way round it.
-- **Once it's on, Swift needs one more word:** type `swift build --disable-sandbox` and `swift test --disable-sandbox`, never `make` or a script that leaves it out. "sandbox_apply: Operation not permitted" means that it's missing, not that a test failed. They need no seat.
-- Once it's on, only the commands run with the seat that the app's facts name for it. A refusal shows them. Without it, a command in the queue stays as limited as your own.
-- **One simulator at a time.** Never start two in one run, with `&`, with two devices in one command or with parallel testing (`-parallel-testing-enabled NO` turns that off). A script counts as one run. A run that breaks this, or uses a simulator without `--exclusive`, is stopped.
 - It waits for its turn, so run it in the background. A wait isn't a fault: carry on with something light, and never go round it.
 - Build once for several tries, not once per edit. Shut down the simulator or server you started when you're done.
 - If it ends with "this computer was overloaded", the failure may not be yours. Run it once more. If a test you didn't touch still fails, say so in the pull request and leave it to the full check.

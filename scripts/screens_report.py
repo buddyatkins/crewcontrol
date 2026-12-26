@@ -76,7 +76,7 @@ def report(events, slug, checks, turns):
     if not mine:
         return None
     screens = {key for key in mine if marks[key] == "yes"}
-    once_no = {e["ticket"] for e in events if e["event"] == "ticket_marked" and e.get("xcode") == "no"} & mine
+    once_no = {e["ticket"] for e in events if e["event"] == "ticket_marked" and ledger.mark_of(e) == "no"} & mine
     start = next((i for i, e in enumerate(events) if e["event"] == "ticket_started" and e.get("ticket") in screens), None)
     began = None if start is None else snapshot.moment(events[start].get("ts"))
     prs = {number for number, key in board.owner.items() if key in mine}
