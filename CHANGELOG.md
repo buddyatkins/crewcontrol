@@ -2,6 +2,10 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · The security rule counts in the Screens first trial too
+
+- The trial's rules still asked for the security reader on every code change, and they win over the Reviewer's instructions. Now D-086 counts there too.
+
 ## 2026-12-26 · Correctness on Codex whenever the Xcode lock allows it
 
 - While the Xcode lock is on, a reader can run on another model, and it goes back by itself when the lock is off (D-087).
