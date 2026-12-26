@@ -220,6 +220,7 @@ class Signing(unittest.TestCase):
                     mock.patch.object(build_helper, "CODESIGN", [apple, "codesign"]),
                     mock.patch.object(sign_helper, "SECURITY", [apple, "security"]),
                     mock.patch.object(approve, "xcode_is_open", lambda: False), mock.patch.object(approve, "TRIES", 1),
+                    mock.patch.object(approve, "LATE", (0, 0)),
                     mock.patch.object(approve, "ANSWER", 4), mock.patch.object(build_helper, "compiled", lambda _copy: self.unsigned),
                     mock.patch.object(sys, "stdin", mock.Mock(isatty=lambda: True))):
             one.start()
@@ -471,6 +472,29 @@ class Signing(unittest.TestCase):
         self.say(**data)
         self.assertEqual(self.run_it(command=approve), 1)
         self.assertEqual([one["id"] for one in self.knows()["agents"]], ["A0"])     # and nothing is taken away for that
+
+    def test_a_folder_that_lasts_from_a_failed_signing_isnt_in_the_way(self):
+        self.mode("signed-opens-nothing")
+        self.assertEqual(self.run_it(), 1)
+        self.assertNotIn("expiration", self.knows()["folders"][0])      # it stayed allowed for good
+        for word in ("keeps-the-older-folder", ""):
+            with self.subTest(word=word):
+                self.mode(word)
+                data = self.knows()
+                data["folders"][0].pop("expiration", None)
+                self.say(**data)
+                self.assertEqual(self.run_it(command=approve), 0, self.said)
+                self.assertTrue(approve.good(self.knows()["folders"], False))
+
+    def test_a_line_that_comes_late_in_apples_log(self):
+        real, looks = approve.apples_log, []
+
+        def late():
+            looks.append(1)
+            return real() if len(looks) > 1 else real().replace("folder allowed (always)", "folder allowed (24 hours)")
+        with mock.patch.object(approve, "apples_log", late):
+            self.signed()
+        self.assertEqual(len(looks), 2)
 
     def test_an_approval_of_an_older_build_isnt_taken_for_this_ones(self):
         data = self.knows()

@@ -36,6 +36,7 @@ SUDO = ["/usr/bin/sudo"]
 TRIES = 5               # Apple's service refuses a request that nobody answers for about a minute
 ANSWER = 50             # seconds
 ASKED = 60              # seconds it gets to say how it is
+LATE = (3, 3, 0)        # seconds to wait after each look at Apple's log
 FRESH = 23 * 3600       # a permission that lasts at least this many seconds from now was just given
 APPLES_ZERO = 978307200         # Apple counts seconds from 2001, everybody else from 1970
 KNOWN = {"id", "trust", "signed", "teamIdentifier", "signingIdentifier", "subtreeRoot", "expiration"}    # in what lasts
@@ -128,7 +129,7 @@ def of_the_helper(data, copy, team=None):
         return [entry for entry in permissions(data) if is_the_signed_helper(entry, copy, team)]
     now = hashlib.sha256(copy.helper.read_bytes()).hexdigest()
     return [entry for entry in permissions(data) if isinstance(entry, dict) and is_the_unsigned_helper(entry, copy)
-            and set(under_name(entry, "sha256")) <= {now}]
+            and {str(one).lower() for one in under_name(entry, "sha256")} <= {now}]
 
 
 def of_the_folder(data, copy):
@@ -172,6 +173,21 @@ def apples_log():
 
 
 def doubt(copy, team):
+    """What unclear() says. Apple's log may be some seconds late, so it's read again before anything but a yes counts."""
+    for pause in LATE:
+        try:
+            why = unclear(copy, team)
+        except Stopped as error:
+            why = error
+        if not why:
+            return ""
+        time.sleep(pause)
+    if isinstance(why, Stopped):
+        raise why
+    return why
+
+
+def unclear(copy, team):
     """Why nobody can be sure that both permissions last, or "". Two things of Apple's have to agree: what is written down
     names no end and nothing unknown, and the log says "always" for exactly these two. One that plainly ends is an error."""
     data, log = status(), apples_log()
@@ -282,9 +298,9 @@ def allow_folder(copy, lasting=False):
         found = of_the_folder(status(), copy)
         if good(found, lasting):
             return
-        if not lasting:
-            has_an_end(found, "the folder")
-        deny(found, "the folder")       # the older one stood in the way
+        deny(found, "the folder")       # the older one stood in the way, also one that lasts from a signing that failed
+    if not lasting:
+        has_an_end(found, "the folder")
     raise Stopped("Apple's service allowed the folder, but not for the time that was asked.")
 
 
