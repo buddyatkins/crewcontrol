@@ -1153,15 +1153,15 @@ Hidden parts used to be built first and the screen last, so the owner waited hou
 The price: a contract or shared-code change that breaks the app shows up in the next ticket with Xcode, or on the whole feature.
 
 **Switching it on,** in this order, at a quiet moment:
-1. The app's facts with the new words. From then on its checks take the seat.
+1. The app's facts with the new words. From then on its checks take the seat. The list `checks.with_xcode` (D-084) comes only after the version that knows it is live, because older code refuses the word. The Architect writes it, and Release puts it into the facts.
 2. The strict rule of D-081, all in one quiet step with no builder running: the list of the crew's folders, the files `on` and `marks` beside the seat, and this line in `worker.md` and in the Reviewer's instructions, which still say `--exclusive` for a simulator: "With the seat on, an app build, a simulator or the Mac app takes `--xcode --ticket <KEY>` instead of `--exclusive`." Without the facts from step 1, every check that builds the app is stopped. Without the line, so is work outside the trial. The list belongs here and nowhere earlier: from the moment it names the app's workspaces, each app check stops the builds there that have no seat. `switch.py on` makes it (D-084).
 3. The line in the app's project facts that names the rules.
 
 **Undoing it,** in this order:
 1. The line in the project facts.
 2. The files `marks` and `on` and the list, with `switch.py off`. The line in `worker.md` and the Reviewer's instructions can stay, because it goes by the file `on`.
-3. The old facts. With `on` still there, the app's checks would be stopped and "couldn't run".
-4. Only then an older `local_checks.py`, which refuses the new words.
+3. The old facts, `checks.with_xcode` included. With `on` still there, the app's checks would be stopped and "couldn't run".
+4. Only then an older `local_checks.py` or `take_over.py`, which refuse the new words.
 
 `ledger.ASIDE` and what reads it stay for good, in `ledger.py`, `roll_call.py` and crew view: older code takes the lines `ticket_marked` and `early_look` for progress, so a stalled idea looks busy and an answer of the owner that nobody acted on disappears.
 
@@ -1212,7 +1212,7 @@ The block rules for Xcode were first meant for the app's own settings. There the
 
 - **Where they are.** Claude reads `.claude/settings.local.json` in the folder it works in. The crew writes that file into each worker's own workspace and each bot's own folder: the rules of `bots/shared/xcode-rules.json`, and `~/.crewcontrol/xcode/crew_shell` as the program that every shell command goes through. That is a copy, which nobody inside the fence can change. Git never sees the file. The app's main folder is refused.
 - **Before the worker starts.** `xcode_turn/workspace.py new` lets Orca make the workspace without an agent, writes the file, and prints the path. Then the worker is started there, with `--keep-open`, because otherwise a worker in a workspace that was there already closes when it's done. `--worktree new-child` does both at once, so its worker would start without the fence.
-- **Proven again at every seat.** Before each turn, and after it, the seat looks at every Claude that runs in a crew folder. Its file has to be word for word the one that was written. Any difference, a variable such as `BASH_ENV` or `PATH` in the app's other settings, or being told not to read that file closes the seat. The rules and the fence also refuse an agent that writes to its own settings. It isn't stopped, and the message asks nobody to end it.
+- **Proven again at every seat.** Before each turn, and after it, the seat looks at every Claude that runs in a crew folder. Its file has to be word for word the one that was written. Any difference, a variable such as `BASH_ENV` or `PATH` in the app's other settings, or being told not to read that file closes the seat. The rules and the fence also refuse an agent that writes straight into its own settings. A way round that is among the gaps below. It isn't stopped, and the message asks nobody to end it.
 - **The door asks macOS** whether its caller is inside a fence. A caller that isn't gets nothing, and neither does work that didn't come through the door. The mark `CREW_FENCED` alone isn't enough.
 - **The door runs little.** With `marks` there, only three things run outside the fence: the full check of one of the crew's apps, a turn with a settings file in `.local/`, and with the seat a command that the app's facts name, either as a check or in `checks.with_xcode`. Everything else in the queue goes back inside the fence. The Architect keeps that list, and keeps it short. A script on it needs its full path, outside the workspaces, or any worker could change it. `workspace.py` goes through the door too, and only for the crew's apps and folders.
 - **Swift inside the fence** needs `--disable-sandbox`, because macOS allows no fence inside a fence. `worker.md` says so, and so does the fence itself.
@@ -1220,15 +1220,18 @@ The block rules for Xcode were first meant for the app's own settings. There the
 - **An open chat never loses its shell.** If CrewControl's folder, the fence or the file `on` isn't there, `crew_shell` runs the command as if it weren't there itself. The seat stays closed then. `off` leaves the copy where it is.
 - **One command for all of it:** `xcode_turn/switch.py`, with `look`, `on`, `try` and `off`. `on` takes only the folder of this app directly in `~/orca/workspaces`, with nothing of another repository in it, and prints what will count as the crew's before it does anything. It refuses while something is in the way or an agent is open in one of the workspaces, and takes everything back if it fails halfway or is stopped. While it's on, it writes everything anew. `try` proves the lock in every bot's folder and every workspace of the app, with commands that only print a version or help.
 
-**Switching it on** is step 2 of D-082. `switch.py on` makes the list of folders, the settings, the door and both files. The new souls have to be installed before.
+**Switching it on** is step 2 of D-082. `switch.py on` makes the list of folders, the settings, the door and both files. Before it, in this order: this version is live, the new souls are installed, and the app's facts have `checks.with_xcode`. `on` refuses without that list.
 
-**Undoing it** is step 2 there too: `switch.py off`. The souls and the lines in `worker.md` can stay, because they go by the file `on`. The small program `crew_shell` stays too, for chats from that time: don't delete `~/.crewcontrol/xcode/crew_shell` while one is open. After going back to older code, run `./setup --yes`, because the new instructions name `workspace.py`.
+**Undoing it** is step 2 there too: `switch.py off`. `checks.with_xcode` comes out of the facts after that, and before any older code. The souls and the lines in `worker.md` can stay, because they go by the file `on`. The small program `crew_shell` stays too, for chats from that time: don't delete `~/.crewcontrol/xcode/crew_shell` while one is open. After going back to older code, run `./setup --yes`, because the new instructions name `workspace.py`.
 
 **Gaps that stay.** This keeps the crew's agents from using Xcode by mistake or by habit. It doesn't hold against one that works on getting out:
 - What runs with the seat, and the app's full check, runs the worker's own code outside the fence: its tests, its build scripts, its Makefile. Changed on purpose, those could do anything. The watch stops only what uses Xcode without belonging to that turn.
 - An agent can write to CrewControl's own scripts, the app's facts and its check script. The door then runs the changed ones. The seat compares the agents' settings and `crew_shell`, not all of that.
+- An agent can move the whole `.claude` folder away and back, or delete it, and so change its settings after all. The seat is closed while the file is another one or gone. A chat that was open stayed inside the fence when this was tried. One that starts meanwhile has no fence, and that wasn't tried.
+- What an app's `.mcp.json` starts is started by Claude itself, outside the fence. The look doesn't read that file.
 - A variable that once was in an agent's settings stays in its open chat after the file is right again. The look can't see it. Only a new chat is free of it.
 - While nobody has the seat, a build that got round the fence isn't stopped at once. A look every 30 seconds was proposed and isn't built: nobody else is in Xcode then, and the next turn finds such a build before it starts. What a run in the queue leaves behind is watched for an hour. After that only the next turn finds it.
+- A price more than a gap: a script that a reviewer or worker wrote for itself no longer gets the seat, because only named commands do. Without the seat it runs inside the fence, where a simulator or an app build is refused. What is needed again and again goes on the list.
 - A build of the owner's own in one of the app's workspaces is stopped while somebody has the seat.
 - During a turn with pictures, a simulator that somebody else starts is still shut down while neither Xcode nor Simulator is open.
 - If somebody deletes `~/.crewcontrol` by hand while chats are open, their commands fail until `switch.py off` or a new chat.

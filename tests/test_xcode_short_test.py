@@ -71,8 +71,8 @@ for line in sys.stdin:
         continue
     said = dict()
     if message["method"] == "initialize":
-        subprocess.Popen([tools + "/Xcode Service"], start_new_session=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # macOS starts the real one, not the bridge. So it's nobody's child from the start, also while a build goes on
+        subprocess.run(["/bin/sh", "-c", '"$0" &', tools + "/Xcode Service"], **quiet)
     else:
         tool, given = message["params"]["name"], message["params"]["arguments"]
         if not parent.startswith({folder!r} + "/helper"):
@@ -1136,6 +1136,7 @@ class Rehearsal(unittest.TestCase):
         self.change("turn.py", "READY, IDLE, QUIET_FOR, AGAIN = 60, 0.3, 3, 10", "READY, IDLE, QUIET_FOR, AGAIN = 60, 0.3, 1, 1")
         self.change("short_test.py", 'Path(tempfile.gettempdir()) / "ActionArtifacts" / "default"', f'Path("{self.tools}/artifacts")')
         self.change("seat.py", '"/Applications/Xcode.app/"', f'"{self.tools}/"')
+        self.change("seat.py", f'"{seat.SERVICE_IS}"', '"Xcode Service"')      # so the stand-in is known as the turn's own
         self.make_tools()
         self.make_app()
 
