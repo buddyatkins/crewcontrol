@@ -117,9 +117,11 @@ elif words[0] == "server":
         end = {{}} if "--always" in words else dict(expiration=now + 86400)
         if mode("a-day-at-most"):
             end = dict(expiration=now + 86400)
+        if mode("a-short-day"):
+            end = dict(expiration=now + 3600)
         data["count"] += 1
         if words[0] == "allow-folder":
-            if mode("no-folder") or mode("no-lasting-folder") and "--always" in words:
+            if mode("no-second-folder") and data["count"] > 1 or mode("no-lasting-folder") and "--always" in words:
                 sys.exit(1)
             if mode("keeps-the-older-folder") and data["folders"]:
                 sys.exit()
@@ -464,6 +466,7 @@ class Signing(unittest.TestCase):
                 self.assertEqual(self.run_it(command=approve), 1)
                 self.assertIn("names no end", self.said)
                 self.assertNotIn("All done", self.said)
+                self.assertEqual(len(self.knows()["folders"]), 1)       # what Apple gave last stays
         self.assertEqual(self.run_it("--back"), 1)
         self.assertNotIn("All done", self.said)
         self.setUp()
@@ -485,6 +488,14 @@ class Signing(unittest.TestCase):
                 self.say(**data)
                 self.assertEqual(self.run_it(command=approve), 0, self.said)
                 self.assertTrue(approve.good(self.knows()["folders"], False))
+
+    def test_says_that_the_older_folder_permission_is_gone_too(self):
+        self.mode("a-short-day no-second-folder")
+        self.assertEqual(self.run_it(command=approve), 1)
+        self.assertIn("gone too. Running this again brings it back", self.said)
+        self.assertEqual(self.knows()["folders"], [])
+        self.mode("")
+        self.assertEqual(self.run_it(command=approve), 0, self.said)
 
     def test_a_line_that_comes_late_in_apples_log(self):
         real, looks = approve.apples_log, []

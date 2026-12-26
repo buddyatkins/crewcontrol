@@ -291,14 +291,16 @@ def deny(found, what):
 def allow_folder(copy, lasting=False):
     """Allow the fixed copy, and make sure that the new end is really there."""
     how = "--always" if lasting else "--for-24-hours"
-    for _ in range(2):
+    for again in (False, True):
         check_files(copy)
         if server("allow-folder", str(copy.copy), how, sudo=True)[0]:
-            raise Stopped("The folder wasn't allowed. Was the password right?")
+            raise Stopped("The folder wasn't allowed. Was the password right?" + (
+                " Its permission from before is gone too. Running this again brings it back." if again else ""))
         found = of_the_folder(status(), copy)
         if good(found, lasting):
             return
-        deny(found, "the folder")       # the older one stood in the way, also one that lasts from a signing that failed
+        if not again:       # the older one stood in the way, also one that lasts from a signing that failed
+            deny(found, "the folder")
     if not lasting:
         has_an_end(found, "the folder")
     raise Stopped("Apple's service allowed the folder, but not for the time that was asked.")
