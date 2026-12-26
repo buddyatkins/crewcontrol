@@ -252,7 +252,12 @@ def stop(processes, patience=1):
 def note(folder, **what):
     """Write down what this turn started, for the next one in case this one is killed."""
     with WRITING:
-        _write(Path(folder) / "turn.json", what)
+        _note(folder, what)
+
+
+def _note(folder, what):
+    """With the Mac's own word for the time since its last start: after a restart, nothing of this is true any more."""
+    _write(Path(folder) / "turn.json", {**what, "start": mac_processes.this_start()} if what else what)
 
 
 def _write(path, what):
@@ -262,9 +267,10 @@ def _write(path, what):
 
 
 def noted(folder):
+    """What is written down. Nothing from before the Mac was restarted: its marks and numbers may be another program's now."""
     try:
         found = json.loads((Path(folder) / "turn.json").read_text())
-        return found if isinstance(found, dict) else {}
+        return found if isinstance(found, dict) and found.pop("start", None) == mac_processes.this_start() else {}
     except (OSError, ValueError):
         return {}
 
@@ -274,7 +280,7 @@ def note_more(folder, name, devices):
     with WRITING:
         known = noted(folder)
         if set(devices) - set(known.get(name, [])):
-            _write(Path(folder) / "turn.json", {**known, name: sorted({*known.get(name, []), *devices})})
+            _note(folder, {**known, name: sorted({*known.get(name, []), *devices})})
 
 
 # Apple's DeviceHub, a window with the simulators. The service opens it by itself, and doesn't close it
@@ -298,7 +304,7 @@ def note_hub(folder, number):
     with WRITING:
         known, one = noted(folder), [number, *(mac_processes.began(number) or ())]
         if len(one) == 3 and one not in known.get("hubs", []):
-            _write(Path(folder) / "turn.json", {**known, "hubs": [*known.get("hubs", []), one]})
+            _note(folder, {**known, "hubs": [*known.get("hubs", []), one]})
 
 
 def quit_apps(numbers, patience=5):
@@ -418,7 +424,7 @@ def note_started(folder, marks, service=None):
             services[(*service, began[0])] = [*service, began[0], time.time()]
         new = {**known, "marks": sorted({*known.get("marks", []), *marks}), "services": list(services.values())}
         if new != {"marks": [], "services": [], **known}:
-            _write(Path(folder) / "turn.json", new)
+            _note(folder, new)
 
 
 def started_by_the_turn(table, folder):

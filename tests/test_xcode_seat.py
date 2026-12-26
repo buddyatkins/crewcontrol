@@ -298,6 +298,19 @@ class SmallPrograms(Programs):
         seat.clean(self.folder, [self.folder])
         self.assertEqual(seat.noted(self.folder), {})
 
+    def test_a_mark_from_before_a_restart_proves_nothing(self):
+        """The marks begin anew then, so the same one can be a program of the owner's."""
+        left = self.turn()
+        with mock.patch.object(mac_processes, "this_start", lambda: "the next one"):
+            self.assertEqual(seat.noted(self.folder), {})
+            seat.clean(self.folder, [self.folder])
+            self.assertTrue(seat.living(left[0]))
+            seat.note_started(self.folder, [7])
+            self.assertEqual(seat.noted(self.folder)["marks"], [7])
+        self.assertEqual(seat.noted(self.folder), {})
+        self.assertTrue(mac_processes.this_start())
+        self.assertEqual(mac_processes.this_start(), mac_processes.this_start())
+
     def test_what_macos_holds_the_turns_service_responsible_for_is_the_turns(self):
         """Each case differs from the turn's own program in one thing only."""
         now = time.time()

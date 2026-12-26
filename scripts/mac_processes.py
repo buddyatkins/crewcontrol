@@ -90,9 +90,19 @@ def began(number):
     return struct.unpack_from("<QQ", buffer, BEGAN_AT)
 
 
+def this_start():
+    """What macOS calls the time since it was last started. After a restart it's another one. None when it doesn't say."""
+    said, size = ctypes.create_string_buffer(64), ctypes.c_size_t(64)
+    try:
+        failed = LIBC.sysctlbyname(b"kern.bootsessionuuid", said, ctypes.byref(size), None, ctypes.c_size_t(0))
+    except AttributeError:      # it isn't a Mac
+        return None
+    return None if failed else said.value.decode(errors="replace") or None
+
+
 def origin(number):
-    """(its own mark, the mark of the process that started it), or None when it's gone. macOS never gives a mark twice, and
-    the second one stays when the parent ends, though the parent's number then becomes 1."""
+    """(its own mark, the mark of the process that started it), or None when it's gone. macOS never gives a mark twice until
+    it's restarted, and the second one stays when the parent ends, though the parent's number then becomes 1."""
     buffer = ctypes.create_string_buffer(WHO_SIZE)
     if LIBC.proc_pidinfo(number, WHO, ctypes.c_uint64(0), buffer, WHO_SIZE) != WHO_SIZE:
         return None
