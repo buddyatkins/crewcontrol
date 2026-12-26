@@ -40,7 +40,8 @@ def github(*prs, **fields):
 
 
 def readings(**fields):
-    return {"spend": "10", "usage": {"claude": 40, "codex": 10}, "building": [], "workspaces": [], "repo_id": "r",
+    return {"spend": "10", "usage": {"claude": 40, "codex": 10}, "usage_read_at": dict.fromkeys(cc.AGENTS, NOW.isoformat()),
+            "building": [], "workspaces": [], "repo_id": "r",
             "github": github(), "ledger": [], "plans": ({"T-1": "dark-mode"}, {"dark-mode"})} | fields
 
 
@@ -792,7 +793,8 @@ class Reading(unittest.TestCase):
         self.assertIsNone(usage(updatedAt=None))
         self.assertIsNone(reader.plan_usage(None, NOW)[0]["codex"])
         entry = {"status": "ok", "weekly": {"usedPercent": 60}, "updatedAt": NOW.timestamp() * 1000}
-        self.assertEqual(reader.plan_usage({"claude": entry}, NOW, ("claude",)), ({"claude": 60, "codex": None}, []))
+        self.assertEqual(reader.plan_usage({"claude": entry}, NOW, ("claude",)),
+                         ({"claude": 60, "codex": None}, {"claude": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "codex": None}, []))
         self.assertEqual(reader.agents_of(PROFILE), ("claude", "codex"))
 
     def test_plan_usage_may_be_11_minutes_old_and_nothing_else(self):
@@ -801,12 +803,14 @@ class Reading(unittest.TestCase):
             return reader.plan_usage({"claude": entry}, NOW, ("claude",))
 
         def refused(used, **age):
-            snapshot = cc.parse_snapshot({"taken_at": NOW.isoformat(), "plan_usage_percent": usage(used, **age)[0]})
-            return cc._plan_reasons(PROFILE, snapshot, "claude")
-        self.assertEqual(usage(60, minutes=10, seconds=59), ({"claude": 60, "codex": None}, []))
+            figures, read_at, _ = usage(used, **age)
+            snapshot = cc.parse_snapshot(reader.assemble(PROFILE, readings(usage=figures, usage_read_at=read_at), NOW)[0])
+            return cc._plan_reasons(PROFILE, snapshot, "claude", NOW)
+        self.assertEqual(usage(60, minutes=10, seconds=59)[::2], ({"claude": 60, "codex": None}, []))
         self.assertEqual(refused(60, minutes=10, seconds=59), [])
         self.assertEqual(usage(60, minutes=11, seconds=1),
-                         ({"claude": None, "codex": None}, ["Orca's Claude plan usage is out of date"]))
+                         ({"claude": None, "codex": None}, {"claude": None, "codex": None},
+                          ["Orca's Claude plan usage is out of date"]))
         self.assertEqual(refused(60, minutes=11, seconds=1), ["Claude plan usage is unknown"])
         self.assertIn("has reached its limit (80%)", refused(80, minutes=10, seconds=59)[0])       # the cap is as it was
 

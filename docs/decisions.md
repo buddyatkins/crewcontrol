@@ -1521,15 +1521,19 @@ Affects: `scripts/heavy_run.py`, `xcode_turn/fence`, `judge.md`, `readers.md`, `
 ### D-096 · Plan usage may be 11 minutes old
 Accepted · 2026-12-26 · owner
 
-The crew goes by a plan usage figure that is up to 11 minutes old, instead of 5. An older one, or none, still stops the step. Nothing else changes: every other reading keeps `stale_after_seconds`, 5 minutes by default, and the cap stays at the percentage in the profile.
+The crew goes by a plan usage figure that is up to 11 minutes old **at the moment of the decision**. An older one, one without a time, or none, still stops the step. Nothing else changes: every other reading keeps `stale_after_seconds`, 5 minutes by default, and the cap stays at the percentage in the profile.
 
-Why: Orca renews the figure about every 5 minutes, so for a few seconds each time the last one was just over the limit. The crew then said "plan usage is unknown" and paused the step, though a second try a minute later worked. With 11 minutes, one missed renewal doesn't stop anything either.
+The snapshot now says when Orca read each figure, and the decision counts from there. Before, the figure was judged only when the snapshot was taken, with 5 minutes, and could then be used for another 5.
 
-What it costs: the crew can notice up to 6 minutes later than before that the cap is reached. As before, the figure's age is judged when the snapshot is taken, and a decision may use that snapshot for another 5 minutes.
+Why: the crew asks Orca for each snapshot. Orca then renews a figure whose last check is 5 minutes old or more, and otherwise gives the one it has. That check ends a few seconds after the time on the figure. So for a few seconds the figure was over 5 minutes old, and Orca didn't renew it yet. The crew said "plan usage is unknown" and paused the step, though a second try a minute later worked.
+
+How old it normally gets: 5 minutes and a few seconds when it's read, and at most 5 more until the snapshot itself is too old. That's a little over 10, so 11 is enough.
+
+What can still stop a step: Orca waits 10 seconds for a renewal and then gives the old figure. After a quiet time that one can be far older than 11 minutes. It's rare, and the next reading is right again. If it does turn up, the smallest cure is for `snapshot.py` to ask Orca once more before it says that the figure is out of date. A higher limit wouldn't help.
 
 Rejected: a longer `stale_after_seconds`, because it counts for the reviews and the counts too. A new line in the profile, because every app would need it and nobody has a reason to choose another number.
 
-Affects: `scripts/snapshot.py`, `examples/profile.toml`, docs/snapshot.md, docs/policy.md.
+Affects: `crewcontrol.py`, `scripts/snapshot.py`, `examples/`, docs/snapshot.md, docs/policy.md.
 
 ## Phase 0 test results
 

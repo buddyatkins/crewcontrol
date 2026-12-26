@@ -39,6 +39,7 @@ def base_snapshot():
         "crew_state": "working",
         "spend_usd": "10",
         "plan_usage_percent": {"claude": 40, "codex": 10},
+        "plan_usage_read_at": {"claude": "2026-12-18T14:59:00Z", "codex": "2026-12-18T14:59:00Z"},
         "builders_without_pr": 0,
         "open_prs": 0,
         "incident_open": None,
@@ -225,7 +226,36 @@ class Staleness(PolicyCase):
 
     def test_stale_limit_comes_from_profile(self):
         self.profile["spend"]["stale_after_seconds"] = 3600
+        self.snapshot["plan_usage_read_at"]["claude"] = "2026-12-18T15:30:00Z"      # it has a limit of its own
         self.assertAllowed(self.decide(StartRequest("review"), now=NOW + timedelta(minutes=30)))
+
+    def test_plan_usage_goes_by_its_own_age_at_the_decision(self):
+        def at(minute, second):
+            return cc.parse_time(f"2026-12-18T15:{minute:02}:{second:02}Z", "now")
+        # Read at 14:55, so 5 minutes old and fine when the snapshot was taken at 15:00.
+        self.snapshot["plan_usage_read_at"]["claude"] = "2026-12-18T14:55:00Z"
+        self.profile["spend"]["stale_after_seconds"] = 3600     # so that only the figure can be too old
+        self.assertAllowed(self.decide(StartRequest("review"), now=at(5, 59)))
+        self.assertAllowed(self.decide(StartRequest("review"), now=at(6, 0)))
+        self.assertRefused(self.decide(StartRequest("review"), now=at(6, 1)),
+                           "Claude plan usage is 11 minutes old (limit 11 minutes), so it's out of date")
+        # A figure that was almost too old already, in a snapshot that is fresh.
+        self.profile["spend"]["stale_after_seconds"] = 300
+        self.snapshot["plan_usage_read_at"]["claude"] = "2026-12-18T14:49:30Z"
+        self.assertAllowed(self.decide(StartRequest("review"), now=at(0, 29)))
+        self.assertRefused(self.decide(StartRequest("review"), now=at(0, 31)), "plan usage is 11 minutes old")
+        # Only the plan of the role that starts counts, and a merge needs none.
+        self.assertAllowed(self.decide(StartRequest("review", "reader_correctness"), now=at(0, 31)))
+        self.snapshot["prs"] = [pr()]
+        self.assertAllowed(self.decide(MergeRequest(7), now=at(0, 31)))
+
+    def test_plan_usage_without_a_time_or_from_the_future_blocks(self):
+        self.snapshot["plan_usage_read_at"]["claude"] = "2026-12-18T16:00:00Z"
+        self.assertRefused(self.start("review"), "Claude plan usage is dated in the future")
+        self.snapshot["plan_usage_read_at"]["claude"] = None
+        self.assertRefused(self.start("review"), "Claude plan usage has no time on it")
+        del self.snapshot["plan_usage_read_at"]
+        self.assertRefused(self.start("review"), "Claude plan usage has no time on it")
 
     def test_missing_time_blocks(self):
         self.snapshot["taken_at"] = None

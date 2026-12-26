@@ -6,6 +6,10 @@
     "claude": 41,
     "codex": 12.5
   },
+  "plan_usage_read_at": {
+    "claude": "2026-12-18T14:58:00Z",
+    "codex": "2026-12-18T14:58:00Z"
+  },
   "builders_without_pr": 0,
   "open_prs": 2,
   "incident_open": null,

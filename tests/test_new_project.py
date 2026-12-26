@@ -130,6 +130,7 @@ class NewProjectTest(unittest.TestCase):
         profile = replace(profile, paused=False)
         snapshot = crewcontrol.parse_snapshot({
             "taken_at": now.isoformat(), "crew_state": "working", "plan_usage_percent": {"claude": 40, "codex": None},
+            "plan_usage_read_at": {"claude": now.isoformat(), "codex": None},
             "builders_without_pr": 0, "open_prs": 0, "incident_open": None,
             "tickets": {"APP-2": {"review_rounds": 0, "ci_attempts": 0}}})
         for crew, roles in crewcontrol.CREW_ROLES.items():

@@ -46,7 +46,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 - **Missing or `null` means unknown, and unknown means blocked.** A start or merge that depends on a missing reading is refused with a reason. One exception: for `incident_open`, `null` means no open incident, and only a missing key means unknown.
 - **Undo is never blocked.** `rollback` is allowed with a stale, missing or unreadable snapshot.
 - **Wrong types are invalid input** (exit code 2), for example a negative count, text where a number belongs, or a short SHA.
-- **Stale means blocked.** If `taken_at` is older than the profile's `spend.stale_after_seconds` (default 300) compared with `--now`, or the current time if `--now` is omitted, every start and merge is refused. A `taken_at` more than 60 seconds in the future is refused too. One `taken_at` covers every reading in the file.
+- **Stale means blocked.** If `taken_at` is older than the profile's `spend.stale_after_seconds` (default 300) compared with `--now`, or the current time if `--now` is omitted, every start and merge is refused. A `taken_at` more than 60 seconds in the future is refused too. One `taken_at` covers every reading in the file. The plan usage has a second limit of its own: 11 minutes from `plan_usage_read_at` to the decision, whatever the age of the snapshot (D-096).
 - Unknown keys are ignored, so a newer collector can add fields without breaking older policy code.
 
 ## Fields
@@ -57,6 +57,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | `crew_state` | `"working"`, `"wrapping_up"`, `"stopped"`, or `null` | Ledger: the latest `crew_state` line | What may start and merge ([below](#crew-states)) |
 | `spend_usd` | Decimal string (preferred) or number, ≥ 0, or `null` | Codeburn, Mac-wide, this month | Shown to the owner. No decision uses it |
 | `plan_usage_percent` | Object: `claude`, `codex` → number or `null` | `orca account list --json` → `result.rateLimits.<provider>`: the fullest of the session, weekly and monthly windows. Older than 11 minutes is unknown, whatever `stale_after_seconds` says (D-096). Fable's own weekly window isn't included | Plan usage cap for the provider of the role being started |
+| `plan_usage_read_at` | Object: `claude`, `codex` → ISO 8601 time or `null` | The same answer: `updatedAt`, when Orca read that figure | The figure's own age, judged at the decision. Over 11 minutes, or without a time, refuses the start |
 | `builders_without_pr` | Whole number ≥ 0, or `null` | `orca orchestration worker-list --json`, for this project's builders, minus those whose ticket or branch has an open pull request | `max_builders`, `max_open_prs` |
 | `open_prs` | Whole number ≥ 0, or `null` | `gh api graphql`, counting only builder pull requests: tickets, tweaks and quick fixes. Feature-into-staging, release and merge-back pull requests don't count. | `max_open_prs` |
 | `designs` | Object: design slug → design (below) | Ledger, GitHub | Staging slot, releases, quick fixes |
@@ -141,7 +142,7 @@ For the others, missing or `null` is unknown. The collector lists every design i
 - The crew is switched off, or the crew is `build` and `review` is off.
 - The snapshot is stale or has no `taken_at`.
 - The crew is wrapping up and this is new work ([crew states](#crew-states)).
-- `plan_usage_percent` for the role's agent (`claude` or `codex`) is unknown or at or over that agent's cap.
+- `plan_usage_percent` for the role's agent (`claude` or `codex`) is unknown, more than 11 minutes old, or at or over that agent's cap.
 - Build workers only (`--role builder_worker`, the default for `build`):
   - `builders_without_pr` ≥ `max_builders`, or `open_prs + builders_without_pr` ≥ `max_open_prs`, or either count is unknown. **Skipped** when `--ticket` names a ticket that already has an open pull request in `prs`: that worker is a fix round and adds no new builder or pull request. A ticket with `quick_fix: true` may go one beyond `max_builders` and isn't held up by `max_open_prs`, but an unknown count still refuses it.
   - `--ticket` is left out, because the ticket's rules can't be checked then.

@@ -22,8 +22,8 @@ monitor = true  # Monitor and its watchers, keep an eye on both copies of the ap
 
 [spend]
 # Readings older than this many seconds count as out of date, which blocks
-# new work. Applies to counts, reviews and every other reading but one:
-# plan usage may be 11 minutes old, because Orca renews it only every 5.
+# new work. Applies to every reading. Plan usage has a limit of
+# its own too: 11 minutes from Orca's reading to the decision.
 stale_after_seconds = 300
 
 # Stop starting work once a subscription plan is this full (percent, 0 to 100).

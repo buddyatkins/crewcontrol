@@ -124,6 +124,8 @@ CREW_NAMES = {
 PROVIDER_NAMES = {"claude": "Claude", "codex": "Codex"}
 
 DEFAULT_STALE_SECONDS = 300
+# The plan usage figure alone may be this old when it decides, whatever the age of the snapshot it came in (D-096).
+PLAN_USAGE_STALE_SECONDS = 11 * 60
 DEFAULT_REVIEW_ROUNDS = 2
 DEFAULT_CI_ATTEMPTS = 3
 DEFAULT_HEAVY_RUNS = 2
@@ -574,6 +576,7 @@ class Snapshot:
     incident_open: str | None = None  # highest open severity; None = none open, or unknown
     incident_known: bool = False      # False when the snapshot has no incident_open key
     crew_state: str | None = None     # one of CREW_STATES; None = unknown, which blocks
+    plan_usage_read_at: dict = field(default_factory=dict)  # provider -> when Orca read that figure | None
 
 
 def parse_time(value, where):
@@ -637,6 +640,8 @@ def parse_snapshot(data):
         spend = _maybe(data, "spend_usd", _number, "spend_usd")
     usage = _object(data.get("plan_usage_percent") or {}, "plan_usage_percent")
     usage = {agent: _maybe(usage, agent, _number, f"plan_usage_percent.{agent}") for agent in AGENTS}
+    read_at = _object(data.get("plan_usage_read_at") or {}, "plan_usage_read_at")
+    read_at = {agent: _maybe(read_at, agent, parse_time, f"plan_usage_read_at.{agent}") for agent in AGENTS}
 
     tickets = {}
     for key, entry in _object(data.get("tickets") or {}, "tickets").items():
@@ -697,6 +702,7 @@ def parse_snapshot(data):
         taken_at=_maybe(data, "taken_at", parse_time, "taken_at"),
         spend_usd=spend,
         plan_usage_percent=usage,
+        plan_usage_read_at=read_at,
         builders_without_pr=_maybe(data, "builders_without_pr", lambda v, w: _whole(v, w, 0),
                                    "builders_without_pr"),
         open_prs=_maybe(data, "open_prs", lambda v, w: _whole(v, w, 0), "open_prs"),
@@ -792,12 +798,26 @@ def staleness(profile, snapshot, now):
     return None
 
 
-def _plan_reasons(profile, snapshot, agent):
+def _plan_usage_late(read_at, now):
+    """Why this figure is too old to decide with, or None. Its own age counts, not the snapshot's."""
+    if read_at is None:
+        return "has no time on it, so it can't be trusted"
+    age = (now - read_at).total_seconds()
+    if age < -CLOCK_SKEW_SECONDS:
+        return "is dated in the future, so it can't be trusted"
+    if age > PLAN_USAGE_STALE_SECONDS:
+        return f"is {_duration(age)} old (limit {_duration(PLAN_USAGE_STALE_SECONDS)}), so it's out of date"
+    return None
+
+
+def _plan_reasons(profile, snapshot, agent, now):
     reasons = []
     used, limit = snapshot.plan_usage_percent.get(agent), profile.plan_usage_cap_percent[agent]
     name = PROVIDER_NAMES[agent]
     if used is None:
         reasons.append(f"{name} plan usage is unknown")
+    elif late := _plan_usage_late(snapshot.plan_usage_read_at.get(agent), now):
+        reasons.append(f"{name} plan usage {late}")
     elif used >= limit:
         reasons.append(f"{name} plan usage ({_percent_text(used)}) has reached its limit "
                        f"({_percent_text(limit)})")
@@ -917,7 +937,7 @@ def evaluate_start(profile, snapshot, request, now):
     if wrapping_up and request.crew in NEW_WORK_CREWS:
         reasons.append("The crew is wrapping up, so nothing new starts")
     if not incident:
-        reasons += _plan_reasons(profile, snapshot, model.agent)
+        reasons += _plan_reasons(profile, snapshot, model.agent, now)
     if ticket and ticket.reopened and role in (WORKER, "release") and not incident:
         reasons.append(f"Ticket {request.ticket} {CHANGING}")
     if role in LEVEL_ROLES and role != WORKER and request.ticket and ticket is None:

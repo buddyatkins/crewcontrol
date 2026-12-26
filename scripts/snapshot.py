@@ -111,10 +111,6 @@ def read_spend():
 
 # ---------------------------------------------------------------- Orca
 
-# Orca renews the plan usage about every 5 minutes. With the 5 minutes of every other reading, the figure was "unknown"
-# for a few seconds each time, and the step paused. So this one may be older, whatever the profile says (D-096).
-PLAN_USAGE_STALE_SECONDS = 11 * 60
-
 
 def orca(*command):
     answer = run_json(["orca", *command, "--json"], "Orca")
@@ -124,8 +120,8 @@ def orca(*command):
 
 
 def plan_usage(limits, now, agents=cc.AGENTS):
-    """The fullest window of each subscription in use, or None when unknown or old."""
-    usage, problems = dict.fromkeys(cc.AGENTS), []
+    """(the fullest window of each subscription in use, when Orca read it, problems). None when unknown or old."""
+    usage, read_at, problems = dict.fromkeys(cc.AGENTS), dict.fromkeys(cc.AGENTS), []
     for agent in agents:
         entry = (limits or {}).get(agent) or {}
         used = [window["usedPercent"] for window in (entry.get(name) for name in WINDOWS)
@@ -134,11 +130,12 @@ def plan_usage(limits, now, agents=cc.AGENTS):
         age = now.timestamp() - updated / 1000 if type(updated) in (int, float) else None
         if entry.get("status") != "ok" or not used:
             problems.append(f"Orca doesn't know the {cc.PROVIDER_NAMES[agent]} plan usage")
-        elif age is None or age > PLAN_USAGE_STALE_SECONDS:
+        elif age is None or age > cc.PLAN_USAGE_STALE_SECONDS:
             problems.append(f"Orca's {cc.PROVIDER_NAMES[agent]} plan usage is out of date")
         else:
             usage[agent] = max(used)
-    return usage, problems
+            read_at[agent] = datetime.fromtimestamp(updated / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return usage, read_at, problems
 
 
 def agents_of(profile):
@@ -879,6 +876,7 @@ def assemble(profile, readings, now):
         "crew_state": state,
         "spend_usd": readings["spend"],
         "plan_usage_percent": readings["usage"] or {agent: None for agent in cc.AGENTS},
+        "plan_usage_read_at": readings.get("usage_read_at") or {agent: None for agent in cc.AGENTS},
         "builders_without_pr": builders,
         "open_prs": None if github is None else open_prs,
         "staging": staging_state(github, events) if github else {"sha": None, "live_checks": None},
@@ -921,7 +919,8 @@ def collect(profile, ledger, now=None):
     readings["usage"] = readings["building"] = readings["repo_id"] = None
     if readings["limits"] is not None:
         # Judge its age now: Orca refreshes it while we wait.
-        readings["usage"], unknown = plan_usage(readings["limits"], datetime.now(timezone.utc), agents_of(profile))
+        readings["usage"], readings["usage_read_at"], unknown = plan_usage(
+            readings["limits"], datetime.now(timezone.utc), agents_of(profile))
         problems += unknown
     if readings["workspaces"] is not None:
         readings["repo_id"] = next((w.get("repoId") for w in readings["workspaces"] if w.get("isMainWorktree")

@@ -4,7 +4,7 @@ Newest first. Each entry names the decisions it applies.
 
 ## 2026-12-26 · Plan usage may be 11 minutes old
 
-- The crew no longer pauses for a moment every five minutes because "plan usage is unknown". That one figure may now be up to 11 minutes old. Every other reading keeps its 5 minutes, and the cap stays the same (D-096).
+- The crew no longer pauses for a moment every five minutes because "plan usage is unknown". That one figure may now be up to 11 minutes old when the crew decides, and the snapshot says when Orca read it. Every other reading keeps its 5 minutes, and the cap stays the same (D-096).
 
 ## 2026-12-26 · Less work for the processor: one look at the screens, and an end for runs that hang
 
