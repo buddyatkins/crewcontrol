@@ -2,6 +2,12 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · Cheaper readers, and security where it matters
+
+- Four of the Reviewer's five readers run on Sonnet 5.6, with medium effort, or low for maintainability. Correctness runs on Codex `gpt-6.3-astra`, medium effort (D-086).
+- The security reader looks only at changes that touch something sensitive, such as sign-in, private data or server calls, and at every finished feature.
+- **Do this in an existing profile:** change its five `reader_` lines to match `examples/profile.toml`. With the Xcode lock, leave `reader_correctness` on Claude until Codex runs inside the fence (D-083).
+
 ## 2026-12-26 · Two screens under way at once
 
 - In the Screens first trial, a second ticket for another screen may start once the first is in review. Still only one agent uses Xcode at a time (D-085).

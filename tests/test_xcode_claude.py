@@ -578,7 +578,7 @@ class Switching(WithOrca):
         self.without_codex()
 
     def without_codex(self):
-        self.profile.write_text(self.text.replace("codex gpt-6.2-astra", "claude sonnet"))
+        self.profile.write_text(re.sub(r'"codex [^ "]+', '"claude sonnet', self.text))
 
     def on(self, fenced=False):
         switch.switch_on(self.profile, self.places, self.found, fenced, self.said.append)

@@ -11,7 +11,7 @@
 2. <…>
 
 ### Readers
-<One row for each reader the change needed. If one was refused or couldn't run, write "read by the Reviewer" and why. No readers: say that it didn't merge or was over a limit, and that nobody has read the change yet.>
+<One row for each reader the change needed. No security reader: one line, "security: not needed", and why. If one was refused or couldn't run, write "read by the Reviewer" and why. No readers: say that it didn't merge or was over a limit, and that nobody has read the change yet.>
 | Subject | Model | Blockers confirmed | Rejected, and why |
 |---|---|---|---|
 | <correctness / tests / maintainability / design / security> | <agent, model, effort> | <n, or "none"> | <finding: not reachable / already handled at file:line / misread> |

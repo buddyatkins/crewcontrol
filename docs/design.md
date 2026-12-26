@@ -398,7 +398,7 @@ The scripts and these files are read straight from the repository, so a change t
   - On round 2 without a pass, it messages the Architect.
   - For the whole feature's pull request into `develop`, an **integration verdict**: the full check on the whole feature, and a check that nothing else in the app broke.
   - For an app that isn't online, a walk through every acceptance example on a local copy, with screenshots, as part of the integration verdict. For one that's online, the Monitor owns the checklist and the Reviewer may add screenshots from staging.
-- **Five readers.** Read-only workers, each in its own workspace made from the pull request's branch, look at one subject each: correctness, tests, maintainability, design and docs, and security. Two run on Codex, so not every check has the same blind spots. A change gets the ones it needs. Correctness, tests and security look at every code change; a change to text alone gets one reader. If one is refused or can't run, the Reviewer reads that subject itself and says so. It checks every finding against the cited code before it goes into the verdict.
+- **Five readers.** Read-only workers, each in its own workspace made from the pull request's branch, look at one subject each: correctness, tests, maintainability, design and docs, and security. Correctness runs on Codex, so not every check has the same blind spots. A change gets the ones it needs. Correctness and tests look at every code change. Security looks at the changes that touch sign-in or permissions, keeping households or accounts apart, private data, calls to a server or another service, text or files from outside, AI calls, secrets, packages, or the rules and build files the crew works by, and at every finished feature as a whole (D-086). A change to text alone gets one reader. If one is refused or can't run, the Reviewer reads that subject itself and says so. It checks every finding against the cited code before it goes into the verdict.
 - **A score, without AI.** `scripts/code_score.py` measures what the change adds against the profile's `[quality]` limits: changed lines that a test runs (at least 80%), branches in a function (at most 10), how hard a function is to follow (at most 15), and copied blocks (5 lines or more). Tested lines and Python functions over a limit block by themselves. Copied code and Swift functions are confirmed by the maintainability reader, because counting alone can be wrong there. It says what it couldn't measure. The script and the limits are outside the app's code, so a change can't loosen its own check. The coverage report itself comes from the app's tests, so the tests reader looks for code that was left out of it.
 - **What matters most in an app** can be written in `<project>/.crewcontrol/review.md`: what always blocks there. Every reader starts with it.
 - **Never.** Edits product code, approves or merges. Adds tests only in designated test folders.
@@ -489,9 +489,9 @@ The Mac's processor is the limit when several builders work at once, so each tes
 | Builder (coordinator) | Sonnet | medium |
 | Builder workers | Opus 5.6 | medium |
 | Reviewer | Opus 5.6 | high |
-| Readers: correctness, security | Codex `gpt-6.2-astra` | high, read-only |
-| Readers: tests, design and docs | Opus 5.6 | medium, read-only |
-| Reader: maintainability | Sonnet | high, read-only |
+| Reader: correctness | Codex `gpt-6.3-astra` | medium, read-only |
+| Readers: tests, design and docs, security | Sonnet 5.6 | medium, read-only |
+| Reader: maintainability | Sonnet 5.6 | low, read-only |
 | Release | Opus 5.6 | medium |
 | Monitor | Sonnet | medium |
 | Monitor's watchers | Sonnet | low |
@@ -1096,7 +1096,7 @@ The order the crew itself is built and proven in. They aren't steps you have to 
 
 How the crew works unless you change it. The reasons are in [decisions.md](decisions.md).
 
-1. **Who writes the code.** Claude workers, with Codex for two of the Reviewer's five readers. The planned plugin can only stop Claude agents mid-task, so Claude workers keep the limits enforceable (D-011).
+1. **Who writes the code.** Claude workers, with Codex for one of the Reviewer's five readers. The planned plugin can only stop Claude agents mid-task, so Claude workers keep the limits enforceable (D-011).
 2. **How spending is capped.** A percentage-of-plan limit for Claude and Codex is the hard stop. There's no monthly dollar limit (D-012, D-037).
 3. **Where the team runs.** Your Mac, kept awake, to start. It moves to an always-on server at phase 5 (D-013).
 4. **Who presses Merge.** The Project Manager merges into staging, and the Release bot ships to production right after your 👍 (D-014, D-017).

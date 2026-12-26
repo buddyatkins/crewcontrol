@@ -292,7 +292,7 @@
   </div>
   <div class="crew" style="--stage: var(--c-review)">
     <h3>Reviewer</h3><div class="model muted">Opus 5.6 · high · five readers</div>
-    <p>Checks every pull request, tries to break it, and checks what five readers find: correctness, tests, maintainability, design and security. A script scores the code. Runs the full check last, before anything can pass. Adds screenshots to your acceptance pack, and takes them all for an app that isn't online.</p>
+    <p>Checks every pull request, tries to break it, and checks what five readers find: correctness, tests, maintainability, design and security. Security reads only the changes that touch something sensitive, and every finished feature. A script scores the code. Runs the full check last, before anything can pass. Adds screenshots to your acceptance pack, and takes them all for an app that isn't online.</p>
     <div class="never">Never edits the code</div>
   </div>
   <div class="crew" style="--stage: var(--c-release)">
@@ -716,7 +716,7 @@
 
 <h2>Defaults</h2>
 <div class="decisions">
-  <div class="decision"><b>Who writes the code</b>Claude workers, with Codex for two of the Reviewer's five readers. The planned plugin can only stop Claude mid-task.</div>
+  <div class="decision"><b>Who writes the code</b>Claude workers, with Codex for one of the Reviewer's five readers. The planned plugin can only stop Claude mid-task.</div>
   <div class="decision"><b>How spending is capped</b>A percentage of your Claude and Codex plans. No monthly dollar limit.</div>
   <div class="decision"><b>Where the team runs</b>Your Mac, kept awake, to start. An always-on server at phase 5.</div>
   <div class="decision"><b>Who presses Merge</b>The crew: Project Manager to staging, Release bot to production after your 👍.</div>

@@ -1267,6 +1267,19 @@ No script counts the two or keeps the place. The Project Manager goes by the rul
 
 Affects: `bots/shared/screens-first.md`. Changes D-082.
 
+### D-086 · Cheaper readers, and security where it matters
+Accepted · 2026-12-26 · owner
+
+The Reviewer's readers for tests, design and security run on Sonnet 5.6 with medium effort, and maintainability on Sonnet 5.6 with low effort. Correctness runs on Codex `gpt-6.3-astra` with medium effort. The security reader looks only at changes that touch sign-in or permissions, keeping households or accounts apart, private data, calls to a server or another service, text or files from outside, AI calls, secrets, packages, or the rules and build files the crew works by, and at every finished feature as a whole. The same goes for quick fixes and later rounds.
+
+Why: on the first app, over about a day, review took 40% of the crew's Claude use. In 34 security readings the Reviewer upheld a problem in 9, and only one problem was found by no other reader. The owner chose the models.
+
+Watch: the design reader found six of 39 must-fix problems that no other reader did, while it ran on Opus. If problems start to slip through to the finished feature, it's the first one to put back. A finished feature is now the first time security reads most of its code, so its brief says so.
+
+**With the strict rule for Xcode** (D-084), no role of the app may be on Codex until Codex has its starter (D-083). Until then such an app keeps `reader_correctness` on Claude, on what it had. Afterwards it gets the line from `examples/profile.toml`.
+
+Affects: `crewcontrol.py`, `examples/profile.toml`, the Reviewer's soul, `bots/reviewer/readers.md`, `templates/verdict.md`, design.md, design.html, SETUP.md. Changes D-073.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

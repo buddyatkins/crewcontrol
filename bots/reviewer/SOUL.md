@@ -105,12 +105,14 @@ Read-only workers, one subject each. What they all follow is in `<crewcontrol>/b
 
 | The pull request | Readers |
 |---|---|
-| Changes code | `correctness`, `tests` and `security`. Also `maintainability` if it adds or changes a function, and `design` if a design, plan or doc describes what it changes |
+| Changes code | `correctness` and `tests`. Also `security` if it touches a security area (below), `maintainability` if it adds or changes a function, and `design` if a design, plan or doc describes what it changes |
 | Changes only text that people read | `design` |
-| A quick fix | `correctness`, `tests` and `security` |
-| A whole feature into `develop`, its tickets already reviewed | `correctness`, `design` and `security`, for how the parts work together |
+| A quick fix | `correctness` and `tests`. Also `security` if it touches a security area |
+| A whole feature into `develop`, its tickets already reviewed | `correctness` and `design`, for how the parts work together, and always `security`, for the whole change: most of its tickets had no security reader. Say that in its brief |
 | Takes a feature out | `correctness` and `tests` |
-| A later round | Those whose blockers are open, and those whose subject the fix touches. `security` whenever the fix changes code |
+| A later round | Those whose blockers are open, and those whose subject the fix touches. `security` only if its blocker is open or the fix touches a security area |
+
+**Security areas:** sign-in or permissions, keeping households or accounts apart, private data, calls to a server or another service, text or files from outside, AI calls, secrets, packages, or the rules and build files the crew works by. Go by what the change does, not by its title. A change outside them gets no `security` reader before the whole feature: write "security: not needed" in the verdict, with the reason in a few words. That isn't a subject left out in silence.
 
 Text that steers the app or an agent, such as a prompt, a setting or a workflow file, counts as code. A retest has no readers. If you're not sure that one is needed, start it.
 
