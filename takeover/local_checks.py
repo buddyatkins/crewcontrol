@@ -72,6 +72,14 @@ VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 MINUTES = 60    # for each command
 TOO_LONG = "local_checks: stopped, over the time limit"
 FENCED = re.compile(r"sandbox_apply: Operation not permitted|\b(xcodebuild|simctl|xcrun)\b[^\n]*Operation not permitted")
+# The other ways to say that the fence refused a program (xcode_turn/fence.sb). Only a run inside it is searched for these.
+CLOSED = r"(?:xcodebuild|simctl|mcpbridge|mcp-server|devicectl|launchctl|osascript|shortcuts|automator|open)"
+REFUSED = re.compile(rf"(?:/bin/|\b(?:env|nohup|make): ){CLOSED}: Operation not permitted"
+                     rf"|Operation not permitted: ['\"]?(?:/[^\n]*/bin/)?{CLOSED}['\"]?\s*$"
+                     rf"|\bspawn\w* (?:/[^\n]*/bin/)?{CLOSED} EPERM\b"
+                     r"|/xcodebuild [^\n]*failed with exit code 32256\b", re.IGNORECASE | re.MULTILINE)
+# What the queue and the fence say themselves. It stands between the command's output, or behind its last word.
+OURS = re.compile(r"(?:heavy_run|The crew's fence): [^\n]*")
 CODES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\))")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
 # What the output of a failed command says when this Mac is the problem, not the code.
@@ -80,7 +88,7 @@ MACHINE = {"No space left on device": "the disk is full: free some space",
            "database is locked": "something else has a build database open: let it finish",
            "Device is locked": "the device is locked: unlock it",
            "User interaction is not allowed": "the Mac or its keychain is locked: unlock it"}
-TAIL = 4000     # bytes of output searched for those
+TAIL = 4000     # characters at the end of the output searched for those
 MERGE_WAIT = 300    # seconds a pull request that just passed gets to be merged, before the next one runs
 
 
@@ -439,14 +447,29 @@ def run_step(profile, options, command, tree, log, env, seconds, locks, stopped)
     return child.returncode
 
 
+def told_apart(output):
+    """(what the command said, the lines of the queue and the fence). Their advice quotes the very words that are searched for."""
+    return OURS.sub("", output), OURS.findall(output)
+
+
+def fence_refused(said, ours):
+    """Whether the crew's fence stopped something. After a run inside it all of the output counts, because much can come after
+    the refusal. In any other run Xcode's own long output can have such words, and only the end counts."""
+    if any(line.startswith(heavy_run.INSIDE_FENCE) for line in ours):
+        return bool(FENCED.search(said) or REFUSED.search(said))
+    return bool(FENCED.search(said[-TAIL:]))
+
+
 def machine_problem(code, output):
-    """Why a failed command says nothing about the code, or None."""
-    if TOO_LONG in output:
+    """Why a failed command says nothing about the code, or None. output: all of it, with the queue's lines."""
+    said, ours = told_apart(output)
+    end = said[-TAIL:]
+    if TOO_LONG in end:
         return "a command ran over the time limit (checks.minutes in facts.json)"
-    if code == 75 and heavy_run.WITHOUT_SEAT in output:
+    if code == 75 and any(heavy_run.WITHOUT_SEAT in line for line in ours):
         return ("a command used Xcode without the seat, because facts.json doesn't say that it needs Xcode. Correct "
                 "`checks.xcode`, or `xcode` of this side in `checks.sides`")
-    if FENCED.search(output):
+    if fence_refused(said, ours):
         return ("a command needs more than the crew's fence allows. If it uses Xcode, facts.json has to say so in `checks.xcode` "
                 "or `xcode` of its side. If it is Swift, it needs --disable-sandbox")
     if code == 75:
@@ -455,7 +478,13 @@ def machine_problem(code, output):
         return "a command wasn't found or can't be run: install what's missing"
     if code < 0 or 128 < code < 160:
         return f"the command was killed by signal {-code if code < 0 else code - 128}"
-    return next((why for words, why in MACHINE.items() if words in output), None)
+    return next((why for words, why in MACHINE.items() if words in end), None)
+
+
+def overloaded(output):
+    """Whether the queue says so in its last line. A test that prints the same words says nothing about this Mac."""
+    ours = told_apart(output)[1]
+    return bool(ours) and ours[-1].startswith(heavy_run.OVERLOADED)
 
 
 def run_checks(commands, log_path, step):
@@ -470,10 +499,10 @@ def run_checks(commands, log_path, step):
             start = log.seek(0, os.SEEK_END)
             code = step(command, log)
             if code:
-                log.seek(max(start, log.seek(0, os.SEEK_END) - TAIL))
+                log.seek(start)
                 output = log.read().decode(errors="replace")
                 problem = machine_problem(code, output)
-                if not problem and heavy_run.OVERLOADED in output:
+                if not problem and overloaded(output):
                     raise Overloaded("The checks failed while this Mac was overloaded, so that says nothing about the code "
                                      f"yet. Run this again: it then waits until it can run alone. Output: {log_path}")
                 if problem:

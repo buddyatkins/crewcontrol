@@ -632,6 +632,7 @@ The Release bot has its own set-up tickets, so for those read "Release" where th
 | Undone | Architect, for fix tickets |
 | Cancelling | Project Manager, or the Release bot if it's on staging |
 | A milestone is live, and more are to come | Product Owner, who asks the Architect for the next one |
+| Only set-up work, all of it done and no pull request for it | Nobody. Nothing of it can go to staging, so it's finished, or live as before. Not while a card of it waits, a newer plan has no tickets, a cancelled piece has no replacement or another milestone follows. |
 | Live, or dropped | Nobody. It's closed. |
 
 A ticket that isn't finished keeps its own line, even when its idea is already on staging or live.
