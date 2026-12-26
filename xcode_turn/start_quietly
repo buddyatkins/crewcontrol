@@ -3,13 +3,14 @@
 # a simulator asks heavy_run.py first, and waits until no other heavy run is left. Everything else goes straight on.
 # Then it becomes Apple's program, with the same process number, and nothing of this is left.
 
-name=${0##*/}
-rest=$PATH: clean=
-while [ -n "$rest" ]; do        # without any folder where this very file is what would be found, or it would find itself
-  one=${rest%%:*} rest=${rest#*:}
-  [ "$one/$name" -ef "$0" ] || clean=$clean:$one
+# The names begin with _crew_: a variable that the command exported under the same name would reach Apple's program changed.
+_crew_name=${0##*/}
+_crew_rest=$PATH: _crew_clean=
+while [ -n "$_crew_rest" ]; do        # without any folder where this very file is what would be found, or it would find itself
+  _crew_one=${_crew_rest%%:*} _crew_rest=${_crew_rest#*:}
+  [ "$_crew_one/$_crew_name" -ef "$0" ] || _crew_clean=$_crew_clean:$_crew_one
 done
-export PATH=${clean#:}
+export PATH=${_crew_clean#:}
 
 starts() {
   local word before= tool=$1 tests= device= other=
@@ -31,14 +32,14 @@ starts() {
   [ -n "$tests" ] && { [ -n "$device" ] || [ -z "$other" ]; }     # without a destination, it may be one
 }
 
-if [ -n "${CREW_STARTS:-}" ] && starts "$name" "$@"; then
+if [ -n "${CREW_STARTS:-}" ] && starts "$_crew_name" "$@"; then
   : >"$CREW_STARTS/$$" || exit 75
-  looks=${CREW_STARTS_LOOKS:-3000}      # 25 minutes, longer than every limit of heavy_run.py: only if something is broken there
+  _crew_looks=${CREW_STARTS_LOOKS:-3000}      # 25 minutes, longer than every limit of heavy_run.py: only if something is broken there
   until [ -e "$CREW_STARTS/$$.go" ]; do
     # Without heavy_run.py nobody keeps the seat and the queue any more, so no simulator starts.
     kill -0 "$CREW_STARTS_BY" 2>/dev/null || exit 75
-    [ $((looks -= 1)) -gt 0 ] || { echo "heavy_run: no word about the simulator, so it starts all the same" >&2; break; }
+    [ $((_crew_looks -= 1)) -gt 0 ] || { echo "heavy_run: no word about the simulator, so it starts all the same" >&2; break; }
     sleep 0.5
   done
 fi
-exec "$name" "$@"
+exec "$_crew_name" "$@"

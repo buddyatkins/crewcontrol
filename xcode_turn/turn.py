@@ -28,8 +28,9 @@ runs of the queue, and none begins until it has settled (D-092). If one is still
 (`beside`). Those of the previews may stay on together. The one the app is tried in runs without the others: the turn
 switches those off that it started itself, and no others.
 
-One agent has the turn. Nobody gets anything out of it without its number. If somebody waits, it ends after 30
-minutes, or 10 minutes after the last request, and without anybody waiting 30 minutes after that. Begin again then.
+One agent has the turn. Nobody gets anything out of it without its number. If somebody waits for the seat, it ends 10
+minutes after the last request, or after 30 minutes. Its own waiting for other heavy work doesn't count there, but after
+60 minutes in all it ends in any case. Without anybody waiting it ends 30 minutes after the last request. Begin again then.
 """
 
 import argparse
@@ -46,7 +47,7 @@ import sys
 import threading
 import time
 import tomllib
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -61,7 +62,8 @@ import seat  # noqa: E402
 import xcode_mark  # noqa: E402
 from helper_client import Helper, HelperError, SeatTaken  # noqa: E402
 
-LONGEST, QUIET, FORGOTTEN = 30 * 60, 10 * 60, 30 * 60       # seconds
+LONGEST, QUIET, FORGOTTEN = 30 * 60, 10 * 60, 30 * 60       # seconds. The first one without the turn's own waiting
+OUTER = 60 * 60         # with all of it, when somebody waits for the seat
 CONNECT, OPEN, DRAW, RUN = 60, 180, 240, 600                # seconds a request to Apple's service may take
 CALM, PATIENCE = 20, 300        # the load to wait for before a turn and before heavy work from nothing, and the seconds for it
 READY, IDLE, QUIET_FOR, AGAIN = 60, 0.3, 3, 10      # Apple's service has read the project when it uses less than this part of one
@@ -230,6 +232,7 @@ class Turn:
         self.gap = 0            # seconds, the longest between two looks of the watch
         self.tried_again = False
         self.simulators = {}    # {name: number} of those the app was tried in
+        self.stood, self.stands = 0, None       # seconds of its age that it waited, and since when it's waiting now
         self.coming, self.starting, self.beside = None, None, False      # a start that may begin now, one that hasn't settled, and whether one wasn't alone
         self.builds, self.waited = 0, 0         # what heavy() did, and the seconds this turn waited before heavy work
 
@@ -264,6 +267,7 @@ class Turn:
         if stopped:
             return False
         self.started = self.last = time.monotonic()
+        self.stood = 0
         self.apple(lambda: self.helper.ask("connect", CONNECT))
         self.apple(lambda: self.helper.ask("open", OPEN))
         self.until_ready("before the scheme is chosen", stopped=stopped)     # the packages bring schemes of their own
@@ -289,13 +293,24 @@ class Turn:
                 self.log("a long gap between two looks", longest_gap=round(now - looked, 2))
             self.gap, looked = max(self.gap, now - looked), now
 
+    @contextmanager
+    def standing(self):
+        """While the turn waits for other heavy work. That doesn't count as its own time."""
+        self.stands = time.monotonic()
+        try:
+            yield
+        finally:
+            self.stood += time.monotonic() - self.stands
+            self.stands = None
+
     def until_calm(self, what, stopped=(), at_most=None):
         """Wait until the load is low, so one heavy thing doesn't come on top of another. Never for longer than PATIENCE."""
         at_most = PATIENCE if at_most is None else min(PATIENCE, at_most)
         started = time.monotonic()
-        while (load := os.getloadavg()[0]) >= CALM and time.monotonic() - started < at_most and not stopped:
-            if self.ending.wait(1):
-                break
+        with self.standing():
+            while (load := os.getloadavg()[0]) >= CALM and time.monotonic() - started < at_most and not stopped:
+                if self.ending.wait(1):
+                    break
         seconds = round(time.monotonic() - started, 1)
         self.waited += seconds
         self.log("waited for a calm Mac", when=what, seconds=seconds, load=round(load, 1))
@@ -316,8 +331,10 @@ class Turn:
             if start and start.late:        # it has waited long enough, so it goes on, with a place or without
                 place = heavy_run.take_slot(heavy_run.SLOTS_DIR, PLACES)
             else:
-                place = heavy_run.wait_for(heavy_run.Place(heavy_run.SLOTS_DIR, PLACES, gate=not self.starting,
-                                                           tell=lambda what: self.log("the queue", said=what)), None, self.ending)
+                free = heavy_run.Place(heavy_run.SLOTS_DIR, PLACES, gate=not self.starting,
+                                       tell=lambda what: self.log("the queue", said=what))
+                with self.standing():
+                    place = heavy_run.wait_for(free, None, self.ending)
                 if not place:
                     raise Refused("the turn was ended")
                 place = place[0]
@@ -338,8 +355,9 @@ class Turn:
     def alone(self):
         """Before a simulator starts: wait until no other heavy run is left, and let none begin until it has settled."""
         start = heavy_run.Start(heavy_run.SLOTS_DIR)
-        while not start.ready() and not self.ending.wait(1):
-            pass
+        with self.standing():
+            while not start.ready() and not self.ending.wait(1):
+                pass
         seconds = round(start.waited, 1)
         self.waited += seconds
         self.beside = self.beside or start.late
@@ -748,13 +766,15 @@ class Turn:
 
     def over(self, now=None):
         """Why the turn has to end now, or None."""
-        now = now or time.monotonic()
-        quiet, age = 0 if self.working.locked() else now - self.last, now - self.started      # a request may take long
+        now, stands = now or time.monotonic(), self.stands
+        quiet = 0 if self.working.locked() else now - self.last         # a request may take long
+        whole = now - self.started
+        age = whole - self.stood - (now - stands if stands else 0)
         if quiet > FORGOTTEN:
             return "nobody used it"
-        if age <= min(LONGEST, QUIET) or not seat.waiting(self.copy.folder):
+        if whole <= min(LONGEST, QUIET) or not seat.waiting(self.copy.folder):
             return None
-        return "somebody waits" if age > LONGEST or quiet > QUIET else None
+        return "somebody waits" if age > LONGEST or whole > OUTER or quiet > QUIET else None
 
     def serve(self, listening, stopped):
         """Answer one request after the other, until the turn is over."""

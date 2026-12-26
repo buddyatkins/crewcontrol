@@ -217,6 +217,48 @@ class InTheQueue(Folder):
         self.addCleanup(end)
         return run
 
+    def test_a_second_starts_whole_wait_counts_as_waiting(self):
+        """It waits for the first one, before its own turn even comes."""
+        self.put("processes", lambda *_: [(1, 0, "launchd", "x")])
+        starts, asks = heavy_run.Starts(tempfile.mkdtemp(dir=self.home), self.slots, []), []
+        for _ in range(2):
+            run = subprocess.Popen(["sleep", "60"])
+            self.addCleanup(run.wait)
+            self.addCleanup(run.kill)
+            asks.append((starts.folder / "asks" / str(run.pid), run))
+        (first, its), (second, _) = asks
+        first.touch()
+        starts.step()
+        self.assertTrue(first.with_suffix(".go").exists())
+        second.touch()
+        os.utime(second, (time.time() - 100,) * 2)
+        starts.step()
+        self.assertFalse(second.with_suffix(".go").exists())
+        its.kill()
+        its.wait()
+        starts.step()
+        before = heavy_run.waited_for_starts(starts.folder / "asks")
+        starts.step()
+        self.assertTrue(second.with_suffix(".go").exists())
+        after = heavy_run.waited_for_starts(starts.folder / "asks")
+        self.assertGreaterEqual(before, 100)
+        self.assertAlmostEqual(before, after, delta=5)
+
+    def test_apples_program_gets_the_commands_own_variables(self):
+        (self.tools / "xcodebuild").write_text(f'#!/bin/bash\n/usr/bin/env >"{self.did}"\n')
+        (self.home / "bin").mkdir()
+        (self.home / "bin" / "xcodebuild").symlink_to(ROOT / "xcode_turn" / "start_quietly")
+        asks = self.home / "asks"
+        asks.mkdir()
+        given = {name: "mine" for name in ("name", "rest", "one", "clean", "looks", "word", "before", "tool", "tests", "device", "other")}
+        given |= {"CREW_STARTS": str(asks), "CREW_STARTS_BY": str(os.getpid()), "CREW_STARTS_LOOKS": "1"}
+        for words in (["-version"], ["test"]):
+            subprocess.run([str(self.home / "bin" / "xcodebuild"), *words], env={**given, "PATH": f"{self.tools}:/bin"},
+                           capture_output=True, timeout=10, check=True)
+            got = dict(line.split("=", 1) for line in self.done().splitlines())
+            self.assertEqual({name: got.get(name) for name in given}, given)
+            self.assertFalse([name for name in got if name.startswith("_crew_")])
+
     def test_it_never_finds_itself(self):
         for name in ("one", "two"):
             (self.home / name).mkdir()
@@ -399,6 +441,44 @@ class InATurn(Folder):
         self.assertEqual(said["picture"], "x")
         self.assertIn("still going on", said["beside"])
         self.assertTrue(self.logged("waited for other heavy runs")[0]["still_there"])
+
+    def test_a_turns_age_counts_without_its_waiting_but_not_without_end(self):
+        minutes, waits = 60, [1]
+        self.put("waiting", lambda _folder: waits[0], turn.seat)
+        self.one.started = self.one.last = 1000
+        with self.one.working:          # a picture is under way
+            def over(after):
+                return self.one.over(1000 + after * minutes)
+            self.assertEqual((over(29), over(31)), (None, "somebody waits"))
+            self.one.stood = 20 * minutes
+            self.assertEqual((over(49), over(51)), (None, "somebody waits"))
+            self.one.stood, self.one.stands = 5 * minutes, 1000 + 20 * minutes       # and it's still waiting
+            self.assertEqual((over(31), over(59), over(61)), (None, None, "somebody waits"))
+            waits[0] = 0
+            self.assertIsNone(over(61))         # nobody needs the seat
+            waits[0] = 1
+        self.one.stood, self.one.stands = 5 * minutes, None
+        self.assertEqual(self.one.over(1000 + 12 * minutes), "somebody waits")      # nobody used it for 10 minutes
+
+    def test_every_wait_for_other_heavy_work_is_left_out_of_the_age(self):
+        slots = [heavy_run.take(self.slots / f"slot-{number}.lock") for number in (1, 2)]
+        seen = []
+
+        def free():
+            seen.append(self.one.stands)
+            for slot in slots:
+                slot.close()
+        for work in (lambda: self.one.make_room(preview="Phone"), lambda: self.one.heavy(lambda: "x")):
+            before = self.one.stood
+            threading.Timer(1, free).start()
+            work()
+            self.assertIsNotNone(seen[-1])
+            self.assertIsNone(self.one.stands)
+            self.assertGreater(self.one.stood - before, 0.9)
+            self.one.settled(self.one.starting) if self.one.starting else None
+            self.one.coming = None
+            slots[:] = [heavy_run.take(self.slots / f"slot-{number}.lock") for number in (1, 2)]
+        free()
 
     def test_each_try_has_a_session_of_its_own_and_ends_only_that(self):
         names, ended = [], []

@@ -1381,7 +1381,7 @@ Why: a start needs most of a computer for about 40 seconds. Measured alone, 14 t
 - **Both waits end.** A start waits 8 minutes at most for other runs, and then a turn still waits for a calm Mac, 10 minutes together at most. Everybody else waits 10 minutes at most for a start. If none has come on after 10 minutes, as when a long build comes first, others may begin until it does. Whoever goes on because the time is up says so.
 - **Nobody waits for each other.** The order is always the seat, the app's lock, the queue. A start first closes the gate and then looks at who is running. A new run first takes its place and then looks at the gate. If it's closed, it gives its place back before it waits. So does one that waits to run alone. Two runs that both want a start don't count for each other while one of them waits.
 - **A run that is killed or crashes frees everything,** because all of it are locks that macOS lets go of with the process. A command that was still waiting then ends, and starts nothing.
-- **The full check's time limit** stands still while it waits.
+- **The full check's time limit** stands still while it waits. So do a turn's 30 minutes, but if somebody waits for the seat, a turn ends after 60 minutes in any case.
 - **Each try of the app has a session name of its own.** Apple's service refuses a name that was used shortly before, and the crew always gave the same one. It still ends only its own session.
 
 What it costs: a turn keeps the seat while a running check ends, and other runs wait about a minute or two for each start, longer when tests are built first.

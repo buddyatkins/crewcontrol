@@ -284,7 +284,8 @@ class Starts:
                     say(f"heavy_run: other heavy work was still going on after {START_WAIT // 60} minutes, so the simulator "
                         "starts beside it")
                 new = self.asker.with_suffix(".new")
-                new.write_text(f"{self.start.waited:.1f}")
+                # Since its question, because it may have waited for an earlier start before this one's turn came.
+                new.write_text(f"{max(0, time.time() - self.asker.stat().st_mtime):.1f}")
                 new.rename(self.asker.with_suffix(".go"))
                 return
         elif not self.start.over(working):
