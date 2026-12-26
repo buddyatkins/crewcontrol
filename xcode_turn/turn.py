@@ -80,11 +80,18 @@ def git(folder, *command):
 
 # outside the fence: the program that keeps the turn
 
+class Ending(threading.Event):
+    """An event that the queue's own waiting understands too."""
+    def __bool__(self):
+        return self.is_set()
+
+
 class Turn:
     def __init__(self, copy, table, folders=None):
         self.copy, self.table, self.folders = copy, table, folders
         self.number, self.helper, self.watch = secrets.token_hex(8), None, None
-        self.device, self.checked, self.ending = None, None, threading.Event()
+        self.device, self.checked, self.ending = None, None, Ending()
+        self.working = threading.Lock()     # one request at a time, but it can always be ended
         self.started = self.last = time.monotonic()
         self.pictures = copy.folder / "pictures" / datetime.now().strftime("%Y-%m-%d-%H%M%S")
         self.count, self.lost = 0, False
@@ -131,7 +138,9 @@ class Turn:
 
     def heavy(self, work):
         """The same, with a place in the queue, so kit and server checks can go on beside a turn that only thinks."""
-        place = heavy_run.wait_for(lambda: heavy_run.take_slot(heavy_run.SLOTS_DIR, PLACES), None, [])
+        place = heavy_run.wait_for(lambda: heavy_run.take_slot(heavy_run.SLOTS_DIR, PLACES), None, self.ending)
+        if not place:
+            raise Refused("the turn was ended")
         try:
             started = time.monotonic()
             return self.apple(work), round(time.monotonic() - started, 2)
@@ -257,13 +266,22 @@ class Turn:
         if request.get("turn") != self.number:
             raise Refused("somebody else has the turn. Start your own, and it waits for its place in the line")
         if what == "end":
-            self.ending.set()
+            self.interrupt()
             return {"ended": True}
         todo = {"picture": self.picture, "run": self.run_app, "do": self.interact, "mac": self.run_mac,
                 "stop": lambda: self.stop_app() or {"stopped": True}}.get(what)
         if not todo:
             raise Refused("that isn't something a turn does")
         return todo(**given)
+
+    def interrupt(self):
+        """End the turn, also in the middle of a build. The helper then drops Apple's connection, and answers whoever
+        is still waiting for a picture."""
+        self.ending.set()
+        if self.working.locked() and not self.lost:
+            self.lost = True
+            with suppress(HelperError):
+                self.helper.send("disconnect")
 
     # its life
 
@@ -290,44 +308,57 @@ class Turn:
                 line, _ = listening.accept()
             except TimeoutError:
                 continue
-            with line:
-                line.settimeout(10)
-                said = {}
-                try:
-                    request = json.loads(door.read_line(line))
-                    if request.get("do") == "state":
-                        said = {"going_on": True, "waiting": seat.waiting(self.copy.folder)}
-                    else:
-                        started = time.monotonic()
-                        try:
-                            said = self.answer(request)
-                        finally:
-                            if request.get("turn") == self.number:
-                                self.last = time.monotonic()
-                                self.log(request.get("do"), given=request.get("given"), said=said or "refused",
-                                         seconds=round(time.monotonic() - started, 2))
-                except (Refused, HelperError, ValueError, OSError, LookupError, TypeError, AttributeError,
-                        subprocess.TimeoutExpired) as error:
-                    said = {"refused": str(error) or type(error).__name__}
-                    if isinstance(error, HelperError) and re.search("no answer|ended", str(error)):
-                        said["turn"], self.lost = "over", True      # Apple's service may still be at it
-                        self.ending.set()
-                with suppress(OSError):
-                    line.settimeout(10)
-                    line.sendall(json.dumps(said).encode() + b"\n")
+            threading.Thread(target=self.talk, args=(line,), daemon=True).start()
         return "it was ended" if self.ending.is_set() else "it was stopped"
+
+    def talk(self, line):
+        """One request and its answer."""
+        with line:
+            line.settimeout(10)
+            try:
+                request = json.loads(door.read_line(line))
+                what = request.get("do")
+                if what == "state":
+                    said = {"going_on": True, "waiting": seat.waiting(self.copy.folder)}
+                elif what == "end":
+                    said = self.answer(request)
+                else:
+                    with self.working:
+                        said = self.work(request)
+            except (Refused, ValueError, OSError, AttributeError) as error:
+                said = {"refused": str(error) or type(error).__name__}
+            with suppress(OSError):
+                line.sendall(json.dumps(said).encode() + b"\n")
+
+    def work(self, request):
+        started, said = time.monotonic(), {}
+        if self.ending:
+            raise Refused("the turn was ended")
+        try:
+            said = self.answer(request)
+        except (Refused, HelperError, ValueError, OSError, LookupError, TypeError, AttributeError,
+                subprocess.TimeoutExpired) as error:
+            said = {"refused": str(error) or type(error).__name__}
+            if isinstance(error, HelperError) and re.search("no answer|ended", str(error)):
+                said["turn"], self.lost = "over", True      # Apple's service may still be at it
+                self.ending.set()
+        if request.get("turn") == self.number:
+            self.last = time.monotonic()
+            self.log(request.get("do"), given=request.get("given"), said=said, seconds=round(self.last - started, 2))
+        return said
 
     def finish(self, why):
         """Close everything Apple's service has open, and only then free the seat."""
         if not self.helper:
             return
+        self.interrupt()
+        self.working.acquire(timeout=30)        # whoever was waiting for a picture has an answer now
         if not self.lost:       # one that doesn't answer isn't asked politely
             with suppress(HelperError, OSError):
                 self.stop_app()
                 self.helper.tool("XcodeCloseWorkspace", 30)
         with suppress(HelperError, OSError):
             self.helper.ask("disconnect", 20)
-        self.ending.set()
         left = None
         try:
             seat.clean(self.copy.folder, self.folders)

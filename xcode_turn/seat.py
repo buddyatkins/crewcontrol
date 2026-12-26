@@ -167,10 +167,13 @@ def devices(table):
 
 
 def crew_folders(folder=FOLDER):
-    """Where the crew's agents work. A seat somewhere else is a test's, and looks only at its own folder."""
-    if Path(folder) != FOLDER:
-        return [Path(folder)]
-    return [Path.home() / ".crewcontrol", Path.home() / "orca" / "workspaces"]
+    """Where the crew's agents work: its own folder, and what the file `folders` beside the seat lists. Not all of
+    Orca's workspaces, because the owner works there too. A seat somewhere else is a test's, and sees only itself."""
+    folders = [Path(folder) if Path(folder) != FOLDER else Path.home() / ".crewcontrol"]
+    try:
+        return folders + [Path(one).expanduser() for one in json.loads((Path(folder) / "folders").read_text())]
+    except (OSError, ValueError, TypeError):
+        return folders
 
 
 # stopping and cleaning

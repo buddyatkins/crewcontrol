@@ -79,7 +79,7 @@ sys.path[:0] = {paths!r}
 import seat, turn
 seat.XCRUN, seat.EVERY = [{here!r} + "/xcrun"], 0.2
 turn.KEEPER = [sys.executable, __file__]
-turn.DRAW, turn.QUIET, turn.LONGEST = 2, {quiet}, 60
+turn.DRAW, turn.QUIET, turn.LONGEST = 5, {quiet}, 60
 turn.heavy_run.SLOTS_DIR = turn.Path({here!r}) / "slots"
 sys.exit(turn.main(["--folder", {here!r}, *sys.argv[1:]] if sys.argv[1] != "keep" else None))
 '''
@@ -260,6 +260,19 @@ class ATurn(unittest.TestCase):
             os.kill(pid, signal.SIGKILL)
             self.assertTrue(self.free())
             self.assertIn("refused", self.turn("picture", number, "Page.swift", "--device", "iphone"))
+
+    def test_a_turn_can_be_ended_in_the_middle_of_a_picture(self):
+        number = self.start()
+        (self.folder / "mode").write_text("silent")
+        busy = self.turn("picture", number, "Page.swift", "--device", "iphone", background=True)
+        self.assertTrue(until(lambda: "RenderPreview" in "".join(self.lines("heard"))))
+        started = time.monotonic()
+        self.assertEqual(self.turn("end", number), {"ended": True})
+        self.assertIn("refused", json.loads(busy.communicate(timeout=10)[0]))
+        self.assertTrue(self.free())
+        self.assertLess(time.monotonic() - started, 9)
+        (self.folder / "mode").write_text("")
+        self.assertIn("turn", self.turn("state") | {"turn": self.start()})
 
     def test_a_service_that_doesnt_answer_ends_the_turn(self):
         number = self.start()

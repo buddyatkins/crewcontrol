@@ -141,6 +141,14 @@ class Seat(WithSeat):
         self.assertEqual(order.read_text().split(), ["check", "fix", "screen"])
         self.assertEqual(seat.waiting(self.folder), 0)
 
+    def test_only_the_listed_folders_are_the_crews(self):
+        self.folder.mkdir()
+        self.assertEqual(seat.crew_folders(self.folder), [self.folder])
+        (self.folder / "folders").write_text('["/a/crew/app"]')
+        self.assertEqual(seat.crew_folders(self.folder), [self.folder, Path("/a/crew/app")])
+        with mock.patch.object(seat, "FOLDER", self.folder):
+            self.assertEqual(seat.crew_folders(self.folder), [Path.home() / ".crewcontrol", Path("/a/crew/app")])
+
     def test_leaves_the_line_when_stopped(self):
         held = seat.take(self.folder, "me")
         stopped = []
