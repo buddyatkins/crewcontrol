@@ -8,6 +8,7 @@ puts it in the page's order.
 - What needs the owner is an open card in the ledger, never a guess.
 - A fact with no source is left out, never filled in.
 - Nothing is called stale while the crew is stopped or a source is down.
+- Work on hold is paused, never stale or stuck, until its hold runs out (scripts/hold.py).
 
 Times in the picture are milliseconds, as browsers count them.
 """
@@ -316,8 +317,10 @@ def draw(readings, profile, now, midnight, memory):
 
     # The roll call: one row for each idea and ticket the ledger knows
     workers = (orca or {}).get("workers")
-    call = Calls(events, github, workers, profile, datetime.fromtimestamp(now / 1000, timezone.utc))
-    rows, board = call.rows(), call.board
+    moment = datetime.fromtimestamp(now / 1000, timezone.utc)
+    call = Calls(events, github, workers, profile, moment)
+    rows, board = [row for row in call.rows() if row["step"] != "hold"], call.board     # a late hold is no work of its own
+    holds = {h.id: h for h in call.holds}
     mains = getattr(board, "mains", {})
     by_ticket = {row["ticket"]: row for row in rows if row["ticket"]}
     main, quick = {}, {}        # slug -> its own row, and its quick fix's when there's something else too
@@ -471,6 +474,7 @@ def draw(readings, profile, now, midnight, memory):
         row = call.ticket(call.ideas.get(slug) or roll_call.Idea(slug), key)
         if row["step"] == "not_started":
             row |= {"step": "building", "holder": "Builder"}
+        call.put_on_hold(row)
         call.judge(row)
         row |= {"stalled": False, "since": row["since"] if call.ticket_lines(key) else None}
         extra[key] = by_ticket[key] = row
@@ -562,14 +566,16 @@ def draw(readings, profile, now, midnight, memory):
                 roll_call.LIVE_FOR if row["running"] else row["patience"])
             return "stale", min(ms(began) or ms(row["since"]) or now, now), None
         mine, wait = crew_of(row), why(row["wait"])
-        agents, certain = crew.on_it(row, mine, len(held.get(mine, ())) == 1)
-        if crew.known and (wait is None or str(row["wait"]).startswith("the crew is ")):
+        agents, certain = crew.on_it(row, mine, not row["hold"] and len(held.get(mine, ())) == 1)
+        if crew.known and (wait is None or row["hold"] or str(row["wait"]).startswith("the crew is ")):
             at_work = crew.busy(agents)
             if at_work and certain:
                 return "working", crew.since(at_work), None
             worker = row["worker"]
             if not agents and worker and worker["liveness"] == "live" and worker["working"]:
                 return "working", ms(row["since"]), None
+        if row["hold"]:
+            return "paused", ms(holds[row["hold"]].start), holds[row["hold"]].reason
         wait = wait or blocked_by(row) or ("Its checks are running" if checking(row) else None)
         if wait:
             return "waiting", ms(row["asked"]), wait
@@ -586,7 +592,11 @@ def draw(readings, profile, now, midnight, memory):
     def facts(row):
         how, since, wait = healths.get(row["id"], (None, None, None))
         return {"step": row["step"], "say": said(row), "holder": crew_of(row), "health": how, "healthSince": since,
-                "wait": wait}
+                "wait": wait, "late": how == "paused" and late(row["hold"])}
+
+    def late(name):
+        """Is this pause taking longer than planned?"""
+        return holds[name].overdue(moment)
 
     # Tickets under way
     live = []
@@ -634,7 +644,7 @@ def draw(readings, profile, now, midnight, memory):
             entry["say"] = {BUILD: "Checks failed, being fixed", CHECK: "Checks running"}.get(entry["stage"], entry["note"])
         if entry["stage"] == BUILD and row["step"] == "with_architect" and called:
             entry["say"] = "The last try failed"
-        if pr and pr.get("conflict") and entry["stage"] != BUILD:
+        if pr and pr.get("conflict") and entry["stage"] != BUILD and entry["health"] != "paused":
             entry |= {"stuck": "Merge conflict", "since": seen("conflict:" + key),
                       "helper": "Builder fixing" if key in active else None}
         elif entry["health"] == "stale" and entry["stage"] == BUILD and row["holder"] == "Builder" \
@@ -674,6 +684,8 @@ def draw(readings, profile, now, midnight, memory):
             elif key in idea_.unapproved if idea_ and key in board.tickets else \
                     slug not in approved and features[slug].get("documented"):
                 why_held = "Plan not approved yet"
+            elif key in by_ticket and by_ticket[key]["hold"]:
+                why_held = f"Paused: {holds[by_ticket[key]['hold']].reason}"
         return {"id": key, "title": title_of(key), "done": key in done, "at": done.get(key),
                 "after": [k for k in row["after"] if k not in gone and k not in mains and k != key],
                 "url": linear.get(key, {}).get("url"), "held": why_held}
@@ -691,7 +703,7 @@ def draw(readings, profile, now, midnight, memory):
     def rolled_up(slug):
         """An idea being built goes as well as its tickets do."""
         mine = [healths[row["id"]] for row in active_rows if row["ticket"] and row["idea"] == slug]
-        for how in ("working", "stale", "quiet", "waiting"):
+        for how in ("working", "stale", "quiet", "paused", "waiting"):
             found = [entry for entry in mine if entry[0] == how]
             if found:
                 return min(found, key=lambda entry: entry[1] or now)
@@ -710,7 +722,7 @@ def draw(readings, profile, now, midnight, memory):
                  "live": bool(live_at[slug]), "at": live_at[slug],
                  "back": bool(live_at[slug]) and not built and bool(tickets) and not (idea_ and idea_.more),
                  "step": None, "say": "Not recorded yet", "holder": None, "health": None, "healthSince": None, "wait": None,
-                 "kind": "bug" if bugs[-1:] == ["bug_accepted"] or idea_ and idea_.phase is None and idea_.fix else "idea",
+                 "late": False, "kind": "bug" if bugs[-1:] == ["bug_accepted"] or idea_ and idea_.phase is None and idea_.fix else "idea",
                  "cancelling": bool(row) and row["step"] == "cancelling", "more": bool(idea_ and idea_.more),
                  "undone": bool(row) and row["step"] == "undone" or designs.get(slug, {}).get("undone") is True}
         if row:
@@ -719,12 +731,14 @@ def draw(readings, profile, now, midnight, memory):
                 entry["at"] = ms(row["since"])
             if grouped(row):
                 entry |= dict(zip(("health", "healthSince", "wait"), rolled_up(slug)))
+                entry["late"] = entry["health"] == "paused" and any(
+                    r["hold"] and r["idea"] == slug and late(r["hold"]) for r in by_ticket.values())
         drawn.append(entry)
     if unplanned:
         drawn.append({"name": "Upkeep", "slug": "", "upkeep": True, "open": False, "live": False, "at": None,
                       "back": False, "tickets": [ticket({"key": k, "title": "", "after": []}, None) for k in unplanned],
                       "step": None, "say": "Upkeep", "holder": None, "health": None, "healthSince": None, "wait": None,
-                      "kind": "idea", "cancelling": False, "undone": False, "more": False})
+                      "late": False, "kind": "idea", "cancelling": False, "undone": False, "more": False})
     names = {f["slug"]: f["name"] for f in drawn}
 
     # The release line holds one feature. The rest wait for the place.
@@ -844,6 +858,9 @@ def draw(readings, profile, now, midnight, memory):
             how, since = "working", min([crew.since(at_work) or now, *at["working"]])
         elif at["quiet"]:
             how, since = "quiet", max(at["quiet"])
+        elif paused := [healths[row["id"]][1] for row in active_rows if crew_of(row) == name and row["step"] != "not_started"
+                        and healths[row["id"]][0] == "paused"]:
+            how, since = "paused", min(paused)      # all it has is on hold
         return {"state": how, "since": since, "chat": name in crew.bots}
 
     def incident():
@@ -866,6 +883,8 @@ def draw(readings, profile, now, midnight, memory):
         return {"id": row["id"], "what": f"{name}: {what[:1].lower()}{what[1:]}", "holder": crew_of(row),
                 "since": healths[row["id"]][1], "crew": crew_of(row)}
 
+    everything_held = next((h for h in call.holds if not h.design and not h.tickets and h.active(moment)), None) \
+        if state in ("working", "wrapping_up") else None
     refused = events[-1] if events and events[-1]["event"] == "policy_refused" else None
     refused = refused and now - (ms(refused.get("ts")) or 0) < REFUSED and text(refused.get("reason"))
     upkeep = [i for key, i in linear.items() if key not in owner and key not in gone and key not in mains]
@@ -876,6 +895,8 @@ def draw(readings, profile, now, midnight, memory):
         "crews": {name: switch(name) for name in BOTS},
         "design": max(drafts)[1] if drafts else None,
         "plan": planning[0] if planning else None,
+        "paused": everything_held and {"why": everything_held.reason, "since": ms(everything_held.start),
+                                       "late": late(everything_held.id)},
         "release": release, "queue": queue, "incident": incident(), "ledger_problem": problem,
         "stale": sorted((stuck(row) for row in active_rows if healths[row["id"]][0] == "stale"), key=lambda s: s["since"]),
         "lastLive": {"name": names[newest[1]], "at": newest[0]} if newest else None,

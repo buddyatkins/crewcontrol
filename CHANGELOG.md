@@ -8,6 +8,14 @@ Newest first. Each entry names the decisions it applies.
 - **It protects less than the daily approval.** Another program signed the same way would be let in too. `--back` returns to the strict way.
 - The command for the unsigned helper now really renews an approval that still counts. Before, it said it was done and had renewed nothing.
 
+## 2026-12-26 · Paused on purpose looks different from stale
+
+- Work that the crew holds on purpose shows as "Paused" in crew view, in a calm color, with the reason and since when. It's never red, and nobody is woken about it (D-088).
+- `scripts/hold.py` records a hold on tickets, a feature or the whole project, with a time to look again. After that time whoever set it is reminded, and two hours later the hold covers nothing.
+- An incident, a question for the owner and work that is really stuck show as before.
+- **Do this:** run `./setup --yes`, because the instructions of the Product Owner, the Project Manager, the Builder and the Architect changed.
+- Not tried live yet (T21).
+
 ## 2026-12-26 · Correctness on Codex whenever the Xcode lock allows it
 
 - While the Xcode lock is on, a reader can run on another model, and it goes back by itself when the lock is off (D-087).

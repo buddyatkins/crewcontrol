@@ -172,6 +172,16 @@ b{font-weight:700}
 .tok .fix{color:var(--backInk);font-weight:700}
 .tok .arch{color:var(--planInk);font-weight:700}
 .tok .m b.lg{color:var(--amber)}
+.tok .m b.pause,.rt .sub.pause,#clear .tag.pause{background:var(--pauseSoft);color:var(--pauseInk);font-weight:700;border-radius:3px;padding:0 .5em}
+.tok .m b.pause{display:flex;align-items:baseline}
+.tok .m b.pause .pz{flex:none}
+.tok.calm .t .for{font-size:var(--f2);font-weight:500;letter-spacing:0;margin-left:.8em}
+.tok.calm.short .mm{display:none}
+.tok .m b.pause .cut{max-width:calc(400px*var(--s))}
+#clear .tag.pause{padding:.3em .9em;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+#clear .tag.pause .pz{width:.72em;height:.72em}
+.rt .sub.pause{justify-self:start;max-width:calc(560px*var(--s));overflow:hidden;text-overflow:ellipsis}
+.feat .note.cut{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tok .t .new{margin-left:.6em;vertical-align:.08em;display:inline-block;letter-spacing:0}
 .tok .new{font-style:normal;color:var(--bg);background:var(--track);font-weight:700;font-size:15px;line-height:1.16;padding:0 .5em;border-radius:3px}
 .tok .flag{display:none}
@@ -313,6 +323,12 @@ body:not(.phone) #rel .sub{display:block;max-width:calc(158px*var(--s));overflow
 .phone .tok.stuck .m{grid-row:2}
 .phone .tok.stuck .flag b{grid-row:3;grid-column:1}
 .phone .tok.stuck .flag small{grid-row:4;grid-column:1}
+.phone .tok.calm .txt{grid-template-rows:var(--a) auto;width:calc(100vw - 36px)}
+.phone .tok.calm .m{flex-wrap:wrap;gap:3px 11px}
+.phone .tok.calm .pause{white-space:normal}
+.phone .tok.calm .cut{max-width:none}
+.phone #clear .tag.pause{max-width:100%;white-space:normal}
+.phone .rt .sub.pause{max-width:62vw;white-space:nowrap}
 .phone #next{flex-direction:column;gap:10px}
 .phone #next .q{flex-direction:column;gap:9px}
 .phone #next .q::before{left:6px;right:auto;top:8px;bottom:26px;width:4px;height:auto}
