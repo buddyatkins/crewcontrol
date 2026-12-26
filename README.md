@@ -116,6 +116,7 @@ AI agents working in this repository start with [AGENTS.md](AGENTS.md).
 | `idea.py` | Which Product Owner chat an idea belongs to, and where every idea stands |
 | `card.py` | Records the cards you get and your answers |
 | `crew_state.py` | Whether the crew is working, wrapping up or stopped |
+| `hold.py` | Work held on purpose: why, and when to look again |
 | `roll_call.py` | Where everything was last saved, who has it, and what has stalled |
 | `review_waiting.py` | Finds missed reviews |
 | `code_score.py` | Scores a change: tested lines, complexity, copied code |

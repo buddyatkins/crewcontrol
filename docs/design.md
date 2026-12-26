@@ -638,6 +638,7 @@ A ticket that isn't finished keeps its own line, even when its idea is already o
 
 - **When it's a stall.** Nothing has happened for `stall_minutes` (default 20). Designing and planning get 45 minutes and a review 60, because they take longer.
 - **When it isn't.** A card is waiting for you, even if it's for a ticket this one depends on; you're changing the idea, and its new plan isn't approved yet; you answered "Wait" on a quick fix less than 2 hours ago; an approved release is held up by a serious incident; a worker is running (for up to 2 hours), the ticket or feature is waiting its turn, or the crew isn't working.
+- **On hold.** Work that has to wait on purpose is recorded with `scripts/hold.py`: tickets, a feature or the whole project, with a reason and a time to look again (D-088). It isn't a stall, and its time on hold doesn't count. Crew view shows it as paused. Past its time, the roll call wakes whoever set it, and two hours later it covers nothing. It never covers an incident or its quick fix, a question for you, or a release that's going live.
 - **A mistake in the settings.** If a profile can't be read, nothing of that project starts, and the roll call wakes the Project Manager to correct it.
 - **Look twice.** After a restart, Orca itself continues the chats that were interrupted. So a stall counts only when it was already seen at the same save point at least 5 minutes earlier. The first look starts again if the checks were interrupted for more than 15 minutes, or if the worker or the crew changed state. Otherwise two workers could end up in one worktree.
 - **Can't tell means don't touch.** A worker whose state Orca can't confirm is left alone. If GitHub or Orca can't be reached, the roll call says so and wakes nobody.
@@ -661,6 +662,8 @@ The crew is always in one of three states: `working`, `wrapping_up` or `stopped`
   4. takes a roll call, waits 5 minutes and looks again;
   5. sends one message for each step without a live worker or an active chat.
 - **Power cut.** The state is still `working`, so the two roll-call automations do the same without you.
+
+A hold is something else: chosen work waits while the crew stays `working`. See [The roll call](#the-roll-call).
 
 A bot woken while the crew isn't working starts nothing new. The save point keeps the work. The exceptions are the Monitor and the Release bot during a P0 or P1 incident, if the computer is still on. Don't count on that: with the computer off, nobody is watching.
 
@@ -905,6 +908,7 @@ Add `.crewcontrol/` to the project's `.gitignore`.
 | `dropped` | Product Owner before G2, Project Manager while building, Release bot once on staging | An idea is cancelled |
 | `live_announced` | Product Owner | The **It's live** card is sent |
 | `nudged` | The bot that chases | Just before chasing a stalled step |
+| `hold_started`, `hold_extended`, `hold_ended` | Project Manager or Product Owner, through `scripts/hold.py` | Work waits on purpose, needs longer, or goes on |
 | `ledger_repaired` | `scripts/ledger.py repair` | A damaged line was moved out |
 
 **Every card leaves a trace.** A card that waits for you is recorded in the ledger when it's sent and when you answer, through `scripts/card.py`. That's how crew view knows what needs you. Orca lets a bot list only its own questions, so nothing else can show them all.
@@ -1066,6 +1070,7 @@ crewcontrol/
   scripts/ledger.py      adds a save point, repairs the ledger, keeps Linear matching
   scripts/roll_call.py   finds every last save point, and what has stalled
   scripts/crew_state.py  working, wrapping up or stopped
+  scripts/hold.py        work held on purpose, with a reason and a time to look again
   scripts/save_docs.py   saves a design and its plan to GitHub
   scripts/projects.py    which apps are on this computer, and whether each has a Linear workspace of its own
   scripts/fresh_code.py  a read-only copy of the app's newest code, for the bots that read it

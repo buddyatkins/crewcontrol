@@ -25,5 +25,6 @@ Messages to the Architect go to the idea's own chat (see Handoffs in your soul).
 | `merged_not_recorded` | Compare GitHub with the ledger (Roll call in your soul). For production: `@Release` "Carry on: `<pull request link>`". |
 | `check_github` | Look up that pull request on GitHub. Merged: record it. Closed unmerged: `@Builder` "Carry on: `<KEY>`". |
 | `incident` | `@Monitor` "Carry on: `<incident id>`". It says whether to undo, ask for a quick fix or close it. |
+| `hold` | A hold you set is past its time. No nudge. Is the reason gone? End it and post "Carry on: `<KEY>`" for each piece. Otherwise extend it. See On hold in your soul. |
 | `cancelling` | Carry on with Cancelling in your soul, from the first step that isn't done. |
 | `answered` | The owner answered and nothing followed, so the Product Owner's message may be lost. The answer is in the ledger's `card_answered` line. A Blocked answer or a Set-up step: act on it now (see Handoffs in your soul). An approval: ask `@ProductOwner` to record it. "Not quite…": if the Product Owner hasn't told you where it went, ask it. If it is with the Architect, `@Architect` "Carry on: `<slug>`", with the owner's words. |
