@@ -2,6 +2,16 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · Optional parts, so the crew fits any kind of app
+
+- What only some apps need is now an optional part in `components/`: looking at a website, building Apple apps, a rough page early, and the lock for Xcode. An app has none until its owner says yes (D-090).
+- The Product Owner notices what fits, asks, and guides the owner through the set-up one step at a time. Any bot can suggest a part to it.
+- A rough page early works for any app with a screen. Tickets then say "Screen: yes" or "no".
+- The rules for Xcode, simulators and Swift are out of the workers' and the Reviewer's general instructions. Only an app with those parts gets them.
+- **Do this:** run `./setup --yes`, because the instructions of the Product Owner, the Architect and the Reviewer changed.
+- **Do this for an existing Apple app, at the same moment:** `python3 scripts/components.py set <profile> apple on`, and with the Xcode lock also `one-xcode on`. Without it, its workers don't get those rules.
+- Not tried live yet, and not on a website.
+
 ## 2026-12-26 · Apple's approval for the crew's helper can last
 
 - One command signs the helper with the owner's developer certificate, puts it in, and has Apple's service allow it and the crew's copy of the app without an end date. If anything fails, it puts the helper from before back. Nothing changes until the owner runs it (D-089).

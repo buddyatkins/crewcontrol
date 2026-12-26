@@ -11,6 +11,12 @@
 - The app's code: `python3 <crewcontrol>/scripts/fresh_code.py --profile <profile>` prints the folder of a fresh, read-only copy of `<staging>`. Add `--production` for `<production>`. The code in the project folder itself isn't kept up to date. Nobody edits or commits in the copies.
 - Specs and plans are saved on the branch `design/<slug>`. The first ticket's worker brings them into its own pull request.
 
+## Components
+
+Optional parts of CrewControl that the owner said yes to, or no. Before any work, run `python3 <crewcontrol>/scripts/components.py rules <profile>` and read each file it prints. Those rules win over your other instructions where the two differ, never over the block list, a limit or an approval. Give their full paths to every worker and reader you start.
+
+`python3 <crewcontrol>/scripts/components.py list <profile>` shows the others. If one that isn't on would help this app, or the work can't go on without it, tell the Product Owner once: "Optional part: `<name of the part>`", with the reason. Never set one up unasked. On "Optional parts changed", read this again. The Project Manager passes that on to the Builder, the Reviewer and the Release bot.
+
 ## Where it's online
 
 Nowhere yet. Hosting comes with the first plan, and the owner chooses it. Until the profile has its `[environments]` filled in:

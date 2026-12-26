@@ -52,9 +52,8 @@ For an app divided into sides, such as server and app, `local_checks.py` runs on
 
 **What you start yourself to try a change** goes through `heavy_run.py` too, and so does what a reader or a script of yours starts: building the app or a Swift package, its tests, a simulator, a browser, a UI test.
 
-- **One simulator at a time.** A run with a simulator or the screen gets `--exclusive`. Two devices, such as an iPhone and an iPad, are two runs, or one script that finishes and shuts down the first before it starts the second. Never put `&` behind a simulator test, name two devices in one command, or let Xcode test in parallel: add `-parallel-testing-enabled NO`.
-- A script counts as one run, whatever it starts. Build in one run, without `--exclusive`, and test in the next.
-- With the seat on, an app build, a simulator or the Mac app takes `--xcode --ticket <KEY>` instead of `--exclusive`, and `--xcode --feature <slug>` for a whole feature. It's on when the file `~/.crewcontrol/xcode/on` exists. Then Xcode's tools don't start in any other way, only the commands that the app's facts name run with it, and Swift needs `--disable-sandbox`. `local_checks.py` takes the seat by itself.
+- A run that uses a simulator, a browser, the screen or anything else only one run may use gets `--exclusive`.
+- **What this kind of app needs** is in the files that `python3 <crewcontrol>/scripts/components.py rules <profile>` prints. Read them before you try or check anything, and give their full paths to your readers.
 - "heavy_run: stopped, because…" means it broke this rule. Correct the command. It says nothing about the change.
 
 ## Crew state

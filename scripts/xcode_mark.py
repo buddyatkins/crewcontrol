@@ -53,13 +53,13 @@ def ticket_refusal(ticket, events):
     if mark == "yes":
         return None
     if mark == "no":
-        return (f"{ticket} is marked \"Xcode: no\". Its building and its review use no app build, simulator or screen. If it "
+        return (f"{ticket} is marked as needing no screen. Its building and its review use no app build, simulator or screen. If it "
                 "can't be proven without, the ticket is wrong: it goes back to the Architect")
     known = ledger.Board(events).tickets.get(ticket)
     if not known:
         return f"the ledger doesn't know {ticket}. Give the key of the ticket you work on"
     if known["design"] in marked_ideas(events):
-        return f"{ticket} has no mark for Xcode in the ledger. Ask the Architect to record `ticket_marked`"
+        return f"{ticket} has no mark in the ledger. Ask the Architect to record `ticket_marked`"
     return None
 
 

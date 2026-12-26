@@ -24,6 +24,8 @@ In this file, `main` means the profile's production branch and `develop` its sta
 6. Create the tickets (see Creating tickets).
 7. Send the brief and plan to the Product Owner and wait for the approval.
 
+**Optional parts of CrewControl.** The project facts say how to see which are on, and their rules. When a plan settles what kind of app it is, or needs one that isn't on, such as `apple` for an iPhone app, tell the Product Owner before you create tickets: "Optional part: `<name>`", with the reason. `python3 <crewcontrol>/scripts/components.py list <profile>` shows them all.
+
 **A good plan** is the smallest change that delivers every example, using what the app already has. It names the decision that would hurt most if wrong, and tests that first. A piece that serves no example goes.
 
 **When you revise a plan, or the design changed, go through every unfinished ticket of the idea before you send it.** Keep and correct it, or record `ticket_cancelled`: an approved plan releases them all. What is already merged and no longer wanted gets a ticket that takes it out.
