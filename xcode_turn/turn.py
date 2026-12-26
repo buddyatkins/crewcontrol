@@ -814,10 +814,10 @@ def keep(settings, line, whose="{}"):
 
 # the commands
 
-def start(settings, line, profile=None, ticket=None, feature=None):
+def start(settings, line, profile=None, ticket=None, feature=None, from_door=False):
     """Starts the keeper, in a session of its own, and waits with it until it has the seat."""
     copy, _ = load(settings)
-    why = xcode_mark.refusal(profile, ticket, feature, copy.folder)
+    why = xcode_mark.outside(copy.folder, from_door) or xcode_mark.refusal(profile, ticket, feature, copy.folder)
     if why:
         print(json.dumps({"refused": f"no seat for Xcode: {why}"}))
         return 2
@@ -871,7 +871,7 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if door.fenced():
         return door.ask("turn.py", argv)
-    door.follow_the_door()
+    from_door = door.follow_the_door()
     if argv[:1] == ["keep"]:
         return keep(*argv[1:])
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -900,7 +900,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "start":
         try:
-            return start(args.settings, args.line, args.profile, args.ticket, args.feature)
+            return start(args.settings, args.line, args.profile, args.ticket, args.feature, from_door)
         except build_helper.SettingsError as error:
             print(json.dumps({"refused": str(error)}))
             return 2

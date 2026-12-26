@@ -19,6 +19,15 @@ import projects  # noqa: E402
 SWITCH = "marks"
 
 
+def outside(seat_dir, from_door):
+    """Why whoever asks can't have the seat: once the crew works this way, only the door hands work on, and the door
+    looks whether macOS really keeps the caller inside the fence (D-084). None when it's fine."""
+    if from_door or not (Path(seat_dir) / SWITCH).exists():
+        return None
+    return ("this wasn't started from inside the crew's fence. A worker's workspace gets it from xcode_turn/workspace.py. "
+            "Tell the Project Manager")
+
+
 def refusal(profile, ticket, feature, seat_dir):
     """Why this work can't have the seat, or None when it can."""
     if not ticket and not feature:

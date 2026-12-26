@@ -54,6 +54,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import code_score  # noqa: E402
 import crewcontrol  # noqa: E402
 import heavy_run  # noqa: E402
+import xcode_mark  # noqa: E402
 from save_docs import Repo, SaveError, reason_in  # noqa: E402
 
 CONTEXT = crewcontrol.LOCAL_CHECKS
@@ -324,9 +325,12 @@ def locked(path, stopped, waiting=None):
 
 
 @contextlib.contextmanager
-def xcode_seat(folder, what, stopped):
+def xcode_seat(folder, what, stopped, from_door=False):
     """The seat for Xcode, as its open and locked file. Nothing of an earlier turn is left when it's given, and
     nothing of this one when it's freed."""
+    why = xcode_mark.outside(folder, from_door)
+    if why:
+        raise NotRun(f"No seat for Xcode: {why}")
     seat = heavy_run.seat_module()
     file = seat.wait_for(folder, "check", lambda: seat.take(folder, what), stopped, heavy_run.say)
     if file is None:
@@ -601,7 +605,7 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
     def turns(with_seat):
         """(the seat, the app's lock), each None when it isn't needed. Always in this order, so no two runs wait
         for each other, and one without the seat isn't held up by one that waits for it."""
-        with xcode_seat(seat_dir, f"the full check of pull request {number}", stopped) if with_seat \
+        with xcode_seat(seat_dir, f"the full check of pull request {number}", stopped, from_door) if with_seat \
                 else contextlib.nullcontext() as seat:
             with locked(heavy_run.app_lock(repository), stopped, "Waiting: another check of this app is running") \
                     if exclusive else contextlib.nullcontext() as app_lock:

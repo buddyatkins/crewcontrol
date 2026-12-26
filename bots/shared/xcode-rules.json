@@ -1,0 +1,23 @@
+{
+  "crews_claude_agents": [
+    "Bash(xcodebuild *)",
+    "Bash(xcrun xcodebuild *)",
+    "Bash(xcrun --sdk * xcodebuild *)",
+    "Bash(simctl *)",
+    "Bash(xcrun simctl *)",
+    "Bash(xcrun --sdk * simctl *)",
+    "Bash(mcpbridge *)",
+    "Bash(xcrun mcpbridge *)",
+    "Bash(xcrun --sdk * mcpbridge *)",
+    "Bash(xcrun mcp-server *)",
+    "Bash(xcrun --sdk * mcp-server *)",
+    "Bash(devicectl *)",
+    "Bash(xcrun devicectl *)",
+    "Bash(xcrun --sdk * devicectl *)",
+    "Bash(open *Xcode*)",
+    "Bash(open *Simulator*)",
+    "Bash(open *.xcodeproj*)",
+    "Bash(open *.xcworkspace*)",
+    "Bash(launchctl *)"
+  ]
+}

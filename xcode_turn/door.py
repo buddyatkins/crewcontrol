@@ -18,6 +18,7 @@ import plistlib
 import selectors
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -32,6 +33,7 @@ SCRIPTS = {"heavy_run.py": ROOT / "scripts" / "heavy_run.py",
            "turn.py": ROOT / "xcode_turn" / "turn.py"}
 VARIABLES = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "TERM", "DEVELOPER_DIR", "JAVA_HOME",
              "ANDROID_HOME")
+MARKS = "marks"         # beside the seat: the crew works this way, so only its fenced agents come here (D-084)
 FENCED, FROM_DOOR = "CREW_FENCED", "CREW_FROM_DOOR"
 LONGEST = 1 << 20       # bytes in a request
 PATIENCE = 40           # seconds a run gets to end and clean up
@@ -134,13 +136,31 @@ def read_line(line):
     return data
 
 
+def caller(line):
+    """The process at the other end, as macOS says, or None."""
+    try:
+        return struct.unpack("i", line.getsockopt(0, 2, 4))[0] or None      # SOL_LOCAL, LOCAL_PEERPID
+    except (OSError, struct.error):
+        return None
+
+
+def in_a_fence(process):
+    """macOS itself is asked, because anybody can set the mark CREW_FENCED."""
+    import codex_agents
+    return bool(process) and codex_agents.fenced(process)
+
+
 def serve(line):
     """One call: run it, pass its output on, and end it when the caller goes away."""
     def tell(**what):
         line.sendall(json.dumps(what).encode() + b"\n")
 
     try:
+        asking = caller(line)       # now, because it may be gone after its request
         command, at, variables = understood(read_line(line))
+        if (FOLDER / MARKS).exists() and not in_a_fence(asking):
+            raise ValueError("whoever asks isn't inside the crew's fence. A worker's workspace gets it from "
+                             "xcode_turn/workspace.py. Tell the Project Manager")
     except ValueError as error:
         tell(to=2, text=f"error: the door refused this: {error}\n")
         tell(code=2)

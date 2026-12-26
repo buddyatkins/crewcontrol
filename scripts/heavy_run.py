@@ -307,7 +307,8 @@ def main(argv=None):
 
     if args.xcode and (args.ticket or args.feature or (args.seat_dir / "marks").exists()):
         import xcode_mark
-        why = xcode_mark.refusal(args.profile, args.ticket, args.feature, args.seat_dir)
+        why = xcode_mark.outside(args.seat_dir, from_door) \
+            or xcode_mark.refusal(args.profile, args.ticket, args.feature, args.seat_dir)
         if why:
             print(f"error: no seat for Xcode: {why}", file=sys.stderr)
             return 2

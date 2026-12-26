@@ -534,7 +534,7 @@ def clean(folder, folders=None, say=None):
         processes, service, booted, drawn, opened = left = nothing_left(folder, folders, None if again else say)
         if not any(left):
             forget(folder)
-            no_codex_outside(folder, folders)
+            nobody_outside(folder, folders)
             return
         if say:
             say(f"cleaning up what an earlier turn left: {in_words(*left)}")
@@ -547,16 +547,29 @@ def clean(folder, folders=None, say=None):
     if any(left):
         raise NotClean(f"something of an earlier turn doesn't end: {in_words(*left)}")
     forget(folder)
-    no_codex_outside(folder, folders)
+    nobody_outside(folder, folders)
 
 
-def no_codex_outside(folder, folders):
-    """A Codex agent of the crew without the fence could start Xcode's tools at any moment (D-083). It isn't stopped,
-    because its work would be lost. Looked at only once the crew works this way."""
+def listed(folder, name):
+    """The folders in this list beside the seat."""
+    try:
+        return [Path(one).expanduser() for one in json.loads((Path(folder) / name).read_text())]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def nobody_outside(folder, folders):
+    """An agent of the crew without the fence could start Xcode's tools at any moment: Codex (D-083) or Claude (D-084). It
+    isn't stopped, because its work would be lost. Looked at only once the crew works this way. Claude only with the file
+    `marks`, because the short test gives its own worker the fence in another way."""
     if not switched_on(folder):
         return
+    import claude_agents
     import codex_agents
-    why = codex_agents.problem(folder, heavy_run.processes(), folders, works_in, living)
+    table = heavy_run.processes()
+    why = codex_agents.problem(folder, table, folders, works_in, living)
+    if not why and (Path(folder) / "marks").exists():
+        why = claude_agents.problem(table, folders, listed(folder, "may-open"), works_in, living)
     if why:
         raise NotClean(why)
 
