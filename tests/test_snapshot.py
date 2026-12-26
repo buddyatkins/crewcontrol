@@ -325,6 +325,14 @@ class Designs(AssembleCase):
                 self.assertFalse(self.slot(merged=self.RULES | pull).eligible)
         workspace = {"repoId": "r", "linkedPR": {"number": 3}, "linkedLinearIssue": "T-1"}
         self.assertFalse(self.slot(workspaces=[workspace]).eligible)
+        # The project's own folder isn't among the workspaces, so nobody can tell whose link it is.
+        self.assertFalse(self.slot(workspaces=[workspace], repo_id=None).eligible)
+        self.assertFalse(self.slot(repo_id=None).eligible)
+        # Linked to a feature's main ticket.
+        main = event("tickets_created", design="look", tickets=["T-5"], parent="T-9")
+        self.assertTrue(self.slot(main).eligible, self.slot(main).reasons)
+        self.assertFalse(self.slot(main, workspaces=[workspace | {"linkedLinearIssue": "T-9"}]).eligible)
+        self.assertTrue(self.slot(main, workspaces=[workspace | {"linkedLinearIssue": "T-9", "repoId": "other"}]).eligible)
         self.assertFalse(self.slot(plans=({}, {"crew-rules"})).eligible)
         self.assertFalse(self.slot(plans=None).eligible)
         self.assertFalse(self.slot(workspaces=None).eligible)
@@ -970,6 +978,7 @@ class Reading(unittest.TestCase):
         self.assertFalse(rules(ours, ("src/app.py", "MODIFIED")))
         self.assertFalse(rules(ours, count=2))      # GitHub didn't list them all
         self.assertFalse(rules((ours[0], "RENAMED")))
+        self.assertFalse(rules((ours[0], "DELETED")))
         self.assertFalse(rules(("app/.claude/settings.json", "MODIFIED")))
         self.assertFalse(rules())
         for node in ({}, {"changedFiles": 1, "files": None}, {"changedFiles": 1, "files": {"nodes": [None]}}):

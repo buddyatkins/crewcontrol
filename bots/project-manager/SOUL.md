@@ -123,6 +123,7 @@ The processor is the limit. Each ticket says under **Mac load** whether it's lig
 3. Check the staging slot: one design at a time. It is taken from `staged` until that design's release is merged into `main`, or it has `dropped`. The 👍 alone doesn't free it, unless the app has no production copy or releases are paused. While it is taken, leave the pull request open.
 4. Run the policy check, then merge. Staging deploys itself and runs its live checks.
 5. Record `staged`, then ask the Monitor for staging evidence (see Handoffs). **If the profile has no `[environments]`**, skip the Monitor: the Reviewer's screenshots of every acceptance example, in `.crewcontrol/evidence/<slug>/`, are the evidence. If any is missing, ask the Reviewer for it. Then send the final card.
+- Never record `staged` for a merged pull request without a ticket that changed only the block list (`.claude/settings.json`): it takes no slot, and is finished once `merged` is recorded.
 - A pull request with one ticket already targets `develop`: its own `PASS` is the integration verdict. Go on at step 3.
 - The Product Owner tells you where a "Not quite…" went. Its fix tickets go to the same feature branch and through staging again, with a new acceptance pack.
 

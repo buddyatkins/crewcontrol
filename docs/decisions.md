@@ -1620,15 +1620,17 @@ A pull request into staging takes no slot, and is finished once it's merged, whe
 
 If either can't be told, the merge is treated as before: unknown, so the slot counts as taken. A `staged` line keeps its meaning, so nobody writes one for such an update.
 
+**The file reaches production without a final OK of its own.** It goes live with the next release, also when it was merged after that feature's 👍, and it no longer stops a release.
+
 Why: an app's new block list was reviewed and merged without a ticket. With no `staged` line after it, the crew couldn't tell what was on staging and would have refused the next feature. The roll call asked the Architect for tickets.
 
 Rejected: recording `staged`, because then it takes the slot and waits for a final 👍 on something the owner can't see. Recording `dropped`, because nothing was taken out. A new ledger line for it, because then a bot's word would free the slot. Counting `AGENTS.md` or documents too, because those belong to the app.
 
 The roll call and crew view show it as finished, with no line written by hand. `idea.py list` sees only the ledger, so it says "merged, a change without an idea behind it".
 
-Limits: GitHub gives the newest 50 merges into staging. After 50 later ones the roll call would show such an update as open again. Before its own merge it still waits for a free slot, like any other pull request.
+Limits: the file counts, not what's in it. An app's own settings in `.claude/settings.json` pass as the block list too, and only the review before the merge looks at them. Deleting the file doesn't pass. GitHub gives the newest 50 merges into staging. After 50 later ones the roll call would show such an update as open again. Before its own merge it still waits for a free slot, like any other pull request.
 
-Affects: `scripts/snapshot.py`, `scripts/roll_call.py`, `scripts/idea.py`, docs/snapshot.md, docs/policy.md, docs/design.md, docs/runbook.md.
+Affects: `scripts/snapshot.py`, `scripts/roll_call.py`, `scripts/idea.py`, the Project Manager's soul, docs/snapshot.md, docs/policy.md, docs/design.md, docs/runbook.md.
 
 ## Phase 0 test results
 

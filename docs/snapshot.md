@@ -38,7 +38,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | A release merged into production, not recorded as `released` yet | Its approved designs are `shipping`, so the staging slot is free. A quick fix's merge doesn't count |
 | A branch from someone else's copy of the repository | Named `owner:branch`, so it can't pass for `develop` or a quick fix |
 | Merged into staging but not in the ledger, since the last release | That design's `on_staging` is unknown |
-| Merged into staging, and GitHub shows it changed only the crew's block list (`.claude/settings.json`) | It takes no slot and needs no `staged` line, unless anything points to a feature behind it: a ticket, a plan, a card, a feature branch. Without the plans or the workspaces that can't be told, so it's unknown (D-099) |
+| Merged into staging, and GitHub shows it changed only the crew's block list (`.claude/settings.json`) | It takes no slot and needs no `staged` line, unless anything points to a feature behind it: a ticket, a plan, a card, a feature branch. Without the plans, the workspaces or the project's own folder among them that can't be told, so it's unknown (D-099) |
 | An open incident without a valid severity | Counts as `P0` |
 | A release that was undone | The designs of the version undone are back on staging, `undone` and without a thumbs-up, until their own fix is `staged`. A quick fix doesn't end that. If that version has no `released` line because its deploy failed, only the design on the `rolled_back` line. Never any other, and nothing for a quick fix, which counts as shipped once its own pull request is `merged` |
 

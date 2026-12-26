@@ -345,8 +345,8 @@ def only_rules(node):
     """Does GitHub show that a pull request changed nothing but the crew's own rules? False when it can't be told."""
     files = (node.get("files") or {}).get("nodes") or []
     return len(files) == node.get("changedFiles") and bool(files) and all(
-        file and file.get("path") in RULES_FILES and file.get("changeType") in ("ADDED", "MODIFIED", "DELETED")
-        for file in files)      # a renamed file could have been the app's
+        file and file.get("path") in RULES_FILES and file.get("changeType") in ("ADDED", "MODIFIED")
+        for file in files)      # a renamed file could have been the app's, and the crew never deletes its own
 
 
 def read_github(repository, staging):
@@ -766,11 +766,14 @@ def assemble(profile, readings, now):
     known = {key: design for key, design in known.items() if key not in mains}
 
     workspaces = readings["workspaces"] or []
-    linked = {}
+    linked, for_an_idea = {}, set()
     for workspace in workspaces:
         number, key = (workspace.get("linkedPR") or {}).get("number"), workspace.get("linkedLinearIssue")
-        if number and isinstance(key, str) and key not in mains and workspace.get("repoId") == readings.get("repo_id"):
-            linked[number] = key
+        if number and isinstance(key, str) and workspace.get("repoId") == readings.get("repo_id"):
+            if key in mains:
+                for_an_idea.add(number)
+            else:
+                linked[number] = key
 
     designs = design_states(events or [])
     merged_prs = github["into_staging"] if github else None
@@ -873,8 +876,8 @@ def assemble(profile, readings, now):
         recorded |= {number for number, (line, slug) in merges.items() if line < staged.get(slug, -1)}
         since = [moment(e.get("ts")) for e in events if e["event"] == "released"][-1:] \
             or [moment(e.get("ts")) for e in events][:1]
-        # Without the plans or the workspaces, a feature behind it could go unseen.
-        rules = {} if None in (readings["plans"], readings["workspaces"]) else \
+        # Without the plans, the workspaces or the project's own among them, a feature behind it could go unseen.
+        rules = {} if None in (readings["plans"], readings["workspaces"], readings.get("repo_id")) else \
             rules_merges(events, merged_prs, branches, known)
         for pr in github["into_staging"]:
             merged = moment(pr["merged_at"])
@@ -886,7 +889,7 @@ def assemble(profile, readings, now):
             if designs.get(slug, NEW_DESIGN)["cancelled"] \
                     or designs.get(titled_take_out(pr, events, branches), NEW_DESIGN)["cancelled"]:
                 continue        # already looked at, whatever the ledger says
-            if pr["number"] in rules and pr["number"] not in linked and not rules[pr["number"]] & slugs:
+            if pr["number"] in rules and pr["number"] not in linked.keys() | for_an_idea and not rules[pr["number"]] & slugs:
                 continue        # only the crew's rules: nothing of the app is on staging
             designs.setdefault(slug, dict(NEW_DESIGN))["on_staging"] = None
             problems.append(f"Pull request #{pr['number']} went into {branches.staging}, but the ledger has no "

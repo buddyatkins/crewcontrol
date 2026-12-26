@@ -5,6 +5,7 @@ Newest first. Each entry names the decisions it applies.
 ## 2026-12-26 · An update of the crew's rules doesn't take the staging slot
 
 - A pull request that changes only the crew's block list in an app, with no feature behind it, no longer stops the next feature from going to staging, and the roll call and crew view show it as finished. No `staged` line is needed. Everything else takes the slot as before (D-099).
+- **Do this:** run `./setup --yes`, because the instructions of the Project Manager changed.
 
 ## 2026-12-26 · No false alarm about an app's block list
 
