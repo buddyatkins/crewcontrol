@@ -10,7 +10,7 @@ from pathlib import Path
 from crew_view import model, sample
 from tests import test_crew_view as view
 from tests import test_roll_call as calls
-from tests.test_roll_call import A, NOW, PM, PO, event, github, pr, verdict, worker
+from tests.test_roll_call import A, B, NOW, PM, PO, event, github, pr, verdict, worker
 
 import hold  # noqa: E402
 import ledger  # noqa: E402
@@ -80,6 +80,19 @@ class RollCall(calls.Case):
         self.assertStuck(row, "building", "Builder")
         self.assertIsNone(row["hold"])
 
+    def test_a_worker_that_goes_on_after_a_long_hold_is_moving(self):
+        for busy in (worker(), worker(working=False)):
+            row = self.ticket([*calls.STARTED, held(190, 200), ended(10)], workers=[busy])
+            self.assertEqual((row["hold"], row["moving"]), (None, True))
+        row = self.ticket([*calls.ASKED, event("review_started", 200, pr=7, head=A), held(190, 200), ended(10)], pr(), workers=[worker()])
+        self.assertTrue(row["moving"])
+
+    def test_any_reader_at_work_keeps_a_review_going(self):
+        readers = [worker(working=False, dispatch="r1", names=["review-7-tests"]), worker(dispatch="r2", names=["review-7-design"])]
+        for some in (readers, readers[::-1]):
+            row = self.ticket([*calls.ASKED, event("review_started", 70, pr=7, head=A), held()], pr(), workers=some)
+            self.assertEqual((row["step"], row["hold"], row["moving"]), ("in_review", None, True))
+
     def test_nudges_from_before_still_count(self):
         nudges = [event("nudged", minutes, ticket="T-1", step="building", to="Builder") for minutes in (170, 140)]
         self.assertTrue(self.ticket([*calls.STARTED, *nudges, held(100), ended(30)])["needs_owner"])
@@ -126,6 +139,9 @@ class RollCall(calls.Case):
     def test_an_incident_and_its_quick_fix_never_wait(self):
         opened = event("incident_opened", 90, design="signin", incident="i1", severity="P1", env="production", sha=A)
         fix = event("tickets_created", 80, design="signin", tickets=["T-5"], quick_fix=True, incident="i1")
+        unnamed = [event("incident_opened", 90, design=None, incident="i2", severity="P1", env="production", sha=A),
+                   event("tickets_created", 80, design="signin", tickets=["T-5"], quick_fix=True)]
+        self.assertTrue(self.rows([*calls.STARTED, *unnamed, project()])["signin/T-5"]["stalled"])
         for one in (project(), held(tickets=["T-5"], design="signin")):
             rows = self.rows([*calls.STARTED, opened, one])
             self.assertStuck(rows["incident/i1"], "incident", "Monitor")
@@ -138,6 +154,7 @@ class RollCall(calls.Case):
         cancel = event("cancel_requested", 70, reason="no")
         going = event("merged", 65, pr=9, head=A, into=self.profile.branches.production)
         for events, step in (([*calls.STARTED, cancel], "cancelling"), (calls.RELEASED, "released"),
+                             ([*calls.RELEASED, event("all_clear", 62, design=None, sha=B, designs=["dark"])], "announcing"),
                              ([*calls.APPROVED, going], "approved")):
             for one in (feature(), project()):
                 row = self.idea([*events, one])
@@ -169,7 +186,7 @@ class RollCall(calls.Case):
 
     def test_odd_lines_are_left_out(self):
         for wrong in ({"until": "soon"}, {"until": None}, {"tickets": [], "design": None}, {"hold": None}, {"tickets": "T-1", "design": None},
-                      {"reason": None}, {"ts": "yesterday"}, {"ts": calls.at(-60)}):
+                      {"reason": None}, {"until": "9999-12-31T23:59:59Z"}, {"until": calls.at(-3000)}, {"by": None}, {"tickets": [1, "T-1"]}, {"design": ["dark"]}, {"ts": "yesterday"}, {"ts": calls.at(-60)}):
             with self.subTest(wrong):
                 self.assertStuck(self.ticket([*calls.STARTED, held() | wrong]), "building", "Builder")
 
@@ -191,6 +208,11 @@ class Sweep(unittest.TestCase):
             self.assertEqual(self.waiting(*calls.STARTED, one), [])
             self.assertEqual(self.waiting(*calls.STARTED, one, ended(5)), [7])
         self.assertEqual(self.waiting(*calls.STARTED, held(190, 40)), [7])
+
+    def test_an_unknown_fix_for_the_live_app_is_reviewed(self):
+        one = {"number": 8, "title": "Fix sign-in", "body": "", "headRefOid": B, "headRefName": "hotfix/x", "baseRefName": "main",
+               "isDraft": False, "updatedAt": calls.at(200)}
+        self.assertEqual(review_waiting.waiting([one], [*calls.STARTED, project()], calls.profile().branches, NOW), [8])
 
     def test_an_incidents_quick_fix_is_reviewed(self):
         opened = event("incident_opened", 190, incident="i1", severity="P1", env="production", sha=A)
@@ -313,7 +335,15 @@ class Command(unittest.TestCase):
         for what in ((), ("--ticket", "T-77"), ("--design", "nothing"), ("--ticket", "T-1", "--design", "dark")):
             self.assertEqual(self.start(*what), 2, what)
         self.assertEqual(self.ledger.read_text(), before)
+        self.assertEqual((self.start("--ticket", "T-1", "--ticket", "T-9"), self.start("--ticket", "T-9", "--ticket", "T-1")), (0, 2))
         self.assertEqual((self.start("--design", "dark"), self.start("--design", "dark")), (0, 2))
+
+    def test_the_quick_fix_for_an_incident_cannot_be_held(self):
+        for more in (event("incident_opened", 90, incident="i1"), event("tickets_created", 80, tickets=["T-5"], quick_fix=True, incident="i1")):
+            with self.ledger.open("a") as file:
+                file.write(json.dumps(more) + "\n")
+        self.assertEqual(self.start("--ticket", "T-5"), 2)
+        self.assertIn("never waits", self.error.getvalue())
 
     def test_no_other_way_to_write_one(self):
         with self.assertRaisesRegex(ledger.LedgerError, "hold.py start"):

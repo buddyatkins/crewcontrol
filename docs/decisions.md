@@ -1308,7 +1308,7 @@ The policy doesn't enforce a hold: the bots keep to it by their instructions.
 
 Not proven yet: that the live bots record a hold each time, and end it (T21).
 
-Affects: `scripts/hold.py`, `ledger.py`, `roll_call.py`, `review_waiting.py`, crew view, the Product Owner's and Project Manager's souls, `roll-call.md`, design.md, design.html, runbook.md. Changes D-043.
+Affects: `scripts/hold.py`, `ledger.py`, `roll_call.py`, `review_waiting.py`, crew view, the Product Owner's, Project Manager's, Builder's and Architect's souls, `roll-call.md`, design.md, design.html, runbook.md. Changes D-043.
 
 ## Phase 0 test results
 

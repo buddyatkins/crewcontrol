@@ -39,7 +39,7 @@ PO, PM = "ProductOwner", "ProjectManager"
 LAPSE = timedelta(hours=2)          # this long after its time to look again, a hold covers nothing
 LONGEST = timedelta(hours=24)       # for one --for. It can be extended
 MAX_REASON = 80                     # it stands on one line of crew view
-GOES_ON = ("released", "merge_back", "cancelling", "merged_not_recorded")     # steps no hold covers
+GOES_ON = ("released", "announcing", "merge_back", "cancelling", "merged_not_recorded")     # steps no hold covers
 
 
 class HoldError(Exception):
@@ -51,8 +51,7 @@ class Hold:
 
     def __init__(self, event, start, until):
         self.id, self.by, self.reason = event["hold"], event.get("by"), event.get("reason")
-        self.design = event.get("design")
-        self.tickets = tuple(event["tickets"]) if isinstance(event.get("tickets"), list) else ()
+        self.design, self.tickets = event.get("design"), tuple(event.get("tickets") or ())
         self.start, self.until, self.ended = start, until, None
         self.earlier = []           # stretches it covered before it lapsed and was extended after all
 
@@ -78,6 +77,14 @@ class Hold:
         return ", ".join(self.tickets) or self.design or "the whole project"
 
 
+def usable(event):
+    """Can this hold be read? One that says it covers something else than it can name would hide work."""
+    tickets, design = event.get("tickets") or [], event.get("design")
+    return isinstance(event.get("reason"), str) and event.get("by") in (PO, PM) and isinstance(tickets, list) \
+        and all(isinstance(key, str) for key in tickets) and (design is None or isinstance(design, str)) \
+        and bool(tickets or design or event.get("project") is True)
+
+
 def read(events, now):
     """Every hold in the ledger, oldest first. A line that can't be used is left out: then the work counts as usual."""
     found = {}
@@ -85,14 +92,13 @@ def read(events, now):
         if event.get("event") not in ledger.HOLDS or not isinstance(event.get("hold"), str):
             continue
         at, until = snapshot.moment(event.get("ts")), snapshot.moment(event.get("until"))
+        if at and until and until - at > LONGEST + timedelta(minutes=1):
+            until = None        # hold.py never writes one that long
         hold = found.get(event["hold"])
         if at is None or at > now + timedelta(minutes=1):
             continue
         if event["event"] == "hold_started":
-            tickets, design = event.get("tickets"), event.get("design")
-            usable = until and isinstance(event.get("reason"), str) and (
-                isinstance(tickets, list) and tickets or isinstance(design, str) or event.get("project") is True)
-            if usable and hold is None:
+            if until and hold is None and usable(event):
                 found[event["hold"]] = Hold(event, at, until)
         elif hold is None or hold.ended:
             continue
@@ -122,7 +128,8 @@ def time_held(holds, design, ticket, since, now):
 
 
 def urgent(events):
-    """The tickets of quick fixes for an incident that is still open. No hold covers those."""
+    """The tickets of quick fixes for an incident that is still open. No hold covers those. A quick fix that names
+    no incident counts for any."""
     still_open = {}
     for event in events:
         if event["event"] == "incident_opened":
@@ -132,7 +139,7 @@ def urgent(events):
     found = set()
     for event in events:
         if event["event"] == "tickets_created" and event.get("quick_fix") is True and isinstance(event.get("tickets"), list) \
-                and (event.get("incident") is not None and event.get("incident") in still_open
+                and (still_open and event.get("incident") is None or event.get("incident") in still_open
                      or event.get("design") is not None and event.get("design") in still_open.values()):
             found |= {key for key in event["tickets"] if isinstance(key, str)}
     return found
@@ -165,12 +172,14 @@ def new_hold(events, args, now):
     for key in tickets:
         if key not in board.tickets or board.tickets[key]["state"] in ledger.CLOSED:
             raise HoldError(f"{key} isn't an open ticket in the ledger")
+        if key in urgent(events):
+            raise HoldError(f"{key} is the quick fix for an open incident. It never waits")
     if args.design and not any(e.get("design") == args.design for e in events):
         raise HoldError(f"The ledger has no idea called {args.design}")
     slugs = {board.tickets[key]["design"] for key in tickets}
     design = args.design or (slugs.pop() if len(slugs) == 1 else None)
     for hold in read(events, now):
-        if hold.ended is None and (hold.tickets, hold.design) == (tuple(tickets), design):
+        if hold.ended is None and (set(hold.tickets), hold.design) == (set(tickets), design):
             raise HoldError(f"{hold.id} already holds this. Extend it, or end it first")
     number = 1 + max((int(m[1]) for e in events if (m := re.fullmatch(r"hold-(\d{1,9})", str(e.get("hold"))))), default=0)
     return {"design": design, "event": "hold_started", "hold": f"hold-{number}", "project": bool(args.project),
@@ -211,7 +220,7 @@ def main(argv=None):
     try:
         if args.command == "list":
             print(json.dumps([{"hold": h.id, "covers": h.about(), "reason": h.reason, "by": h.by,
-                               "since": h.start.isoformat(), "until": h.until.isoformat(), "overdue": h.overdue(now)}
+                               "since": h.start.isoformat(), "until": h.until.isoformat(), "active": h.active(now), "overdue": h.overdue(now)}
                               for h in read(ledger.load(args.ledger), now) if h.ended is None],
                              ensure_ascii=False, indent=2))
         else:

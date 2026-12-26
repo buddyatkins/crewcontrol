@@ -102,7 +102,7 @@ On "Start up." from the Product Owner, who has set `working`.
 2. Repair the ledger if it can't be read (see Roll call). Then run `python3 <crewcontrol>/scripts/ledger.py sync <profile> <project>/.crewcontrol/ledger.jsonl`.
 3. Compare GitHub with the ledger.
 4. If the app is live: `@Monitor` "Crew is back. Check the live app."
-5. Run the roll call, wait 5 minutes (`sleep 300` in the background), and run it again. Then act on every step without a live worker or active chat, even if it says "Moving" (parked tickets do), unless it waits for the owner or its turn. If fix tickets were asked for and still haven't arrived, post `@Architect` "Carry on: `<slug>`".
+5. Run the roll call, wait 5 minutes (`sleep 300` in the background), and run it again. Then act on every step without a live worker or active chat, even if it says "Moving" (parked tickets do), unless it waits for the owner or its turn, or is on hold. If fix tickets were asked for and still haven't arrived, post `@Architect` "Carry on: `<slug>`".
 6. Start the next ready tickets.
 
 ## Watching the Mac's load

@@ -350,6 +350,10 @@ def names_ticket(text, key):
     return re.search(rf"(?<![A-Za-z0-9]){re.escape(key)}(?![A-Za-z0-9])", text or "", re.IGNORECASE)
 
 
+def at_work(workers):
+    return any(w["liveness"] == "live" and w["working"] for w in workers)
+
+
 class RollCall:
     """Works out one row for each idea and ticket. Pure."""
 
@@ -416,8 +420,8 @@ class RollCall:
                      or (e["event"], e.get("call")) == ("architect_call", "drop")), default=-1)
         return [(i, e) for i, e in lines if i > ended]
 
-    def worker_for(self, dispatch, key=None, number=None):
-        """The worker on a ticket or a pull request. A running one counts before a dead one."""
+    def workers_on(self, dispatch, key=None, number=None):
+        """Every worker on a ticket or a pull request."""
         def on_it(worker):
             if worker["dispatch"] and worker["dispatch"] == dispatch:
                 return True
@@ -425,7 +429,11 @@ class RollCall:
                 return True
             return bool(number) and any(re.search(rf"(?<![a-z0-9])(?:pr|review)-?{number}(?!\d)", n, re.IGNORECASE)
                                         for n in worker["names"])
-        found = [w for w in self.workers or () if on_it(w)]
+        return [w for w in self.workers or () if on_it(w)]
+
+    def worker_for(self, dispatch, key=None, number=None):
+        """The worker on a ticket or a pull request. A running one counts before a dead one."""
+        found = self.workers_on(dispatch, key, number)
         order = ("live", "unverifiable", "exited")
         return min(found, key=lambda w: (order.index(w["liveness"]), w["dispatch"] != dispatch), default=None)
 
@@ -561,9 +569,8 @@ class RollCall:
                   "checks": None, "failed_versions": None}
         number = pr["number"] if pr else None
         worker = self.worker_for(dispatch, key)
-        busy = [w for w in (worker, self.worker_for(None, number=number) if number else None) if w]
         more = {"ticket": key, "pr": number, "head": pr["head_sha"] if pr else None, "worker": worker,
-                "at_work": any(w["liveness"] == "live" and w["working"] for w in busy)}
+                "at_work": at_work(self.workers_on(dispatch, key, number))}
         parked = self.workers is not None and (worker is None or worker["liveness"] == "exited")
 
         def row(step, holder, restart, since, chaser=PM, **extra):
@@ -830,7 +837,7 @@ class RollCall:
                 worker = self.worker_for(None, number=number)
                 text += " again, from the beginning"
                 extra |= {"patience": REVIEW_FOR, "running": bool(worker) and worker["liveness"] == "live",
-                          "at_work": bool(worker) and worker["liveness"] == "live" and worker["working"]}
+                          "at_work": at_work(self.workers_on(None, number=number))}
         return row("ready_for_staging", PM, text, since=done, wait=self.staging_taken(idea), also=freed, **extra)
 
     def quick_fix(self, idea, tickets, alone):
@@ -972,13 +979,13 @@ class RollCall:
         """Held work waits, and the time it was on hold is no time without progress. What a hold never covers,
         and a worker that is still finishing, are judged as usual."""
         quick = {row["ticket"]} if row["ticket"] else self.ideas[row["idea"]].fix_tickets if row.get("fix") else set()
-        if row["step"] in (*ledger.CLOSED, *CLOSED_IDEA, *hold.GOES_ON) or row["going"] or quick & self.urgent \
-                or row["running"] and row["at_work"]:
+        if row["step"] in (*ledger.CLOSED, *CLOSED_IDEA, *hold.GOES_ON) or row["going"] or quick & self.urgent:
             return
-        about = row["idea"], row["ticket"]
+        about, busy = (row["idea"], row["ticket"]), row["running"] and row["at_work"]
         if row["last"]:
-            row["last"] += hold.time_held(self.holds, *about, row["last"], self.now)
-        held = hold.on(self.holds, *about, self.now)
+            counted = [h for h in self.holds if not (busy and h.active(self.now))]
+            row["last"] += hold.time_held(counted, *about, row["last"], self.now)
+        held = None if busy else hold.on(self.holds, *about, self.now)
         if held and self.state in ("working", "wrapping_up") and row["holder"] != OWNER and not row.get("parking"):
             row["hold"], row["wait"] = held.id, f"on hold on purpose ({held.id}, {held.reason})"
 

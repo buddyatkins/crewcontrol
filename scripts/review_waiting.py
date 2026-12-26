@@ -44,7 +44,7 @@ def left_alone(pr, events, branches, now):
     if key in snapshot.cancelled_tickets(events):
         return True
     slug = snapshot.branch_design(branches, base, head) or ticket.get("design")
-    if key not in hold.urgent(events) and hold.on(hold.read(events, now), slug, key, now):
+    if (key in board.tickets or base != branches.production) and key not in hold.urgent(events) and hold.on(hold.read(events, now), slug, key, now):
         return True
     if ticket.get("quick_fix"):
         return False
