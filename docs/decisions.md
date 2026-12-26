@@ -1112,6 +1112,11 @@ What it can't do, and the owner accepted: something started outside the fence, t
 
 **DeviceHub is closed after a turn,** Apple's window with the simulators, which its service opens by itself. That happens only when macOS says that the turn's own service opened it. One that was open before stays, and so does one while Xcode is open. It's only asked to quit, never forced. While it doesn't quit, it's named as left over and the next turn doesn't begin.
 
+**The clean-up ends only what the crew certainly started,** because the owner may use the same things.
+- *A simulator, during a check:* only one that the check's own command named, by its number or a name that fits no other, and that came on after that command. macOS doesn't say who asked for a simulator, so this is the nearest thing to a proof. If the owner starts the very same one in that moment, without the Simulator app or Xcode open, it's taken for the check's. Any other stays on, and the check says so. So does one that went off and came on again since.
+- *Apple's agent service:* only one that came during a turn of the crew's, by macOS's own mark. Any other stays on. A check goes on beside it, because it doesn't use that service. A turn with pictures doesn't begin, because there two users can't be told apart.
+- *The previews' simulators:* a check doesn't touch them. Only a turn draws previews.
+
 **The watch asks macOS itself what runs.** It used the program `ps`, and on a very busy Mac that alone took up to 12 seconds, so the 5 seconds couldn't be kept. Measured side by side for 150 seconds with first starts of simulators and a load of up to 91: at most 2.0 seconds between two looks, against 5.3 with `ps`. An empty answer from macOS counts as a look that didn't happen, not as a quiet Mac, and without a list no turn begins.
 
 **What Apple's service starts for a turn belongs to the turn,** but only when its number proves it: the one real service, started by macOS during this turn, started it in or for the fixed copy, while a request of the turn was open and nobody else was connected. Two agents connected to the service at the same moment can't be told apart there, so everything it newly starts then counts as a stranger's and is stopped.

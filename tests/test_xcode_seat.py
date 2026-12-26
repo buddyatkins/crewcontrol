@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import plistlib
 import shutil
 import signal
 import subprocess
@@ -218,9 +219,46 @@ class Clean(Programs):
         service = 1
         with mock.patch.object(heavy_run, "processes", table), mock.patch.object(seat, "xcrun", xcrun), \
                 mock.patch.object(seat, "FOLDER", self.folder):
+            seat.note(self.folder, devices=[DEVICE], services=[[os.getppid(), mac_processes.origin(os.getppid())[0], 0, 0]])
             seat.clean(self.folder, folders=[self.folder])
         self.assertEqual(ran, [("mcp-server", "stop"), ("simctl", "shutdown", DEVICE)])
         self.assertEqual(on, {other})
+
+    def test_apples_service_that_nothing_proves_to_be_ours_stays_on(self):
+        """The owner may use it. A check goes on beside it, and a turn with pictures waits."""
+        self.folder.mkdir()
+        number, ran, said = os.getppid(), [], []
+        mark = mac_processes.origin(number)[0]
+        table = [(1, 0, "launchd", "launchd"), (number, 1, seat.SERVICE, "x")]
+        with mock.patch.object(heavy_run, "processes", lambda *_: table), mock.patch.object(seat, "FOLDER", self.folder), \
+                mock.patch.object(seat, "xcrun", lambda *command, **_: ran.append(command)):
+            for services in ([], [[number, mark + 1, 0, 0]], [[number + 1, mark, 0, 0]]):      # another one had the number
+                seat.note(self.folder, services=services)
+                seat.clean(self.folder, folders=[self.folder], say=said.append)
+                with self.assertRaisesRegex(seat.NotClean, "may be the owner's"):
+                    seat.clean(self.folder, folders=[self.folder], needs_service=True)
+            self.assertEqual(ran, [])
+            self.assertEqual(["service stays on" in words for words in said], [True] * 3)
+            for kept in ({"services": [[number, mark, 0, 0]]}, {"earlier": {"services": [[number, mark, 0, 0]]}}):
+                seat.note(self.folder, **kept)
+                with self.assertRaises(seat.NotClean):      # the stand-in doesn't really stop it
+                    seat.clean(self.folder, folders=[self.folder])
+        self.assertEqual(set(ran), {("mcp-server", "stop")})
+
+    def test_a_simulator_that_came_on_again_since_is_somebody_elses(self):
+        self.folder.mkdir()
+        table, ran = [(1, 0, "launchd", "launchd"), (5, 1, "launchd_sim", f"launchd_sim /x/CoreSimulator/Devices/{DEVICE}/data")], []
+        with mock.patch.object(heavy_run, "processes", lambda *_: table), \
+                mock.patch.object(mac_processes, "began", lambda number: (200, 0)), \
+                mock.patch.object(seat, "xcrun", lambda *command, **_: ran.append(command)):
+            seat.note(self.folder, **{"devices": [DEVICE], "came on": {DEVICE: [100, 0]}})
+            seat.clean(self.folder, folders=[self.folder])
+            self.assertEqual(ran, [])
+            seat.note(self.folder)
+            seat.note_booted(self.folder, {DEVICE}, table)
+            with self.assertRaises(seat.NotClean):
+                seat.clean(self.folder, folders=[self.folder])
+        self.assertIn(("simctl", "shutdown", DEVICE), ran)
 
 
 @unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in programs")
@@ -679,10 +717,59 @@ class Watching(Programs):
                 table.extend([(6, 1, app, app)] * bool(app))
                 seat.note(self.folder)
                 self.assertEqual([stopped for _, stopped in watch.look()], [] if gone is None else [gone])
-                self.assertEqual(seat.noted(self.folder).get("devices"), None if app else [DEVICE])
+                self.assertEqual(seat.noted(self.folder).get("devices"), None if app or not knows else [DEVICE])
                 self.assertEqual(watch.look(), [])
                 self.assertEqual(["stays on" in words for words in said], [True] if app and gone is None else [])
         self.assertEqual(ran, [("simctl", "shutdown", DEVICE)])
+
+    def test_a_check_shuts_down_only_a_simulator_that_its_own_command_named_first(self):
+        """Whoever starts one, its process belongs to macOS. So the command has to name it, and be older."""
+        self.folder.mkdir()
+        other, places, ran = DEVICE.replace("0F", "AB"), self.home / "devices", []
+        for device, system in ((DEVICE, "iOS-27-3"), (other, "iOS-26-1")):
+            (places / device).mkdir(parents=True)
+            (places / device / "device.plist").write_bytes(plistlib.dumps(
+                {"name": "iPhone 17 Pro", "runtime": f"com.apple.CoreSimulator.SimRuntime.{system}"}))
+        test = "xcodebuild test -project a.xcodeproj -destination platform=iOS Simulator,%s -derivedDataPath build"
+        table, times = [(1, 0, "launchd", "launchd")], {}
+        with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), mock.patch.object(seat, "SIMULATORS", places), \
+                mock.patch.object(mac_processes, "began", lambda number: times.get(number)), \
+                mock.patch.object(seat, "xcrun", lambda *command, **_: ran.append(command)):
+            for what, program, command, device, ours, began, noted in (
+                    ("its name and the newest system", "xcodebuild", test % "name=iPhone 17 Pro,OS=latest", DEVICE, True, 100, True),
+                    ("the same, but the older one came on", "xcodebuild", test % "name=iPhone 17 Pro,OS=latest", other, True, 100, False),
+                    ("the older system", "xcodebuild", test % "name=iPhone 17 Pro,OS=26.1", other, True, 100, True),
+                    ("its number", "xcodebuild", test % f"id={other}", other, True, 100, True),
+                    ("started by hand", "simctl", f"simctl boot {DEVICE}", DEVICE, True, 100, True),
+                    ("a name that two have", "simctl", "simctl boot iPhone 17 Pro", DEVICE, True, 100, False),
+                    ("another name", "xcodebuild", test % "name=iPhone 17,OS=latest", DEVICE, True, 100, False),
+                    ("only a build", "xcodebuild", (test % f"id={DEVICE}").replace(" test ", " build "), DEVICE, True, 100, False),
+                    ("it was on before the command", "xcodebuild", test % f"id={DEVICE}", DEVICE, True, 300, False),
+                    ("somebody else's command", "xcodebuild", test % f"id={DEVICE}", DEVICE, False, 100, False)):
+                with self.subTest(what):
+                    table[1:], said = [], []
+                    times.update({5: (200, 0), 40: (began, 0)})
+                    seat.note(self.folder)
+                    watch = seat.Watch(self.folder, [30], folders=[], say=said.append)
+                    table += [(30, 1, "bash", "bash"), (40, 30 if ours else 1, program, command)]
+                    watch.look()
+                    del table[2]        # the command may be over by the time the simulator is seen
+                    table.append((5, 1, "launchd_sim", f"launchd_sim /x/CoreSimulator/Devices/{device}/data"))
+                    watch.look()
+                    watch.last_look()
+                    self.assertEqual(seat.noted(self.folder).get("devices", []), [device] * noted)
+                    self.assertEqual(["nothing proves" in words for words in said], [] if noted else [True])
+        self.assertEqual(ran, [])
+
+    def test_a_check_leaves_the_previews_simulators_alone(self):
+        self.folder.mkdir()
+        table = [(1, 0, "launchd", "launchd")]
+        with mock.patch.object(heavy_run, "processes", lambda *_: list(table)):
+            watch = seat.Watch(self.folder, [], folders=[])
+            table.append((6, 1, "launchd_sim", f"launchd_sim {seat.PREVIEWS}/{DEVICE}/data/x"))
+            watch.look()
+            watch.note_previews()
+        self.assertEqual(seat.noted(self.folder), {})
 
     def test_the_clean_up_leaves_a_simulator_on_that_may_be_the_owners_now(self):
         """An earlier turn was killed, and since then the owner opened the Simulator app, maybe with the same device."""

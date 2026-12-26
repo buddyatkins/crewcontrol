@@ -40,6 +40,10 @@ SERVICE_IS = "Contents/Developer/Library/Xcode/Agents/Xcode Service.app/Contents
 XCODE = "/Applications/Xcode.app/"
 TOOLS = heavy_run.XCODE_TOOLS
 ONLY_TELLS = re.compile(r"\s-(version|help|list|showsdks|usage|license|find|find-library)\b")     # xcodebuild, without building
+STARTS_ONE = re.compile(r"\bsimctl\s+(?:boot\s+(.+?)(?:\s+-.*)?|bootstatus\s+(.+?)\s+-\w*b.*)$")      # a simulator
+TESTS = re.compile(r"\stest(-without-building)?(\s|$)")
+WHERE = re.compile(r"-destination\s+(.+?)(?=\s+-\w|\s+(?:test|test-without-building|build|clean)(?:\s|$)|$)")
+SIMULATORS = Path.home() / "Library/Developer/CoreSimulator/Devices"
 STATUS = re.compile(r"\s(status|show-logs|list|help|--help|-h)(\s|$)")          # the other tools
 DEVICE = re.compile(r"/CoreSimulator/Devices/([0-9A-F-]{36})/")
 PREVIEWS = Path.home() / "Library/Developer/Xcode/UserData/Previews/Simulator Devices"      # the previews' own simulators
@@ -191,6 +195,44 @@ def devices(table):
             if program == "launchd_sim" and (found := DEVICE.search(command))}
 
 
+def where_on(table):
+    """{simulator: its process} for those that are on now."""
+    return {found[1]: number for number, _, program, command in table
+            if program == "launchd_sim" and (found := DEVICE.search(command))}
+
+
+def named(command, program):
+    """The simulators that this command starts: [(its name or number, the system it asks for)]."""
+    if program == "simctl":
+        found = STARTS_ONE.search(command)
+        return [((found[1] or found[2]).strip(), "")] if found else []
+    if program != "xcodebuild" or not TESTS.search(command):
+        return []
+    found = []
+    for one in WHERE.findall(command):
+        said = dict(re.findall(r"(\w+)=(.*?)(?=,\w+=|$)", one))
+        if said.get("id") or said.get("name"):
+            found.append((said.get("id") or said["name"], said.get("OS", "latest").split(" ")[0]))
+    return found
+
+
+def is_the_one(device, name, system):
+    """Whether a command that says this name, and maybe a system, can only mean this simulator."""
+    if name == device:
+        return True
+    same = []
+    for path in SIMULATORS.glob("*/device.plist"):
+        with contextlib.suppress(OSError, ValueError, KeyError, plistlib.InvalidFileException):
+            facts = plistlib.loads(path.read_bytes())
+            if facts["name"] == name:
+                same.append((tuple(map(int, re.findall(r"\d+", facts["runtime"].rsplit(".", 1)[-1]))), path.parent.name))
+    if system == "latest" and same:
+        same = [one for one in same if one[0] == max(same)[0]]
+    elif system:
+        same = [one for one in same if ".".join(map(str, one[0])) == system]
+    return [one[1] for one in same] == [device]
+
+
 def previews(table):
     """The previews' own simulators that are on now."""
     found = re.compile(re.escape(f"{PREVIEWS}/") + r"([0-9A-F-]{36})(/|\s|$)")
@@ -298,6 +340,17 @@ def app_of(number):
 
 def hubs(table):
     return {row[0] for row in table if row[2] == "DeviceHub" and mac_processes.path_of(row[0]) == XCODE + HUB}
+
+
+def note_booted(folder, devices, table):
+    """Write down simulators that this turn started, each with the moment it came on: on again later, it's somebody else's."""
+    note_more(folder, "devices", devices)
+    began = {device: mac_processes.began(number) for device, number in where_on(table).items() if device in devices}
+    with WRITING:
+        known = noted(folder)
+        came_on = {**known.get("came on", {}), **{device: list(when) for device, when in began.items() if when}}
+        if came_on != known.get("came on", {}):
+            _note(folder, {**known, "came on": came_on})
 
 
 def note_hub(folder, number):
@@ -471,8 +524,8 @@ def left_over(folder, folders, say=None):
     tools = crews([row for row in others if uses_xcode(row)], folders, folder)
     # Any of Xcode's programs at work in the fixed copy. Elsewhere, `swift test` needs no seat.
     copy = in_folders([row for row in others if row[3].startswith(XCODE)], [Path(folder) / "copy"])
-    service = Path(folder) == FOLDER and any(row[2] == SERVICE and living(row[0]) for row in others)
-    booted = devices(table) & set(noted(folder).get("devices", []))
+    service = bool(Path(folder) == FOLDER and services_of(table, folder)[0])
+    booted = {device for device, number in where_on(table).items() if came_on_for_us(folder, device, number)}
     unsure = booted - set((spared(folder) or {"simulators": []})["simulators"])      # the short test's own is certain
     if unsure and somebody_looks(table):        # the owner may have opened the same one since
         if say:
@@ -493,6 +546,22 @@ def left_over(folder, folders, say=None):
     small = [row for row in started_by_the_turn([row for row in others if row[0] not in held], folder)]
     left_alone = {row[0] for row in in_folders(small, (spared(folder) or {"folders": []})["folders"])}
     return sorted((held | {row[0] for row in small} - left_alone) - set(opened)), service, sorted(booted), sorted(drawn), opened
+
+
+def came_on_for_us(folder, device, number):
+    """Whether a turn started this simulator, and it's still that time. number: its process now."""
+    known = noted(folder)
+    then, now = known.get("came on", {}).get(device), mac_processes.began(number)
+    return device in known.get("devices", []) and (not then or then == list(now or ()))
+
+
+def services_of(table, folder):
+    """(Apple's agent services that certainly came for a turn of ours, the others that run). The owner may use one too."""
+    known = noted(folder)
+    ours = {(number, mark) for one in (known, known.get("earlier", {})) for number, mark, *_ in one.get("services", [])}
+    running = [row[0] for row in table if row[2] == SERVICE and living(row[0])]
+    certain = [number for number in running if (number, (mac_processes.origin(number) or (0,))[0]) in ours]
+    return certain, [number for number in running if number not in certain]
 
 
 def in_words(processes, service, booted, drawn, opened=()):
@@ -521,7 +590,9 @@ def forget(folder):
     # So do the simulators that were left on, for a later clean-up. One that is off leaves the list, because if it comes
     # on again it's somebody else's. Those of the previews all leave it: the owner's Xcode uses the very same ones.
     left = [one for one in known.get("devices", []) if not table or one in devices(table)]
-    note(folder, **({"earlier": earlier} if earlier else {}), **({"devices": left} if left else {}))
+    came_on = {one: when for one, when in known.get("came on", {}).items() if one in left}
+    note(folder, **({"earlier": earlier} if earlier else {}), **({"devices": left} if left else {}),
+         **({"came on": came_on} if came_on else {}))
 
 
 def nothing_left(folder, folders, say=None):
@@ -533,9 +604,17 @@ def nothing_left(folder, folders, say=None):
     return left
 
 
-def clean(folder, folders=None, say=None):
-    """Stop what an earlier turn left, and be sure it's gone. Call it with the seat, before and after using it."""
+def clean(folder, folders=None, say=None, needs_service=False):
+    """Stop what an earlier turn left, and be sure it's gone. Call it with the seat, before and after using it.
+    needs_service: this turn works with Apple's agent service, so somebody else's can't stay beside it."""
     folders = crew_folders(folder) if folders is None else folders
+    others = services_of(heavy_run.processes(needed), folder)[1] if Path(folder) == FOLDER else []
+    if others and needs_service:
+        raise NotClean(f"Apple's agent service runs (process {others[0]}), and nothing proves that it's the crew's. It may be "
+                       "the owner's, so it stays on, and pictures wait until it's gone. The Project Manager brings this to "
+                       "the Product Owner, who asks the owner")
+    if others and say:
+        say(f"Apple's agent service stays on, because nothing proves that it's the crew's (process {others[0]})")
     for again in range(3):
         processes, service, booted, drawn, opened = left = nothing_left(folder, folders, None if again else say)
         if not any(left):
@@ -609,6 +688,7 @@ class Watch:
         self.hubs_judged = {number: 0 for number in hubs(table)}      # {process: how often it may still be asked about}
         self.seen, self.told, self.turns, self.stranger = set(), set(), set(), float("-inf")
         self.strangers = set()      # (process, when it began) of what once wasn't the turn's. It never becomes the turn's
+        self.asked, self.unproven = {}, set()       # what a check's own commands start, and new ones that none of them named
 
     def look(self):
         """[(what it was, whether it was stopped)] for everything new that doesn't belong here."""
@@ -617,6 +697,9 @@ class Watch:
             raise CouldNotLook("macOS didn't say what is running")
         ours = {row[0] for root in self.roots for row in heavy_run.started_by(root, table)}
         ours |= self.for_the_turn(table, ours)
+        if not self.knows:
+            self.asked |= {(row[0], *one): mac_processes.began(row[0]) for row in table if row[0] in ours
+                           for one in named(row[3], row[2])}
         others = [row for row in table if row[0] not in ours and uses_xcode(row)]
         self.strangers |= {(row[0], mac_processes.began(row[0])) for row in others}
         crew = crews(others, self.folders, self.folder)
@@ -698,13 +781,16 @@ class Watch:
         if somebody_looks(table):
             self.there_before |= there()        # these may be the owner's
             return
+        if not self.knows:      # only a turn has previews drawn. In a check, they are somebody else's
+            return
         note_more(self.folder, "previews", previews(table) - self.previews_before)
-        if table and self.knows:        # only a turn has previews drawn
+        if table:
             keep(self.folder, there() - self.there_before)
 
     def simulators(self, table):
-        """New ones are written down for the clean-up. A stranger is shut down. But with the Simulator app or Xcode
-        open it may be the owner's, whoever has the seat: then it stays on, and isn't written down either."""
+        """New ones are written down for the clean-up. During a turn, a stranger is shut down. A check writes down only one
+        that its own command named, and that came on after that command. Any other stays on. With the Simulator app or
+        Xcode open it may be the owner's, whoever has the seat: then it stays on, and isn't written down either."""
         new = devices(table) - self.before - self.seen
         test = spared(self.folder)
         if test:
@@ -715,8 +801,11 @@ class Watch:
         unclear = somebody_looks(table)
         ours = not self.knows or time.monotonic() < self.open
         self.seen |= new
+        if not self.knows and not unclear:
+            self.of_the_check(new, table)
+            return []
         if new and not unclear:
-            note_more(self.folder, "devices", new)
+            note_booted(self.folder, new, table)
         if ours:
             if new and unclear:
                 self.say(f"{STAYS_ON}: {', '.join(sorted(new))}")
@@ -725,3 +814,22 @@ class Watch:
             if not unclear:
                 xcrun("simctl", "shutdown", device, seconds=20)
         return [(f"simulator {device}", not unclear) for device in sorted(new)]
+
+    def of_the_check(self, new, table):
+        """Write down those that the check started itself. One that isn't proven yet is looked at again each time."""
+        on = where_on(table)
+        self.unproven = {device for device in self.unproven | new if device in on}
+        for device in sorted(self.unproven):
+            came = mac_processes.began(on[device])
+            if any(came and began and began <= came and is_the_one(device, name, system)
+                   for (_, name, system), began in self.asked.items()):
+                note_booted(self.folder, {device}, table)
+                self.unproven.discard(device)
+
+    def last_look(self):
+        """At the end of a check: one more look, and a word about each simulator that stays on."""
+        table = heavy_run.processes(heavy_run.needed)
+        if table:
+            self.simulators(table)
+        for device in sorted(self.unproven):
+            self.say(f"a simulator stays on, because nothing proves that this check started it: {device}")
