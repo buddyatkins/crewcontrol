@@ -1,0 +1,499 @@
+#!/usr/bin/env python3
+"""A turn in Xcode: pictures of a page, and trying it in a simulator, with the seat (D-081).
+
+    turn.py start <settings.toml> [--line check|fix|screen]     waits for the seat, and prints the turn's number
+    turn.py picture <turn> <file.swift> --device <name> [--preview <n>] [--variant <group>=<name>]
+    turn.py try <turn> run [--device <simulator>] [-- <launch argument>...]     starts the app in a simulator
+    turn.py try <turn> do "<command>"               such as "t 100 200" for a tap. Without one, it only looks
+    turn.py try <turn> mac                          starts the Mac app
+    turn.py try <turn> stop                         stops the app
+    turn.py end <turn>
+    turn.py state                                   whether a turn is going on, and how many wait
+
+`picture` and `try run` use the last commit of the folder they are typed in, so commit first. It's brought into
+the crew's one fixed copy of the app. Each picture is saved with its commit, device and time. The answer is
+JSON, with where the picture is.
+
+One agent has the turn. Nobody gets anything out of it without its number. If somebody waits, it ends after 30
+minutes, or 10 minutes after the last request, and without anybody waiting 30 minutes after that. Begin again then.
+"""
+
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import tomllib
+from contextlib import suppress
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "scripts")]
+import build_helper  # noqa: E402
+import door  # noqa: E402
+import heavy_run  # noqa: E402
+import seat  # noqa: E402
+from helper_client import Helper, HelperError, SeatTaken  # noqa: E402
+
+LONGEST, QUIET, FORGOTTEN = 30 * 60, 10 * 60, 30 * 60       # seconds
+CONNECT, OPEN, DRAW, RUN = 60, 180, 240, 600                # seconds a request to Apple's service may take
+PLACES = 2              # in the queue. The same as max_heavy_runs has always been
+BUILD_FILES = re.compile(r"\.(xcconfig|plist|entitlements)$|\.xcodeproj/|/Package\.(swift|resolved)$")
+KEEPER = [sys.executable, str(Path(__file__).resolve())]
+STOP = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+
+
+class Refused(Exception):
+    """The agent asked for something that isn't possible. The turn goes on."""
+
+
+def load(path):
+    """(the fixed copy, the [turn] table): the devices, and what the app's build settings have to say."""
+    copy = build_helper.load(path)
+    more = Path(path).with_name(Path(path).stem + "-turn.toml")
+    try:
+        table = tomllib.loads(more.read_text())
+        turn = {"target": table["target"], "expected": dict(table["expected"]), "devices": dict(table["devices"])}
+    except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError, ValueError) as error:
+        raise build_helper.SettingsError(f"{more} needs target, [expected] and [devices] ({error})") from error
+    if not turn["expected"]:
+        raise build_helper.SettingsError(f"{more}: [expected] can't be empty")
+    return copy, turn
+
+
+def git(folder, *command):
+    """No hooks, no helpers of the folder's own."""
+    done = subprocess.run(["git", "-C", str(folder), "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+                           *command], capture_output=True, text=True)
+    if done.returncode:
+        raise Refused(f"git {command[0]} didn't work: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+# outside the fence: the program that keeps the turn
+
+class Ending(threading.Event):
+    """An event that the queue's own waiting understands too."""
+    def __bool__(self):
+        return self.is_set()
+
+
+class Turn:
+    def __init__(self, copy, table, folders=None):
+        self.copy, self.table, self.folders = copy, table, folders
+        self.number, self.helper, self.watch = secrets.token_hex(8), None, None
+        self.device, self.checked, self.ending = None, None, Ending()
+        self.working = threading.Lock()     # one request at a time, but it can always be ended
+        self.started = self.last = time.monotonic()
+        self.pictures = copy.folder / "pictures" / datetime.now().strftime("%Y-%m-%d-%H%M%S")
+        self.count, self.lost = 0, False
+
+    def log(self, what, **more):
+        with open(self.copy.folder / "turns.jsonl", "a") as file:
+            file.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "what": what,
+                                   **more}) + "\n")
+
+    def begin(self, line, stopped, tell):
+        """Wait for the seat, make sure nothing is left of the turn before, and connect. False when stopped."""
+        def take():
+            try:
+                return Helper(self.copy.helper)
+            except SeatTaken:
+                return None
+        self.helper = seat.wait_for(self.copy.folder, line, take, stopped, tell)
+        if not self.helper:
+            return False
+        self.started = self.last = time.monotonic()
+        seat.clean(self.copy.folder, self.folders, tell)
+        self.watch = seat.Watch(self.copy.folder, [os.getpid()], self.folders, knows=True)
+        threading.Thread(target=self.keep_looking, daemon=True).start()
+        self.log("started", waited=line)
+        self.apple(lambda: self.helper.ask("connect", CONNECT))
+        self.apple(lambda: self.helper.ask("open", OPEN))
+        return True
+
+    def keep_looking(self):
+        while not self.ending.wait(seat.EVERY):
+            try:
+                for what, gone in self.watch.look():
+                    self.log("somebody else used Xcode", who=what, stopped=gone)
+            except Exception as error:      # it has to go on looking, whatever happens
+                self.log("couldn't look", why=str(error))
+
+    def apple(self, work):
+        """Work of Apple's service. A simulator that comes on meanwhile, or right after, is this turn's own."""
+        self.watch.open = float("inf")
+        try:
+            return work()
+        finally:
+            self.watch.open = time.monotonic() + 10
+
+    def heavy(self, work):
+        """The same, with a place in the queue, so kit and server checks can go on beside a turn that only thinks."""
+        place = heavy_run.wait_for(lambda: heavy_run.take_slot(heavy_run.SLOTS_DIR, PLACES), None, self.ending)
+        if not place:
+            raise Refused("the turn was ended")
+        try:
+            started = time.monotonic()
+            return self.apple(work), round(time.monotonic() - started, 2)
+        finally:
+            place.close()
+
+    # the copy
+
+    def bring(self, folder):
+        """The last commit of the agent's folder, in the fixed copy."""
+        folder, copy = Path(folder), self.copy.copy
+        if folder.resolve() == copy:
+            raise Refused("type this in your own folder, not in the fixed copy")
+        if git(folder, "status", "--porcelain"):
+            raise Refused("commit first: a picture always belongs to a commit")
+        commit = git(folder, "rev-parse", "HEAD")
+        before = git(copy, "rev-parse", "HEAD")
+        if commit != before or git(copy, "status", "--porcelain"):
+            git(copy, "-c", "protocol.file.allow=always", "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(folder), "HEAD")
+            git(copy, "merge-base", before, commit)     # another app has no commit in common
+            git(copy, "checkout", "-q", "--force", "--detach", commit)
+            git(copy, "clean", "-fdq")      # what git ignores stays: the copy's own settings, and its build files
+        changed = git(copy, "diff", "--name-only", self.checked, commit).splitlines() if self.checked else ["everything"]
+        if not self.checked or any(BUILD_FILES.search(f"/{path}") for path in changed):
+            self.check_identity()
+        self.checked = commit
+        return commit
+
+    def check_identity(self):
+        """What the app would really be built as. The helper only checks the settings file's own text."""
+        done = subprocess.run([*seat.XCRUN, "xcodebuild", "-showBuildSettings", "-json", "-project",
+                               str(self.copy.project_path), "-target", self.table["target"]],
+                              capture_output=True, text=True, timeout=180, cwd=self.copy.copy)
+        try:
+            found = json.loads(done.stdout)[0]["buildSettings"]
+        except (ValueError, LookupError, TypeError):
+            raise Refused(f"the build settings can't be read, so nothing is drawn: {done.stderr.strip()[-500:]}") from None
+        for name, value in self.table["expected"].items():
+            if found.get(name) != value:
+                raise Refused(f"the copy would be built with {name} = {found.get(name)}, not {value}. Nothing is drawn")
+
+    # the requests
+
+    def keep(self, name, source, **facts):
+        """Save a picture with what it shows. Nothing is ever overwritten."""
+        self.pictures.mkdir(parents=True, exist_ok=True)
+        self.count += 1
+        path = self.pictures / f"{self.count:03}-{re.sub(r'[^A-Za-z0-9]+', '-', name).strip('-')}{Path(source).suffix}"
+        shutil.copyfile(source, path)
+        facts = {"picture": str(path), **facts, "time": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        path.with_suffix(".json").write_text(json.dumps(facts, indent=2) + "\n")
+        return facts
+
+    def picture(self, folder, file, device, preview=0, variants=None):
+        wanted = self.table["devices"].get(device)
+        if wanted is None:
+            raise Refused(f"the devices are {', '.join(self.table['devices'])}")
+        commit = self.bring(folder)
+        given = {"sourceFilePath": file, "previewDefinitionIndexInFile": preview, "preferredRenderDestination": wanted}
+        if variants:
+            given["previewVariantOverrides"] = variants
+        said, seconds = self.heavy(lambda: self.helper.tool("RenderPreview", DRAW, **given))
+        errors = "; ".join(error.get("message", "") for error in said.get("errors") or [])
+        source, drawn = (said.get("snapshot") or {}).get("path"), said.get("renderedDestination") or {}
+        if not source or not Path(source).is_file():
+            raise Refused(f"no picture came: {errors or json.dumps(said)[:500]}")
+        wrong = [name for name, value in wanted.items() if drawn.get(name) != value]
+        if wrong:       # Apple's service picks another device by itself when it can't use the one asked for
+            raise Refused(f"it was drawn on {json.dumps(drawn)}, not on {device}")
+        return self.keep(f"{Path(file).stem}-{device}", source, commit=commit, device=device, drawn_on=drawn,
+                         preview=said.get("displayName"), variants=variants or {}, seconds=seconds, errors=errors)
+
+    def run_app(self, folder, device, arguments):
+        commit = self.bring(folder)
+        self.stop_app()
+        said, start = self.heavy(lambda: self.helper.tool("DeviceInteractionStartWorkspaceSession", RUN,
+                                                          sessionIdentifier="Crew Try", deviceIdentifier=device))
+        self.device = said["interactionSessionKey"]
+        _, seconds = self.heavy(lambda: self.helper.tool("DeviceInteractionInstallAndRun", RUN, commandLineArguments=arguments,
+                                                         interactionSessionKey=self.device))
+        return {"simulator": said.get("deviceUUID"), "commit": commit, "seconds": round(start + seconds, 2),
+                **self.interact(None)}
+
+    def interact(self, command):
+        if not self.device:
+            raise Refused("start the app first, with: try <turn> run")
+        given = {"interactionCommand": command} if command else {}
+        started = time.monotonic()
+        said = self.apple(lambda: self.helper.tool("DeviceInteractionSynthesize", 90, interactSessionKey=self.device, **given))
+        facts = {"did": command, "app": said.get("applicationState"), "commit": self.checked,
+                 "seconds": round(time.monotonic() - started, 2)}
+        elements = said.get("hierarchyPath")
+        if not said.get("screenshotPath"):
+            raise Refused(f"no picture came: {json.dumps(said)[:500]}")
+        facts = self.keep("try", said["screenshotPath"], **facts)
+        if elements and Path(elements).is_file():
+            kept = Path(facts["picture"]).with_suffix(".elements.txt")
+            shutil.copyfile(elements, kept)
+            facts["elements"] = str(kept)
+        return facts
+
+    def run_mac(self, folder):
+        commit = self.bring(folder)
+        self.stop_app()
+        places = self.helper.tool("XcodeListRunDestinations", 60)
+        mac = next((place["displayTitle"] for place in places.get("destinations", [])
+                    if place.get("displayTitle", "").startswith("My Mac")), None)
+        if not mac:
+            raise Refused("this app has no Mac version here")
+        self.helper.tool("XcodeSwitchRunDestination", 60, displayTitle=mac)
+        said, seconds = self.heavy(lambda: self.helper.tool("RunProject", RUN))
+        return {"commit": commit, "seconds": seconds, "said": said}
+
+    def stop_app(self):
+        if self.device:
+            self.apple(lambda: self.helper.tool("DeviceInteractionEndSession", 60, interactionSessionKey=self.device))
+            self.device = None
+        with suppress(HelperError):         # it's an error when no app runs
+            self.helper.tool("StopProject", 60)
+
+    def answer(self, request):
+        what, given = request.get("do"), request.get("given") or {}
+        if request.get("turn") != self.number:
+            raise Refused("somebody else has the turn. Start your own, and it waits for its place in the line")
+        if what == "end":
+            self.interrupt()
+            return {"ended": True}
+        todo = {"picture": self.picture, "run": self.run_app, "do": self.interact, "mac": self.run_mac,
+                "stop": lambda: self.stop_app() or {"stopped": True}}.get(what)
+        if not todo:
+            raise Refused("that isn't something a turn does")
+        return todo(**given)
+
+    def interrupt(self):
+        """End the turn, also in the middle of a build. The helper then drops Apple's connection, and answers whoever
+        is still waiting for a picture."""
+        self.ending.set()
+        if self.working.locked() and not self.lost:
+            self.lost = True
+            with suppress(HelperError):
+                self.helper.send("disconnect")
+
+    # its life
+
+    def over(self, now=None):
+        """Why the turn has to end now, or None."""
+        now = now or time.monotonic()
+        quiet, age = now - self.last, now - self.started
+        if quiet > FORGOTTEN:
+            return "nobody used it"
+        if age <= min(LONGEST, QUIET) or not seat.waiting(self.copy.folder):
+            return None
+        return "somebody waits" if age > LONGEST or quiet > QUIET else None
+
+    def serve(self, listening, stopped):
+        """Answer one request after the other, until the turn is over."""
+        listening.settimeout(1)
+        while not self.ending.is_set() and not stopped:
+            why = self.over()
+            if why:
+                return why
+            if self.helper.process.poll() is not None:
+                return "the helper ended"
+            try:
+                line, _ = listening.accept()
+            except TimeoutError:
+                continue
+            threading.Thread(target=self.talk, args=(line,), daemon=True).start()
+        return "it was ended" if self.ending.is_set() else "it was stopped"
+
+    def talk(self, line):
+        """One request and its answer."""
+        with line:
+            line.settimeout(10)
+            try:
+                request = json.loads(door.read_line(line))
+                what = request.get("do")
+                if what == "state":
+                    said = {"going_on": True, "waiting": seat.waiting(self.copy.folder)}
+                elif what == "end":
+                    said = self.answer(request)
+                else:
+                    with self.working:
+                        said = self.work(request)
+            except (Refused, ValueError, OSError, AttributeError) as error:
+                said = {"refused": str(error) or type(error).__name__}
+            with suppress(OSError):
+                line.sendall(json.dumps(said).encode() + b"\n")
+
+    def work(self, request):
+        started, said = time.monotonic(), {}
+        if self.ending:
+            raise Refused("the turn was ended")
+        try:
+            said = self.answer(request)
+        except (Refused, HelperError, ValueError, OSError, LookupError, TypeError, AttributeError,
+                subprocess.TimeoutExpired) as error:
+            said = {"refused": str(error) or type(error).__name__}
+            if isinstance(error, HelperError) and re.search("no answer|ended", str(error)):
+                said["turn"], self.lost = "over", True      # Apple's service may still be at it
+                self.ending.set()
+        if request.get("turn") == self.number:
+            self.last = time.monotonic()
+            self.log(request.get("do"), given=request.get("given"), said=said, seconds=round(self.last - started, 2))
+        return said
+
+    def finish(self, why):
+        """Close everything Apple's service has open, and only then free the seat."""
+        if not self.helper:
+            return
+        self.interrupt()
+        self.working.acquire(timeout=30)        # whoever was waiting for a picture has an answer now
+        if not self.lost:       # one that doesn't answer isn't asked politely
+            with suppress(HelperError, OSError):
+                self.stop_app()
+                self.helper.tool("XcodeCloseWorkspace", 30)
+        with suppress(HelperError, OSError):
+            self.helper.ask("disconnect", 20)
+        left = None
+        try:
+            seat.clean(self.copy.folder, self.folders)
+        except seat.NotClean as error:
+            left = str(error)       # the next one isn't let in before it's gone
+        self.helper.close()
+        self.log("over", why=why, left=left)
+
+
+def keep(settings, line):
+    """The program behind a turn. Its first lines go to whoever started it, and end with the number or an error."""
+    stopped = []
+    for number in STOP:
+        signal.signal(number, lambda number, _frame: stopped.append(number))
+
+    def tell(what):
+        with suppress(OSError):
+            print(json.dumps({"tell": what}), flush=True)
+    copy, table = load(settings)
+    turn, why, listening = Turn(copy, table), "it was stopped", None
+    try:
+        if not turn.begin(line, stopped, tell):
+            return 143
+        address = copy.folder / "turn.sock"
+        address.unlink(missing_ok=True)         # only whoever has the seat gets here
+        listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        with_mask = os.umask(0o177)
+        listening.bind(str(address))
+        os.umask(with_mask)
+        listening.listen(8)
+        print(json.dumps({"turn": turn.number}), flush=True)
+        nothing = os.open(os.devnull, os.O_RDWR)
+        os.dup2(nothing, 1)
+        why = turn.serve(listening, stopped)
+    except (HelperError, seat.NotClean, OSError) as error:
+        why = str(error)
+        with suppress(OSError):
+            print(json.dumps({"refused": why}), flush=True)
+        return 75
+    finally:
+        if listening:
+            listening.close()
+            (copy.folder / "turn.sock").unlink(missing_ok=True)
+        turn.finish(why)
+    return 0
+
+
+# the commands
+
+def start(settings, line):
+    """Starts the keeper, in a session of its own, and waits with it until it has the seat."""
+    copy, _ = load(settings)
+    with open(copy.folder / "keeper.log", "a") as log:      # not the caller's: the keeper and the helper outlive it
+        keeper = subprocess.Popen([*KEEPER, "keep", str(Path(settings).resolve()), line], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=log, text=True, start_new_session=True)
+
+    def leave(number, _frame):
+        keeper.terminate()
+    for number in STOP:         # whoever waited is gone, so nobody would use the turn
+        signal.signal(number, leave)
+    for said in map(json.loads, keeper.stdout):
+        if "tell" in said:
+            print(said["tell"], file=sys.stderr, flush=True)
+            continue
+        print(json.dumps(said), flush=True)
+        return 0 if "turn" in said else 75
+    print(json.dumps({"refused": "the turn didn't start"}))
+    return 75
+
+
+def request(folder, **what):
+    """What the keeper of the turn says. Without one, nobody has a turn."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as line:
+        try:
+            line.connect(str(folder / "turn.sock"))
+        except OSError:
+            return {"refused": "no turn is going on. Start one"} if what["do"] != "state" else {
+                "going_on": False, "waiting": seat.waiting(folder) if (folder / "line").exists() else 0}
+        line.sendall(json.dumps(what).encode() + b"\n")
+        with line.makefile() as said:
+            return json.loads(said.readline() or '{"refused": "the turn ended"}')
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if door.fenced():
+        return door.ask("turn.py", argv)
+    door.follow_the_door()
+    if argv[:1] == ["keep"]:
+        return keep(argv[1], argv[2])
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--folder", type=Path, default=seat.FOLDER, help=argparse.SUPPRESS)
+    commands = parser.add_subparsers(dest="command", required=True)
+    one = commands.add_parser("start")
+    one.add_argument("settings")
+    one.add_argument("--line", choices=seat.KINDS, default="screen")
+    one = commands.add_parser("picture")
+    one.add_argument("turn")
+    one.add_argument("file")
+    one.add_argument("--device", required=True)
+    one.add_argument("--preview", type=int, default=0)
+    one.add_argument("--variant", action="append", default=[])
+    one = commands.add_parser("try")
+    one.add_argument("turn")
+    one.add_argument("what", choices=("run", "do", "mac", "stop"))
+    one.add_argument("rest", nargs="*")
+    one.add_argument("--device", default="iPhone")
+    commands.add_parser("end").add_argument("turn")
+    commands.add_parser("state")
+    args = parser.parse_args(argv)
+    if args.command == "start":
+        try:
+            return start(args.settings, args.line)
+        except build_helper.SettingsError as error:
+            print(json.dumps({"refused": str(error)}))
+            return 2
+    what, given = args.command, {}
+    try:
+        if what in ("picture", "try") and (what == "picture" or args.what in ("run", "mac")):
+            given["folder"] = git(os.getcwd(), "rev-parse", "--show-toplevel")
+        if what == "picture":
+            variants = dict(pair.split("=", 1) for pair in args.variant)
+            given.update(file=args.file, device=args.device, preview=args.preview, variants=variants)
+        elif what == "try":
+            what = args.what
+            if what == "run":
+                given.update(device=args.device, arguments=args.rest)
+            elif what == "do":
+                given["command"] = " ".join(args.rest) or None
+        said = request(args.folder, turn=getattr(args, "turn", None), do=what, given=given)
+    except (Refused, ValueError) as error:
+        said = {"refused": str(error)}
+    print(json.dumps(said, indent=2))
+    return 1 if "refused" in said else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

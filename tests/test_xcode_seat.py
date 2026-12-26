@@ -141,6 +141,14 @@ class Seat(WithSeat):
         self.assertEqual(order.read_text().split(), ["check", "fix", "screen"])
         self.assertEqual(seat.waiting(self.folder), 0)
 
+    def test_only_the_listed_folders_are_the_crews(self):
+        self.folder.mkdir()
+        self.assertEqual(seat.crew_folders(self.folder), [self.folder])
+        (self.folder / "folders").write_text('["/a/crew/app"]')
+        self.assertEqual(seat.crew_folders(self.folder), [self.folder, Path("/a/crew/app")])
+        with mock.patch.object(seat, "FOLDER", self.folder):
+            self.assertEqual(seat.crew_folders(self.folder), [Path.home() / ".crewcontrol", Path("/a/crew/app")])
+
     def test_leaves_the_line_when_stopped(self):
         held = seat.take(self.folder, "me")
         stopped = []
@@ -229,9 +237,11 @@ class Watching(Programs):
         path = "launchd_sim /Users/x/Library/Developer/CoreSimulator/Devices/%s/data"
         with mock.patch.object(heavy_run, "processes", lambda: list(table)), \
                 mock.patch.object(seat, "xcrun", lambda *command, **_: ran.append(command)):
-            for own, app, gone in ((None, False, None), ([DEVICE], False, None), ([], False, True), ([], True, False)):
+            for knows, open_until, app, gone in ((False, 0, False, None), (True, 1e12, False, None), (True, 0, False, True),
+                                                 (True, 0, True, False)):
                 table[1:] = []
-                watch = seat.Watch(self.folder, [], own_devices=own)
+                watch = seat.Watch(self.folder, [], knows=knows)
+                watch.open = open_until
                 table.append((5, 1, "launchd_sim", path % DEVICE))
                 table.extend([(6, 1, "Simulator", "Simulator")] * app)
                 seat.note(self.folder)

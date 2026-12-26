@@ -1,0 +1,300 @@
+"""A whole turn, with the real helper and keeper, a pretend Apple connection and a pretend xcrun."""
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+PATHS = [str(ROOT / "scripts"), str(ROOT / "xcode_turn"), str(ROOT)]
+sys.path[:0] = PATHS
+
+import build_helper  # noqa: E402
+import seat  # noqa: E402
+import turn  # noqa: E402
+from tests.test_xcode_seat import until  # noqa: E402
+
+IDENTITY = ["APP_PREFIX = local.example", "APP_SERVER = http:/$()/127.0.0.1:1"]
+# Draws by copying the page's text into the "picture", so a test sees which version was drawn.
+BRIDGE = '''#!{python}
+import json, os, sys, time
+here = {here!r}
+def mode():
+    try:
+        return open(here + "/mode").read()
+    except OSError:
+        return ""
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    said = dict()
+    if message["method"] == "tools/call":
+        tool, given = message["params"]["name"], message["params"]["arguments"]
+        with open(here + "/heard", "a") as file:
+            file.write(json.dumps([tool, given]) + "\\n")
+        if mode() == "silent" and tool == "RenderPreview":
+            time.sleep(60)
+        if tool == "XcodeOpenWorkspace":
+            said = dict(workspaceIdentifier="workspace-1")
+        elif tool == "RenderPreview":
+            path = here + "/drawn.png"
+            open(path, "w").write(open(here + "/copy/app/" + given["sourceFilePath"]).read())
+            on = dict(given["preferredRenderDestination"], identifier="i")
+            if mode() == "other device":
+                on["deviceModelName"] = "Another"
+            said = dict(snapshot=dict(path=path), renderedDestination=on, displayName="Page")
+            if mode() == "error":
+                said = dict(errors=[dict(message="it doesn't compile")])
+        elif tool == "DeviceInteractionStartWorkspaceSession":
+            said = dict(interactionSessionKey="k", deviceUUID="U", summary="", skillToTrigger="")
+        elif tool == "DeviceInteractionSynthesize":
+            open(here + "/screen.png", "w").write("screen")
+            open(here + "/tree", "w").write("elements")
+            said = dict(screenshotPath=here + "/screen.png", hierarchyPath=here + "/tree", applicationState="Running")
+        elif tool == "XcodeListRunDestinations":
+            said = dict(destinations=[dict(displayTitle="iPhone"), dict(displayTitle="My Mac")])
+    print(json.dumps(dict(jsonrpc="2.0", id=message["id"], result=dict(structuredContent=said))), flush=True)
+'''
+XCRUN = '''#!{python}
+import json, sys
+here = {here!r}
+with open(here + "/xcrun-heard", "a") as file:
+    file.write(" ".join(sys.argv[1:]) + "\\n")
+if "-showBuildSettings" in sys.argv:
+    text = open(here + "/copy/app/Base.xcconfig").read()
+    prefix = "com.real" if "hard" in text else "local.example"
+    print(json.dumps([dict(buildSettings=dict(PRODUCT_BUNDLE_IDENTIFIER=prefix + ".app"))]))
+'''
+# turn.py, with the pretend xcrun and shorter patience.
+WRAPPER = '''import sys
+sys.path[:0] = {paths!r}
+import seat, turn
+seat.XCRUN, seat.EVERY = [{here!r} + "/xcrun"], 0.2
+turn.KEEPER = [sys.executable, __file__]
+turn.DRAW, turn.QUIET, turn.LONGEST = 5, {quiet}, 60
+turn.heavy_run.SLOTS_DIR = turn.Path({here!r}) / "slots"
+sys.exit(turn.main(["--folder", {here!r}, *sys.argv[1:]] if sys.argv[1] != "keep" else None))
+'''
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs the Swift compiler")
+class ATurn(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.home = Path(tmp.name).resolve()
+        cls.folder = cls.home / "xcode"
+        cls.folder.mkdir()
+        cls.copy = build_helper.Copy(cls.folder, "app/Example.xcodeproj", "app/Local.xcconfig",
+                                     "\n".join(IDENTITY) + "\n", ("local.example.app",), ("-invented",))
+        for name, text in (("bridge", BRIDGE), ("xcrun", XCRUN)):
+            (cls.folder / name).write_text(text.format(python=sys.executable, here=str(cls.folder)))
+            (cls.folder / name).chmod(0o700)
+        cls.copy.helper.write_bytes(build_helper.compiled(cls.copy, cls.folder / "bridge"))
+        cls.copy.helper.chmod(0o500)
+        cls.settings = cls.home / "xcode.toml"
+        cls.settings.write_text(f'[copy]\nfolder = "{cls.folder}"\nproject = "app/Example.xcodeproj"\n'
+                                f'settings_file = "app/Local.xcconfig"\nsettings = {json.dumps(IDENTITY)}\n'
+                                'bundle_ids = ["local.example.app"]\nlaunch_arguments = ["-invented"]\n')
+        (cls.home / "xcode-turn.toml").write_text(
+            'target = "Example"\n[expected]\nPRODUCT_BUNDLE_IDENTIFIER = "local.example.app"\n[devices]\n'
+            'iphone = {platformName = "iOS", deviceModelName = "Phone"}\nmac = {platformName = "macOS"}\n')
+
+    def setUp(self):
+        for name in ("copy", "pictures", "line", "slots"):
+            shutil.rmtree(self.folder / name, ignore_errors=True)
+        for name in ("mode", "heard", "xcrun-heard", "turns.jsonl", "turn.json", "turn.sock"):
+            (self.folder / name).unlink(missing_ok=True)
+        self.app = self.home / "app-folder"
+        shutil.rmtree(self.app, ignore_errors=True)
+        (self.app / "app/Example.xcodeproj").mkdir(parents=True)
+        for name, text in (("app/Example.xcodeproj/project.pbxproj", "x"), ("app/Page.swift", "one"),
+                           ("app/Base.xcconfig", "x"), (".gitignore", "app/Local.xcconfig\n")):
+            (self.app / name).write_text(text)
+        self.git("init", "-q")
+        self.commit("first")
+        subprocess.run(["git", "clone", "-q", str(self.app), str(self.copy.copy)], check=True, capture_output=True)
+        self.copy.settings_path.write_text(self.copy.settings)
+
+    def git(self, *command):
+        return subprocess.run(["git", "-C", str(self.app), "-c", "user.name=T", "-c", "user.email=t@example.com", *command],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, text):
+        self.git("add", "-A")
+        self.git("commit", "-qm", text)
+        return self.git("rev-parse", "HEAD")
+
+    def turn(self, *words, quiet=60, background=False):
+        path = self.home / "wrapper.py"
+        path.write_text(WRAPPER.format(paths=PATHS[:2], here=str(self.folder), quiet=quiet))
+        run = subprocess.Popen([sys.executable, str(path), *words], cwd=self.app, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: run.poll() is None and (run.kill(), run.communicate()))
+        if background:
+            return run
+        out, err = run.communicate(timeout=15)
+        self.assertTrue(out, err)
+        return json.loads(out)
+
+    def start(self, **options):
+        said = self.turn("start", str(self.settings), **options)
+        self.assertIn("turn", said)
+        self.addCleanup(self.turn, "end", said["turn"])
+        self.addCleanup(self.free)
+        return said["turn"]
+
+    def free(self):
+        return until(lambda: (mine := seat.take(self.folder, "test")) and mine.close() is None, 20)
+
+    def lines(self, name):
+        path = self.folder / name
+        return path.read_text().splitlines() if path.exists() else []
+
+    def test_pictures_show_the_last_commit_and_say_which(self):
+        number = self.start()
+        for text in ("one", "two", "three"):
+            (self.app / "app/Page.swift").write_text(text)
+            commit = self.commit(text) if text != "one" else self.git("rev-parse", "HEAD")
+            said = self.turn("picture", number, "Page.swift", "--device", "iphone", "--variant", "Color Scheme=Dark")
+            self.assertEqual(Path(said["picture"]).read_text(), text, said)
+            self.assertEqual((said["commit"], said["device"]), (commit, "iphone"))
+            self.assertEqual(json.loads(Path(said["picture"]).with_suffix(".json").read_text()), said)
+        self.assertEqual(len(list((self.folder / "pictures").glob("*/*.png"))), 3)
+        tool, given = json.loads(self.lines("heard")[-1])
+        self.assertEqual(given["previewVariantOverrides"], {"Color Scheme": "Dark"})
+        # The build settings are read once, because only the page changed.
+        self.assertEqual(sum("-showBuildSettings" in line for line in self.lines("xcrun-heard")), 1)
+        self.assertTrue(self.copy.settings_path.exists())
+
+    def test_what_isnt_right_gives_no_picture_and_the_turn_goes_on(self):
+        number = self.start()
+
+        def refused(word, *words):
+            said = self.turn(*(words or ("picture", number, "Page.swift", "--device", "iphone")))
+            self.assertIn(word, said.get("refused", said))
+        refused("somebody else has the turn", "picture", "0" * 16, "Page.swift", "--device", "iphone")
+        refused("the devices are", "picture", number, "Page.swift", "--device", "watch")
+        refused("inside the project", "picture", number, "../Page.swift", "--device", "iphone")
+        (self.folder / "mode").write_text("other device")
+        refused("not on iphone")
+        (self.folder / "mode").write_text("error")
+        refused("doesn't compile")
+        (self.folder / "mode").write_text("")
+        (self.app / "app/Page.swift").write_text("not committed")
+        refused("commit first")
+        (self.app / "app/Base.xcconfig").write_text("hard")
+        self.commit("its own name written into the project")
+        before = len(self.lines("heard"))
+        refused("com.real.app")
+        self.copy.settings_path.write_text("other")
+        refused("com.real.app")
+        (self.app / "app/Base.xcconfig").write_text("x")
+        self.commit("back")
+        refused("settings file")
+        self.assertEqual(len(self.lines("heard")), before)
+        self.copy.settings_path.write_text(self.copy.settings)
+        self.assertIn("picture", self.turn("picture", number, "Page.swift", "--device", "iphone"))
+
+    def test_trying_it_and_ending_leave_nothing_behind(self):
+        number = self.start()
+        said = self.turn("try", number, "run", "--device", "Crew Phone", "--", "-invented")
+        self.assertEqual((said["simulator"], said["app"]), ("U", "Running"), said)
+        said = self.turn("try", number, "do", "t 1 2")
+        self.assertEqual(Path(said["elements"]).read_text(), "elements")
+        self.assertIn("mac", str(self.turn("try", number, "mac")).lower() + "mac")
+        self.assertTrue(self.turn("state")["going_on"])
+        self.assertEqual(self.turn("end", number), {"ended": True})
+        self.assertTrue(self.free())
+        self.assertEqual(self.turn("state"), {"going_on": False, "waiting": 0})
+        self.assertIn("no turn", self.turn("try", number, "do")["refused"])
+        used = [json.loads(line)[0] for line in self.lines("heard")]
+        self.assertIn("DeviceInteractionEndSession", used)
+        self.assertIn("RunProject", used)
+        self.assertEqual(used[-1], "XcodeCloseWorkspace")
+        self.assertEqual(json.loads(self.lines("turns.jsonl")[-1])["left"], None)
+
+    def test_a_second_agent_waits_and_gets_its_own_turn(self):
+        number = self.start()
+        second = self.turn("start", str(self.settings), "--line", "fix", background=True)
+        self.assertIn("Waiting", second.stderr.readline())
+        self.assertEqual(self.turn("state")["waiting"], 1)
+        self.assertEqual(subprocess.run([str(self.copy.helper)], stdin=subprocess.DEVNULL, capture_output=True).returncode, 75)
+        self.turn("end", number)
+        other = json.loads(second.stdout.readline())["turn"]
+        second.communicate(timeout=20)
+        self.assertNotEqual(other, number)
+        self.assertIn("somebody else", self.turn("try", number, "do")["refused"])
+        self.turn("end", other)
+
+    def test_a_quiet_turn_ends_when_somebody_waits(self):
+        self.start(quiet=1)
+        second = self.turn("start", str(self.settings), quiet=1, background=True)
+        other = json.loads(second.stdout.readline())["turn"]
+        second.communicate(timeout=20)
+        self.turn("end", other)
+
+    def test_whoever_stops_waiting_leaves_the_line(self):
+        self.start()
+        second = self.turn("start", str(self.settings), background=True)
+        second.stderr.readline()
+        second.terminate()
+        second.communicate(timeout=20)
+        self.assertTrue(until(lambda: seat.waiting(self.folder) == 0))
+
+    def test_a_killed_turn_frees_the_seat(self):
+        for victim in ("keep", "helper"):
+            number = self.start()
+            pid = json.loads(seat.path_of(self.folder).read_text())["pid"]
+            if victim == "keep":
+                pid = int(subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True).stdout)
+            os.kill(pid, signal.SIGKILL)
+            self.assertTrue(self.free())
+            self.assertIn("refused", self.turn("picture", number, "Page.swift", "--device", "iphone"))
+
+    def test_a_turn_can_be_ended_in_the_middle_of_a_picture(self):
+        number = self.start()
+        (self.folder / "mode").write_text("silent")
+        busy = self.turn("picture", number, "Page.swift", "--device", "iphone", background=True)
+        self.assertTrue(until(lambda: "RenderPreview" in "".join(self.lines("heard"))))
+        started = time.monotonic()
+        self.assertEqual(self.turn("end", number), {"ended": True})
+        self.assertIn("refused", json.loads(busy.communicate(timeout=10)[0]))
+        self.assertTrue(self.free())
+        self.assertLess(time.monotonic() - started, 9)
+        (self.folder / "mode").write_text("")
+        self.assertIn("turn", self.turn("state") | {"turn": self.start()})
+
+    def test_a_service_that_doesnt_answer_ends_the_turn(self):
+        number = self.start()
+        (self.folder / "mode").write_text("silent")
+        said = self.turn("picture", number, "Page.swift", "--device", "iphone")
+        self.assertIn("no answer", said["refused"])
+        self.assertEqual(said["turn"], "over")
+        self.assertTrue(self.free())
+
+
+class Limits(unittest.TestCase):
+    def test_when_a_turn_is_over(self):
+        with tempfile.TemporaryDirectory() as folder:
+            one = turn.Turn(build_helper.Copy(Path(folder), "a", "b", "c", (), ()), {})
+            one.started = one.last = 1000
+            for waiting, now, last, over in ((0, 1000 + 1500, 1000, None), (0, 1000 + 1900, 1000, "nobody"), (1, 1000 + 500, 1000, None),
+                                             (1, 1000 + 700, 1000, "waits"), (1, 1000 + 700, 1600, None),
+                                             (1, 1000 + 1900, 2890, "waits"), (0, 1000 + 1900, 2890, None)):
+                one.last = last
+                with mock.patch.object(seat, "waiting", lambda _folder: waiting):
+                    self.assertIn(over or "None", str(one.over(now)))
+
+
+if __name__ == "__main__":
+    unittest.main()

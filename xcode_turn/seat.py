@@ -167,10 +167,13 @@ def devices(table):
 
 
 def crew_folders(folder=FOLDER):
-    """Where the crew's agents work. A seat somewhere else is a test's, and looks only at its own folder."""
-    if Path(folder) != FOLDER:
-        return [Path(folder)]
-    return [Path.home() / ".crewcontrol", Path.home() / "orca" / "workspaces"]
+    """Where the crew's agents work: its own folder, and what the file `folders` beside the seat lists. Not all of
+    Orca's workspaces, because the owner works there too. A seat somewhere else is a test's, and sees only itself."""
+    folders = [Path(folder) if Path(folder) != FOLDER else Path.home() / ".crewcontrol"]
+    try:
+        return folders + [Path(one).expanduser() for one in json.loads((Path(folder) / "folders").read_text())]
+    except (OSError, ValueError, TypeError):
+        return folders
 
 
 # stopping and cleaning
@@ -262,10 +265,11 @@ def clean(folder, folders=None, say=None):
 class Watch:
     """Looks for a second user of Xcode while somebody has the seat. Call look() every EVERY seconds."""
 
-    def __init__(self, folder, roots, folders=None, own_devices=None):
-        """roots: the processes whose children belong to the seat. own_devices: the only simulators this turn
-        may use, or None when it can't know them, as in a check. Others are only reported then."""
-        self.folder, self.roots, self.own = Path(folder), roots, own_devices
+    def __init__(self, folder, roots, folders=None, knows=False):
+        """roots: the processes whose children belong to the seat. knows: this turn says when Apple's service may
+        start a simulator for it, by setting `open` until then. Any other new one is a stranger. A check can't know,
+        so there they are only written down."""
+        self.folder, self.roots, self.knows, self.open = Path(folder), roots, knows, 0
         self.folders = crew_folders(folder) if folders is None else folders
         self.before = devices(heavy_run.processes())
         self.seen, self.told = set(), set()
@@ -289,16 +293,17 @@ class Watch:
         return found + self.simulators(table)
 
     def simulators(self, table):
-        """New ones are written down for the clean-up. A stranger is shut down when the turn knows its own,
-        but never with the Simulator app open: then it may be the owner's."""
-        found, new = [], devices(table) - self.before - self.seen
-        self.seen |= new
-        strangers = sorted(new - set(self.own)) if self.own is not None else []
+        """New ones are written down for the clean-up. A stranger is shut down, but never with the Simulator app
+        open: then it may be the owner's."""
+        new = devices(table) - self.before - self.seen
         by_owner = any(program == "Simulator" for _, _, program, _ in table)
-        if new and not by_owner:
-            note(self.folder, devices=sorted(self.seen))
-        for device in strangers:
+        ours = not self.knows or time.monotonic() < self.open
+        self.seen |= new
+        if new and (ours or not by_owner):
+            note(self.folder, devices=sorted(set(noted(self.folder).get("devices", [])) | new))
+        if ours:
+            return []
+        for device in new:
             if not by_owner:
                 xcrun("simctl", "shutdown", device, seconds=20)
-            found.append((f"simulator {device}", not by_owner))
-        return found
+        return [(f"simulator {device}", not by_owner) for device in sorted(new)]
