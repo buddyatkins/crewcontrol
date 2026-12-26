@@ -9,6 +9,7 @@ here didn't. A whole command comes from an older call, so whoever is in a hurry 
 import ctypes
 import os
 import struct
+import sys
 
 LIBC = ctypes.CDLL(None, use_errno=True)
 KERN, ARGMAX, PROCARGS2 = 1, 8, 49                  # <sys/sysctl.h>
@@ -155,3 +156,8 @@ def folder_of(number):
     if LIBC.proc_pidinfo(number, FOLDERS, ctypes.c_uint64(0), buffer, FOLDER_SIZE) != FOLDER_SIZE:
         return None
     return os.fsdecode(buffer.raw[FOLDER_AT:FOLDER_AT + 1024].split(b"\0")[0]) or None
+
+
+if sys.platform == "linux":         # the same questions, answered by Linux. Those about Xcode stay a Mac's
+    from linux_processes import (Family, began, facts as _facts, folder_of, living, numbers as _numbers,  # noqa: E402,F401,F811
+                                 path_of, processes, work_of)

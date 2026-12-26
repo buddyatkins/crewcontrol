@@ -1506,6 +1506,7 @@ Why WSL: the scripts, the locks and the bots' commands are made for a Unix syste
 - **Set-up knows where it is.** `./setup` gives advice for Ubuntu, leaves out the programs of Windows and Ubuntu's screen reader, which is also called `orca`, and refuses a folder on a Windows drive, because locks and permissions don't hold there. In Windows itself, `setup` and `crew-view` say in one sentence where to go.
 - **Optional parts name their `platforms`.** `apple` and `one-xcode` say `macos`. Elsewhere they aren't offered and can't be recorded as agreed or on, and their rules are left out for an app that came from a Mac. Taking over an app that needs Xcode is refused.
 - **Signals between bots keep their words,** such as "Mac load" and "The Mac is too busy for the full check". The bots look for them.
+- **What runs is asked from Linux itself** (`scripts/linux_processes.py`), as it is from macOS, so a run that hangs is stopped there too, with all it started (D-095).
 - **Line endings are fixed** in `.gitattributes`, because bash refuses those of Windows.
 
 **A stronger block list, on every computer.** It now also refuses:
@@ -1532,7 +1533,7 @@ Must be proven on a real PC (T23):
 5. The block list holds there, for a bot and for a coding worker.
 6. Pictures with Orca's browser, crew view in the browser of Windows, and the limits on heavy work. Those were measured on a Mac, and Ubuntu doesn't see how busy Windows is.
 
-Affects: `scripts/this_computer.py`, `setup`, `crew-view`, `crew_view/`, `crewcontrol.py`, `scripts/setup_crew.py`, `install_bots.py`, `components.py`, `heavy_run.py`, `takeover/`, `components/`, `bots/shared/blocked-actions.json`, `product-owner/components.md`, `new-app.md`, `.gitattributes`, the tests on GitHub, `docs/windows.md`, SETUP.md, README, AGENTS.md, runbook, design.md, design.html. Amends D-032, D-056 and D-090.
+Affects: `scripts/this_computer.py`, `scripts/linux_processes.py`, `scripts/mac_processes.py`, `setup`, `crew-view`, `crew_view/`, `crewcontrol.py`, `scripts/setup_crew.py`, `install_bots.py`, `components.py`, `heavy_run.py`, `takeover/`, `components/`, `bots/shared/blocked-actions.json`, `product-owner/components.md`, `new-app.md`, `.gitattributes`, the tests on GitHub, `docs/windows.md`, SETUP.md, README, AGENTS.md, runbook, design.md, design.html. Amends D-032, D-056 and D-090.
 
 ### D-095 · One look at the screens, an end for runs that hang, and no search of the whole disk
 Proposed · 2026-12-26 · the owner wants the crew efficient again, because the processor is what everybody waits for
