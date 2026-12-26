@@ -96,15 +96,23 @@ def say(what):
 
 
 def given_seat(args):
-    """The seat that the caller holds and hands on, None without one, and False when it isn't the seat."""
+    """The seat that the caller holds and hands on, None without one, and False when the caller doesn't hold it.
+    It counts only when the seat is taken, and taken through this very descriptor: a file that somebody else opened
+    can't be locked a second time, and one that nobody locked never waited in the line."""
     if args.seat_fd is None:
         return None
     try:
         file = os.fdopen(args.seat_fd, "a")
+        if not seat_module().is_the_seat(file, args.seat_dir):
+            return False
+        free = take(args.seat_dir / "seat.lock")
+        if free:
+            free.close()
+            return False
         fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return False
-    return file if seat_module().is_the_seat(file, args.seat_dir) else False
+    return file
 
 
 def take_turn(args, profile, stopped):

@@ -40,6 +40,8 @@ class TheQueue(test_xcode_seat.Programs):
                 self.assertEqual(self.run_it("--seat-fd", str(other.fileno()), pass_fds=[other.fileno()]).returncode, 2)
             with open(self.folder / "seat.lock", "a") as another:            # the right file, but not the holder's
                 self.assertEqual(self.run_it("--seat-fd", str(another.fileno()), pass_fds=[another.fileno()]).returncode, 2)
+        with open(self.folder / "seat.lock", "a") as free:                  # nobody holds it, so nobody hands it on
+            self.assertEqual(self.run_it("--seat-fd", str(free.fileno()), pass_fds=[free.fileno()]).returncode, 2)
         self.assertEqual(self.run_it("--seat-fd", "77").returncode, 2)
         self.assertEqual(self.run_it(command=("/bin/bash", "-c", f"{' '.join(build)}; true")).returncode, 2)      # without it, nobody
 
