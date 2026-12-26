@@ -29,6 +29,7 @@ GOOD = {
     "design_reopened": {"by": "product_owner", "reason": "Wants it green"},
     "next_milestone": {"by": "product_owner"},
     "tickets_created": {"tickets": ["T-1", "T-2"], "by": "architect"},
+    "ticket_raised": {"ticket": "T-1", "level": "high", "reason": "it touches sign-in", "by": "reviewer"},
     "ticket_marked": {"ticket": "T-1", "xcode": "yes", "for": "the page", "by": "architect"},
     "early_look": {"ticket": "T-1", "pictures": ".crewcontrol/evidence/x/early/", "by": "product_owner"},
     "architect_call": {"ticket": "T-1", "call": "split", "followup": "T-3"},
@@ -104,6 +105,17 @@ class Add(Case):
                     self.assertEqual(code, 2)
                     self.assertIn(f"{name} is missing", error)
         self.assertFalse(self.ledger.exists())
+
+    def test_levels_are_strict(self):
+        self.assertEqual(self.add(line("tickets_created", tickets=["T-1", "T-2"], levels={"T-1": "low", "T-2": "high"}))[0], 0)
+        for event in (line("tickets_created", levels={"T-1": "stuck"}), line("tickets_created", levels={"T-1": ["low"]}),
+                      line("tickets_created", levels=["low"]), line("tickets_created", levels={}),
+                      line("tickets_created", levels={"T-77": "low"}), line("ticket_raised", level="low"),
+                      line("ticket_raised", level="stuck"), line("ticket_raised", by="builder"),
+                      line("ticket_raised", ticket="T-77"), line("ticket_started", level="tiny"), line("verdict", level="tiny")):
+            with self.subTest(event):
+                self.assertEqual(self.add(event)[0], 2)
+        self.assertEqual(len(self.events()), 1)
 
     def test_approvals_verdicts_and_versions_are_strict(self):
         for event in (line("g1_approved", by="product_owner"), line("g1_approved", by="Owner"),

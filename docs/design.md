@@ -83,7 +83,7 @@ It may also settle small questions that the design already answers, or that you'
 
 ### Sizes: from a color change to a new product
 
-The Designer tags every design doc with a size, which sets how much ceremony the work gets. This is separate from **ticket size** (`small`, `regular`, `large`), which the Architect sets per ticket to pick the worker model.
+The Designer tags every design doc with a size, which sets how much ceremony the work gets. This is separate from a **ticket's level** (`low`, `medium`, `high`), which says how hard one ticket is and picks the models that build and review it (see [Levels](#levels)).
 
 | | Tweak (`small`) | Feature (`regular`) | Foundation (`large`) |
 |---|---|---|---|
@@ -152,16 +152,16 @@ The Project Manager is a light, cheap bot (Sonnet). It runs everything between B
 
 Builder and Reviewer settle problems themselves. The ladder makes sure you hear about a problem only after the team has really tried.
 
-**What blocks a change** (D-065). A blocker can realistically cause harm: you can't do what the ticket promises, data is lost or shown to the wrong person, or something that worked breaks. An unmet acceptance criterion always blocks. The Reviewer writes what goes wrong, for whom and how to see it; without that it's a note. A gap in a test blocks only if a real bug could get through.
+**What blocks a change** (D-065). A blocker can realistically cause harm: you can't do what the ticket promises, data is lost or shown to the wrong person, or something that worked breaks. An unmet acceptance criterion always blocks. The verdict says what goes wrong, for whom and how to see it; without that it's a note. A gap in a test blocks only if a real bug could get through.
 
-1. **Rounds 1–2: Builder ⇄ Reviewer.** If round 1 isn't a pass, the Reviewer returns `FIX` with concrete fixes. The same builder fixes the same pull request and asks for a re-review. Each verdict is numbered "round *n* of 2".
+1. **Rounds 1–2: Builder ⇄ Reviewer.** If round 1 isn't a pass, the Reviewer returns `FIX` with concrete fixes. The same pull request is fixed and reviewed again. A ticket on level low or medium moves up one level first, and a fresh, stronger worker makes the fix. On level high the same worker does (D-091). Each verdict is numbered "round *n* of 2".
 2. **After round 2: Architect decides.** If round 2 still isn't a pass, everyone stops patching and the Reviewer brings in the Architect. The Architect looks at the whole approach, not just the open problems, and makes the technical call:
    - change the approach;
    - split the ticket;
    - accept it with a follow-up ticket;
    - or drop the piece.
 
-   If the call changes the work, a **fresh builder** gets one more round: the one who was stuck doesn't carry on. If the Architect accepts the work as it is, the Reviewer checks the same version again, against that call (D-054).
+   If the call changes the work, a **fresh builder** gets one more round, on the strongest level: the one who was stuck doesn't carry on. If the Architect accepts the work as it is, the Reviewer checks the same version again, against that call (D-054).
 3. **You get a Blocked card** only if one of these is true:
    - it is still failing after the Architect's call;
    - the problem is a *product* question that changes what you'd see or get;
@@ -344,7 +344,7 @@ The scripts and these files are read straight from the repository, so a change t
 - **New projects.** The first milestone of a foundation includes the project set-up tickets for the Release bot, marked as set-up. The first is the automatic checks. The others cover hosting, both copies of the app, the deploy pipeline and monitoring.
 - **Never.** Writes product code, starts builders, or asks you a technical question.
 - **Also.** It is step 2 of the escalation ladder: it makes technical calls when Builder and Reviewer are stuck. After every undo it writes the fix tickets.
-- **Model.** Opus 5.6, high effort. The critic runs on Codex `gpt-6.2-astra` (or Sonnet), read-only.
+- **Model.** Opus 5.6, high effort. The critic runs on Codex `gpt-6.2-astra`, or on Sonnet 5.6 with high effort without Codex, read-only.
 - **Permission.** Full access, with the block list (see [Policy](#policy)).
 
 ### Project Manager
@@ -372,6 +372,7 @@ The scripts and these files are read straight from the repository, so a change t
 - **Job.** Code ready tickets, with one worker and one worktree per ticket.
 - **Workers.** Each gets a brief written for someone who knows nothing about the app, and reads its rules in `bots/shared/worker.md`.
 - **Testing while building.** A worker tests only what its own ticket changes. It never runs the full check, and uses a simulator or UI tests only if its ticket is about them. App builds and simulators go through the shared queue.
+- **After a failed review.** It runs the policy check again. If the ticket moved up a [level](#levels), a fresh, stronger worker takes over on the same pull request. Otherwise the same worker fixes it.
 - **After a fix.** It asks the Reviewer for a re-review every time. After a second failed review it stops, waits for the Architect's call, and starts a fresh worker.
 - **Saving and restarting.** Workers commit after each working step. The Builder is the only bot that can stop, retry or message its workers, so the Project Manager asks it to. It first tries to continue a stopped worker, and starts a new one only when the old one has surely stopped. The new worker continues from the saved work, or starts the ticket again.
 - **In.** Start requests from the Project Manager, `FIX` verdicts, failing checks, and technical calls from the Architect.
@@ -380,31 +381,33 @@ The scripts and these files are read straight from the repository, so a change t
 - **Orca features.**
   - `xcode_turn/workspace.py new` makes the worktree, then `orchestration worker-start --task … --worktree path:… --keep-open --agent … --model … --effort …` (D-084)
   - If the checks run on GitHub, each worker watches its own to the end and reports a failure.
-  - `send --to dispatch:<id>` sends the first fix back to the original worker. Each follow-up returns a new dispatch ID; all of them are released at clean-up.
-- **Model.** Sonnet, medium effort, as coordinator. Workers on Opus 5.6, medium effort.
+  - `send --to dispatch:<id>` sends a fix back to the same worker, when the ticket didn't move up. Each follow-up returns a new dispatch ID; all of them are released at clean-up.
+- **Model.** Sonnet, medium effort, as coordinator. Its workers' model follows from the ticket's [level](#levels).
 - **Permission.** Full access, with the block list (see [Policy](#policy)). Its instructions keep edits inside its worktrees.
 
 ### Reviewer
 
-- **Job.** Check every pull request, try to break it, run the full check, and return one verdict per head. At the end, produce the evidence for your acceptance pack.
+- **Job.** Run the review of every pull request: start its readers and its judge, keep the record, and pass on one verdict per head. At the end, produce the evidence for your acceptance pack.
 - **In.**
   - A review request from the Builder for every new pull request, and a re-review request after every fix.
   - A retest request from the Project Manager when other work has landed.
   - A sweep every 30 minutes, in case something was missed. A script checks first and wakes the Reviewer only if something is waiting. It leaves out cancelled work, and a version whose checks are failing or still running, unless its review was asked for.
-- **Tests the real combination.** It tests each change merged with the latest version of its target branch, not on its own.
-- **Tries to break it,** and blocks only on what [can do harm](#when-the-team-gets-stuck-the-escalation-ladder). If a check fails because of the computer or an outside service, it tries once more, and then gives no verdict and tells the Project Manager.
-- **Runs the full check last,** once per version, when reading and trying have found nothing that blocks. See [Who tests what](#who-tests-what).
+- **The judge.** A worker on the level's Opus gives the verdict, after the readers have reported (D-091). It tries to break the change, checks every finding of the readers against the cited code, and runs the full check. The Reviewer itself runs on Sonnet, and never writes, softens or changes a verdict. The only `FIX` it gives itself needs no judgement: the change doesn't merge, the score is over a limit, or a retest failed. If the judge can't run, there's no verdict. Its rules are in `bots/reviewer/judge.md`.
+- **Raises the level.** If a change does more than its rating allows, the Reviewer raises it before the readers start: to high for sign-in, permissions, keeping accounts apart, private data or how data is stored, and from low to medium for any other security area.
+- **Tests the real combination.** The judge tests each change merged with the latest version of its target branch, not on its own.
+- **The judge tries to break it,** and blocks only on what [can do harm](#when-the-team-gets-stuck-the-escalation-ladder). If a check fails because of the computer or an outside service, it tries once more, and then gives no verdict. The Reviewer tells the Project Manager.
+- **The full check comes last,** once per version, when reading and trying have found nothing that blocks. See [Who tests what](#who-tests-what).
 - **Out.**
   - A verdict per head from the [verdict template](#verdict), with its round number, sent to the Builder.
   - On `PASS`, it messages the Project Manager instead.
   - On round 2 without a pass, it messages the Architect.
   - For the whole feature's pull request into `develop`, an **integration verdict**: the full check on the whole feature, and a check that nothing else in the app broke.
   - For an app that isn't online, a walk through every acceptance example on a local copy, with screenshots, as part of the integration verdict. For one that's online, the Monitor owns the checklist and the Reviewer may add screenshots from staging.
-- **Five readers.** Read-only workers, each in its own workspace made from the pull request's branch, look at one subject each: correctness, tests, maintainability, design and docs, and security. Correctness runs on Codex, so not every check has the same blind spots. A change gets the ones it needs. Correctness and tests look at every code change. Security looks at the changes that touch sign-in or permissions, keeping households or accounts apart, private data, calls to a server or another service, text or files from outside, AI calls, secrets, packages, or the rules and build files the crew works by, and at every finished feature as a whole (D-086). A change to text alone gets one reader. If one is refused or can't run, the Reviewer reads that subject itself and says so. It checks every finding against the cited code before it goes into the verdict.
+- **Up to five readers.** Read-only workers, each in its own workspace made from the pull request's branch, look at one subject each: correctness, tests, maintainability, design and docs, and security. From level medium, correctness runs on Codex, so not every check has the same blind spots. A change gets the ones it needs. Correctness and tests look at every code change, and maintainability at none on level low. In a later round only the readers with an open blocker, or whose subject the fix touches, look again. After a ticket moved up, all of its new level's readers do. Security looks at the changes that touch sign-in or permissions, keeping households or accounts apart, private data, calls to a server or another service, text or files from outside, AI calls, secrets, packages, or the rules and build files the crew works by, and at every finished feature as a whole (D-086). A change to text alone gets one reader. If one is refused or can't run, the judge reads that subject itself and says so.
 - **A score, without AI.** `scripts/code_score.py` measures what the change adds against the profile's `[quality]` limits: changed lines that a test runs (at least 80%), branches in a function (at most 10), how hard a function is to follow (at most 15), and copied blocks (5 lines or more). Tested lines and Python functions over a limit block by themselves. Copied code and Swift functions are confirmed by the maintainability reader, because counting alone can be wrong there. It says what it couldn't measure. The script and the limits are outside the app's code, so a change can't loosen its own check. The coverage report itself comes from the app's tests, so the tests reader looks for code that was left out of it.
-- **What matters most in an app** can be written in `<project>/.crewcontrol/review.md`: what always blocks there. Every reader starts with it.
+- **What matters most in an app** can be written in `<project>/.crewcontrol/review.md`: what always blocks there. Every reader and the judge start with it.
 - **Never.** Edits product code, approves or merges. Adds tests only in designated test folders.
-- **Model.** Opus 5.6, high effort, because security is first. Its readers have their own (see [Models at a glance](#models-at-a-glance)).
+- **Model.** Sonnet 5.6, medium effort, as coordinator. The judge is always on Opus 5.6. Its effort and the readers' models follow from the ticket's [level](#levels).
 - **Permission.** Full access, with the block list (see [Policy](#policy)). Its instructions keep it read-only by default.
 
 ### Release
@@ -464,11 +467,11 @@ The Mac's processor is the limit when several builders work at once, so each tes
 | When | Who | What |
 |---|---|---|
 | Building | The ticket's worker | Quick tests of what its own ticket changes. A simulator or UI tests only for a heavy ticket, which is about them |
-| Review | Reviewer | Reads and tries the change first. If nothing blocks, it runs the **full check**: every end-to-end test, on the change merged with the newest target branch |
+| Review | The Reviewer's judge | Reads and tries the change first. If nothing blocks, it runs the **full check**: every end-to-end test, on the change merged with the newest target branch |
 | Other work landed before the merge | Reviewer | The full check again, on the new combination |
-| Whole feature, before staging | Reviewer | The full check again, unless exactly the same code passed already |
+| Whole feature, before staging | The Reviewer's judge | The full check again, unless exactly the same code passed already |
 
-- **Nothing merges without a passed full check.** The Reviewer starts it itself, so a review never waits for somebody else to.
+- **Nothing merges without a passed full check.** It's part of the review, so a review never waits for somebody else to.
 - **One side or everything** (D-079). An app whose checks run on this Mac can be divided into sides, such as server, app and documents. A ticket on its way into its feature branch then gets only the check of the side it changes. The contract between the sides is compared every time.
   - Everything runs when a ticket changes more than one side, the contract, the set-up, the checks themselves, or a file that no side names.
   - Everything runs, from nothing, on the whole feature before it goes into `develop`, on a tweak or bug that goes there directly, on a quick fix and on a release.
@@ -486,17 +489,35 @@ The Mac's processor is the limit when several builders work at once, so each tes
 | Product Owner | Opus 5.6 | medium |
 | Designer | Opus 5.6 | medium |
 | Architect | Opus 5.6 | high |
-| Architect's critic | Codex `gpt-6.2-astra` (or Sonnet) | high, read-only |
+| Architect's critic | Codex `gpt-6.2-astra`, or Sonnet 5.6 without Codex | high, read-only |
 | Project Manager | Sonnet | medium |
 | Builder (coordinator) | Sonnet | medium |
-| Builder workers | Opus 5.6 | medium |
-| Reviewer | Opus 5.6 | high |
-| Reader: correctness | Codex `gpt-6.3-astra`, or Sonnet 5.6 while the Xcode lock is on (D-087) | medium, or high on Sonnet, read-only |
-| Readers: design and docs, security | Sonnet 5.6 | medium, read-only |
-| Readers: tests, maintainability | Sonnet 5.6 | low, read-only |
+| Reviewer (coordinator) | Sonnet 5.6 | medium |
 | Release | Opus 5.6 | medium |
 | Monitor | Sonnet | medium |
 | Monitor's watchers | Sonnet | low |
+
+#### Levels
+
+The coding workers, the judge and the readers have no fixed model. It follows from the ticket's level (D-091).
+
+| | Low | Medium | High | Stuck |
+|---|---|---|---|---|
+| Coding worker | Sonnet 5.6 low | Sonnet 5.6 high | Opus 5.6 medium | Opus 5.6 high |
+| Judge, for the verdict | Opus 5.6 medium | Opus 5.6 medium | Opus 5.6 high | Opus 5.6 high |
+| Reader: correctness | Sonnet 5.6 medium | Codex `gpt-6.3-astra` medium | Codex `gpt-6.3-astra` high | Codex `gpt-6.3-astra` high |
+| Reader: tests | Sonnet 5.6 low | Sonnet 5.6 low | Sonnet 5.6 medium | Sonnet 5.6 medium |
+| Reader: maintainability | none | Sonnet 5.6 low | Sonnet 5.6 low | Sonnet 5.6 low |
+| Reader: design and docs | Sonnet 5.6 medium | Sonnet 5.6 medium | Sonnet 5.6 high | Sonnet 5.6 high |
+| Reader: security | the ticket moves up instead | Sonnet 5.6 medium | Sonnet 5.6 high | Sonnet 5.6 high |
+
+Without Codex, or while the Xcode lock is on (D-087), correctness runs on Sonnet 5.6 with high effort.
+
+- **The Architect rates each ticket** by how hard it is, not by how long. **Low:** one obvious place, copies a pattern the app already has, easy to check. **Medium:** normal work with a clear plan. **High:** a new pattern, several parts of the app at once, tricky timing or syncing, sign-in, private data or data changes. Not sure: the higher one.
+- **It only goes up.** Each failed review moves a ticket up one level, to high at most. After the Architect's call it is on "stuck". The review moves up with it. A failed retest or full check doesn't move it.
+- **The Architect or the Reviewer can raise it earlier,** when the work turns out harder or touches more than the rating allows.
+- **Always high:** a quick fix, a finished feature, and a ticket without a rating.
+- `crewcontrol.py check` works out the level and prints it with the model. No bot does that itself. The profile's `[models.low]`, `[models.medium]`, `[models.high]` and `[models.stuck]` can change the models.
 
 ## Part 3 · Under the hood
 
@@ -539,7 +560,7 @@ Orca bots act as you. **Your own Linear changes never start a bot rule, and your
 | Project Manager → Architect, stop now or a reopened design | Save and stop, if fix tickets were asked for and haven't arrived, or, for a reopened design, a call is still owed | Direct message |
 | Project Manager → Release, wrap up or stop now | A set-up ticket under way; at "stop now", a release too | Direct message |
 | Project Manager → Monitor, stop now | Stop an open watch window, and say what it shows | Direct message |
-| Project Manager → Reviewer, stop now | Stop the review, and its readers | Direct message |
+| Project Manager → Reviewer, stop now | Stop the review, its readers and its judge | Direct message |
 | Project Manager → Product Owner | Wrapped up: everything is saved and parked. Or: stopped. | Direct message |
 | Product Owner → Project Manager, start up | The crew is `working` again, then `@ProjectManager` | Direct message |
 | Project Manager → Monitor, start up | The crew is back: check the live app first | Direct message |
@@ -659,7 +680,7 @@ The crew is always in one of three states: `working`, `wrapping_up` or `stopped`
   2. The other workers commit, push their branch and stop.
   3. After 30 minutes, the Project Manager parks whatever is left. A release that's already going live is the exception: it's watched to the end first.
   4. The Project Manager records `wrapped_up`. The Product Owner sets `stopped` and tells you it's safe to turn the computer off.
-- **Stop now.** The Product Owner sets `stopped`. Workers commit, and push only if they have no open pull request, because every push to one needs new checks and a new review. Then the Builder stops them. The Reviewer stops its own readers. If fix tickets were asked for and haven't arrived, the Project Manager has the Architect save and stop too. If a release is going live at that moment, the Product Owner tells you. **Pause** on a security alert means the same.
+- **Stop now.** The Product Owner sets `stopped`. Workers commit, and push only if they have no open pull request, because every push to one needs new checks and a new review. Then the Builder stops them. The Reviewer stops its own readers and judge. If fix tickets were asked for and haven't arrived, the Project Manager has the Architect save and stop too. If a release is going live at that moment, the Product Owner tells you. **Pause** on a security alert means the same.
 - **Start up.** The Product Owner takes a roll call, sets `working`, tells you where things stand, and restarts the Designer and the Architect. The Project Manager then:
   1. repairs the ledger if a line was cut off, and compares it with GitHub;
   2. corrects tickets that are behind in Linear;
@@ -791,7 +812,7 @@ Both deploys skip a version that's no longer the newest, and a waiting undo or d
 - Risks, and how each is contained
 - Checking and undoing: how each piece is checked on staging and undone, and which files change stored data
 - Scope and explicit out-of-scope
-- Ticket table: key, title, size, Mac load, depends on, owned files, and which acceptance example it serves
+- Ticket table: key, title, level, Mac load, depends on, owned files, and which acceptance example it serves
 - Milestones, for foundation work
 
 #### Plan brief
@@ -815,7 +836,7 @@ Linear issue body. Keep the human part short and put agent detail in a collapsib
 - Depends on, using Linear `blocks` relations
 - Mac load: light, or heavy and why
 - Tests to run while building: only those of what the ticket changes
-- Size: small, regular or large. This picks the worker model from the profile.
+- Level: low, medium or high, for how hard it is. This picks the models that build and review it.
 - Expected change, under about 1,000 lines
 - Links to the design doc and the plan
 - `>>> Agent notes` for implementation hints
@@ -831,12 +852,12 @@ Each app has its own Linear workspace, with the one team it comes with (D-055). 
 
 #### Verdict
 
-Posted by the Reviewer once per pull request head: in full as a pull request comment, and as one line plus a link in the `crew` room.
+Written by the judge and posted once per pull request head: in full as a pull request comment, and as one line plus a link in the `crew` room.
 
-- `PASS`, `FIX` or `BLOCK`, pinned to the full head SHA, with **round *n* of 2**
+- `PASS`, `FIX` or `BLOCK`, pinned to the full head SHA, with **round *n* of 2** and the ticket's level
 - The target-branch commit it was tested with
 - Blockers, each with what goes wrong, for whom, how to see it, file:line and a concrete fix
-- Codex findings that held up when checked against the code. Rejected ones are listed briefly with the reason.
+- The readers' findings that held up when checked against the code. Rejected ones are listed briefly with the reason.
 - Tests run, and a pointer to their evidence
 - Scope drift against the ticket, if any
 
@@ -1021,7 +1042,7 @@ The person's version, with what a new Orca starts with, is in [SETUP.md](../SETU
 ### Oversight
 
 - **One view.** The CrewControl panel (planned) and the Activity Center (experimental).
-- **Crew view.** A live page with the crew, the tickets and the feature on its way to live. `./crew-view` starts it, only when you ask (D-060). It draws from the same roll call as the Project Manager (D-043). It only reads, and nothing here depends on it. When you ask, your iPhone can watch too, through a private link (D-080).
+- **Crew view.** A live page with the crew, the tickets and the feature on its way to live. `./crew-view` starts it, only when you ask (D-060). It draws from the same roll call as the Project Manager (D-043). It only reads, and nothing here depends on it. When you ask, your iPhone can watch too, through a private link (D-080). Three small dials show how busy the Mac is (D-093).
 - **Status updates.** Ask the Product Owner. It takes a fresh reading each time.
 - **Roll call.** Every idea and ticket, its last save point and who has it. See [Save points](#save-points).
 - **Linear.** The same tickets on a board you can open any time. It's a copy, so it can lag behind.
@@ -1072,6 +1093,7 @@ crewcontrol/
     product-owner/ designer/ architect/ project-manager/ builder/ reviewer/ release/ monitor/   SOUL.md each
     product-owner/new-app.md, product-owner/components.md, architect/tickets.md, project-manager/roll-call.md, release/set-up.md
                          reviewer/readers.md and reviewer/readers/: the readers' rules and their five guides
+                         reviewer/judge.md: the rules of the worker that gives the verdict
                          procedures read when needed
     shared/worker.md     the coding worker's rules
     shared/watcher.md    brief for read-only watcher workers
@@ -1126,7 +1148,7 @@ The order the crew itself is built and proven in. They aren't steps you have to 
 
 How the crew works unless you change it. The reasons are in [decisions.md](decisions.md).
 
-1. **Who writes the code.** Claude workers, with Codex for one of the Reviewer's five readers. The planned plugin can only stop Claude agents mid-task, so Claude workers keep the limits enforceable (D-011).
+1. **Who writes the code.** Claude workers, Sonnet or Opus by the ticket's level, with Codex for one of the Reviewer's five readers. The planned plugin can only stop Claude agents mid-task, so Claude workers keep the limits enforceable (D-011).
 2. **How spending is capped.** A percentage-of-plan limit for Claude and Codex is the hard stop. There's no monthly dollar limit (D-012, D-037).
 3. **Where the team runs.** Your Mac, kept awake, to start. It moves to an always-on server at phase 5 (D-013).
 4. **Who presses Merge.** The Project Manager merges into staging, and the Release bot ships to production right after your 👍 (D-014, D-017).

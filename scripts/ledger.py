@@ -48,7 +48,7 @@ IDEA_STEPS = ("designing", "planning", "plan_waiting", "building", "ready_for_st
 ANSWERED = "answered"       # the owner answered a card and nothing followed
 CLOSED = ("merged", "cancelled")
 HOLDS = ("hold_started", "hold_extended", "hold_ended")     # hold.py writes and reads these
-ASIDE = ("ticket_marked", "early_look", *HOLDS)     # says something about the work, and moves none of it
+ASIDE = ("ticket_marked", "ticket_raised", "early_look", *HOLDS)     # says something about the work, and moves none of it
 LINEAR_TIMEOUT = 20         # seconds for one command
 HOPELESS = ("linear_rate_limited", "linear_not_connected", "linear_auth_expired", "linear_network_error",
             "linear_timeout", "linear_invalid_workspace")       # Orca's error codes after which the next command fails too
@@ -251,6 +251,12 @@ def _slugs(value):
     return None if isinstance(value, list) and value and not any(map(_slug, value)) else "must be a list of slugs"
 
 
+def _ratings(value):
+    return None if isinstance(value, dict) and value and not any(map(_key, value)) \
+        and all(isinstance(rating, str) and rating in cc.RATINGS for rating in value.values()) else \
+        f"must give {', '.join(cc.RATINGS)} for each key, such as {{\"APP-12\": \"low\"}}"
+
+
 def _switch(value):
     return None if type(value) is bool else "must be true or false"
 
@@ -281,6 +287,7 @@ FIELDS = {
     "next_milestone": {"by": _one("product_owner")},
     "tickets_created": {"tickets": _keys, "by": _one("architect")},
     "ticket_marked": {"ticket": _key, "by": _one("architect")},
+    "ticket_raised": {"ticket": _key, "level": _one(*cc.RATINGS[1:]), "reason": _text, "by": _one("architect", "reviewer")},
     "early_look": {"ticket": _key, "pictures": _text, "by": _one("product_owner")},
     "architect_call": {"ticket": _key, "call": _one("change_approach", "split", "accept_with_followup", "drop")},
     "ticket_started": {"ticket": _key, "kind": _one("build", "fix", "retry", "setup"), "branch": _text, "dispatch": _text},
@@ -314,17 +321,18 @@ OPTIONAL = {
     "g2_approved": {"milestone": _maybe(_text), "last": _switch}, "g3_approved": {"milestone": _maybe(_text)},
     "hotfix_approved": {"incident": _maybe(_text)}, "architect_call": {"followup": _maybe(_key)},
     "tickets_created": {"parent": _maybe(_key), "setup": _keys, "quick_fix": _switch, "milestone": _maybe(_text),
-                        "incident": _maybe(_text)},
+                        "incident": _maybe(_text), "levels": _ratings},
+    "ticket_started": {"level": _one(*cc.LEVELS)},
     "ticket_marked": {"screen": _one("yes", "no"), "xcode": _one("yes", "no"), "for": _text},     # one of the first two
     "review_requested": {"integration": _switch, "retest": _switch}, "merged": {"merge_back": _switch},
-    "verdict": {"integration": _switch, "check_failed": _switch},
+    "verdict": {"integration": _switch, "check_failed": _switch, "level": _one(*cc.LEVELS)},
     "released": {"backup": _maybe(_text)}, "rolled_back": {"incident": _maybe(_text)},
     "hotfix_released": {"incident": _maybe(_text)}, "policy_refused": {"ticket": _maybe(_key)},
 }
 SETUP_START = {"branch": _maybe(_text), "dispatch": _maybe(_text)}     # the Release bot has no worker
 # Readers look things up by these. On a line that doesn't check them, a list there would stop them all.
 SINGLE = {name for fields in (*FIELDS.values(), *OPTIONAL.values()) for name in fields} \
-    - {"tickets", "setup", "designs"} | {"card"}
+    - {"tickets", "setup", "designs", "levels"} | {"card"}
 NO_DESIGN = ("wrapped_up",)
 MAYBE_NO_DESIGN = ("live_checks", "incident_opened", "incident_closed", "all_clear", "policy_refused", "released",
                    "rolled_back", "hotfix_released")
@@ -381,6 +389,8 @@ def checked(text):
         problems.append("pr must be the take-out's number at stage staging. Only the Release bot records that one")
     if kind == "tickets_created" and not problems and not set(event.get("setup", ())) <= set(event["tickets"]):
         problems.append("setup can only name keys that are in tickets")
+    if kind == "tickets_created" and not problems and not set(event.get("levels", ())) <= set(event["tickets"]):
+        problems.append("levels can only name keys that are in tickets")
     if kind == "tickets_created" and not problems and event["parent"] in event["tickets"]:
         problems.append("parent is the idea's main ticket, so it can't be in tickets too")
     if problems:
@@ -781,8 +791,8 @@ def add(args):
         if event["event"] == "ticket_done" and not Board(events).tickets.get(event["ticket"], {}).get("setup"):
             raise LedgerError(f"Not recorded, ticket_done: {event['ticket']} isn't a set-up ticket. "
                               "Any other ticket is finished by merging its pull request")
-        if event["event"] == "ticket_marked" and Board(events).tickets.get(event["ticket"], {}).get("design") != event["design"]:
-            raise LedgerError(f"Not recorded, ticket_marked: {event['design']} has no ticket {event['ticket']}. "
+        if event["event"] in ("ticket_marked", "ticket_raised") and Board(events).tickets.get(event["ticket"], {}).get("design") != event["design"]:
+            raise LedgerError(f"Not recorded, {event['event']}: {event['design']} has no ticket {event['ticket']}. "
                               "Record `tickets_created` first")
         check_main(event, events)
         before.extend(events)

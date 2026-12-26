@@ -51,9 +51,6 @@ for line in sys.stdin:
     if mode() == "die":
         sys.exit(1)
     if message["method"] == "initialize":
-        while mode() == "ask" and not os.path.exists(here + "/approved"):     # like the real one, until it's allowed
-            open(here + "/asking", "w").close()
-            time.sleep(0.05)
         if mode() == "refuse":
             say(id=message["id"], error=dict(code=-1, message="this agent isn't approved"))
             continue
@@ -61,6 +58,9 @@ for line in sys.stdin:
         say(method="notifications/something")
         say(id=message["id"], result=dict(protocolVersion="2025-06-18", capabilities=dict()))
     elif message["params"]["name"] == "XcodeOpenWorkspace":
+        while mode() == "ask" and not os.path.exists(here + "/approved"):     # like the real one: only now, and until it's allowed
+            open(here + "/asking", "w").close()
+            time.sleep(0.05)
         answer = dict(workspaceIdentifier="workspace-XYZ")
         if mode() == "text":
             say(id=message["id"], result=dict(content=[dict(type="text", text=json.dumps(answer))]))
@@ -421,7 +421,7 @@ class Helper(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertEqual(typed, [f"sudo allow-folder {self.copy.copy} --for-24-hours", "sudo approve R1 --for-24-hours",
                                  "sudo -k"])
-        self.assertEqual([tool for tool, _ in self.used()], ["XcodeOpenWorkspace", "XcodeCloseWorkspace"])
+        self.assertEqual([tool for tool, _ in self.used()], ["XcodeOpenWorkspace", "XcodeCloseWorkspace"] * 2)    # and the check
         self.seated()       # the seat is free again
 
     def test_only_exactly_the_helpers_own_single_request_is_allowed(self):

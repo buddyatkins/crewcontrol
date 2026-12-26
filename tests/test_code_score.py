@@ -160,6 +160,7 @@ class CodeScoreTest(unittest.TestCase):
         guides = {path.stem for path in (ROOT / "bots" / "reviewer" / "readers").glob("*.md")}
         self.assertEqual({f"reader_{name}" for name in guides}, set(crewcontrol.READERS))
         soul = (ROOT / "bots" / "reviewer" / "SOUL.md").read_text()
+        self.assertTrue(snapshot.READERS.fullmatch("review-7-judge") and snapshot.READERS.fullmatch("review-7-tests-2"))
         for name in guides:
             self.assertTrue(snapshot.READERS.fullmatch(f"review-7-{name}"))
             self.assertIn(f"`{name}`", soul)

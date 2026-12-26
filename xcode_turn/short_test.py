@@ -1412,7 +1412,7 @@ Test.holder = holder
 
 def ready_for_apple(self):
     """6. The approval is there, the listener listens, and the test has a simulator of its own"""
-    approve.check_permissions(self.copy, "now")
+    approve.check_permissions(self.copy, "now", approve.build_helper.team_of(self.copy.helper))
     given = approve.status()
     if not approve.of_the_helper(given, self.copy) or not approve.of_the_folder(given, self.copy):
         raise Stop("the owner's approval for the helper and its folder isn't there")

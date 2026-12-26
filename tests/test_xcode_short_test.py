@@ -72,7 +72,7 @@ for line in sys.stdin:
     said = dict()
     if message["method"] == "initialize":
         # macOS starts the real one, not the bridge. So it's nobody's child from the start, also while a build goes on
-        subprocess.run(["/bin/sh", "-c", '"$0" &', tools + "/Xcode Service"], **quiet)
+        subprocess.run(["/bin/sh", "-c", '"$0" &', tools + "/Pretend Service"], **quiet)
     else:
         tool, given = message["params"]["name"], message["params"]["arguments"]
         if not parent.startswith({folder!r} + "/helper"):
@@ -150,7 +150,7 @@ elif words[:2] == ["simctl", "--set"] and words[3] == "shutdown":
 elif words[:2] == ["simctl", "--set"] and words[3] == "delete":
     shutil.rmtree(words[2] + "/" + words[4])
 elif words[:2] == ["mcp-server", "stop"]:
-    subprocess.run(["pkill", "-f", tools + "/Xcode Service"])
+    subprocess.run(["pkill", "-f", tools + "/Pretend Service"])
 elif words[0] == "mcp-server":
     print(json.dumps(dict(permission=dict(agentPermissions=[dict(id="A", path={folder!r} + "/helper")],
                                           folderPermissions=[dict(id="F", subtreeRoot={folder!r} + "/copy")]))))
@@ -1006,6 +1006,23 @@ class Rules(unittest.TestCase):
                     self.assertRaisesRegex(short_test.Stop, said):
                 short_test.ready_for_apple(test)
 
+    def test_the_approval_of_a_signed_helper_is_no_stranger(self):
+        test, team = self.one(), "EXAMPLE123"
+        there = socket.create_server(("127.0.0.1", test.test["port"]))
+        self.addCleanup(there.close)
+        test.copy = mock.Mock(helper=Path("/h/helper"), copy=Path("/h/copy"))
+        given = {"permissions": [
+            {"id": "A", "trust": {"signed": {"teamIdentifier": team, "signingIdentifier": approve.build_helper.IDENTIFIER}}},
+            {"id": "B", "path": "/h/copy"}]}
+        # signed: everything is there, so only the taken port is in the way. Not signed any more: its approval has to go
+        for signed_by, error, said in ((team, short_test.Stop, "listener"), (None, approve.Stopped, "--back")):
+            with self.subTest(signed_by=signed_by), mock.patch.object(approve, "status", lambda *_: given), \
+                    mock.patch.object(approve.build_helper, "team_of", lambda _program: signed_by), \
+                    mock.patch.object(approve.build_helper, "problem", lambda _copy: None), \
+                    mock.patch.object(approve.build_helper, "belongs", lambda _copy: True), \
+                    self.assertRaisesRegex(error, said):
+                short_test.ready_for_apple(test)
+
     # the small ones, and the try without the helper
 
     def test_a_refused_picture_isnt_a_fast_one(self):
@@ -1144,11 +1161,14 @@ class Rehearsal(unittest.TestCase):
         self.change("turn.py", "READY, IDLE, QUIET_FOR, AGAIN = 60, 0.3, 3, 10", "READY, IDLE, QUIET_FOR, AGAIN = 60, 0.3, 1, 1")
         self.change("short_test.py", 'Path(tempfile.gettempdir()) / "ActionArtifacts" / "default"', f'Path("{self.tools}/artifacts")')
         self.change("seat.py", '"/Applications/Xcode.app/"', f'"{self.tools}/"')
-        self.change("seat.py", f'"{seat.SERVICE_IS}"', '"Xcode Service"')      # so the stand-in is known as the turn's own
+        # The stand-in of Apple's service has a name of its own, and only this copy of the code knows it as the service. Under the
+        # real name it stopped a real turn, which can't tell whose service that is.
+        self.change("seat.py", f'SERVICE = "{seat.SERVICE}"', 'SERVICE = "Pretend Service"')
+        self.change("seat.py", f'"{seat.SERVICE_IS}"', '"Pretend Service"')
         # Everything looks at this Mac's processes through one function. Here it doesn't see what others do with Xcode, so the
         # rehearsal can't count or stop it, whatever its own rules say. Its stand-ins all live in its folder.
         self.change("../scripts/heavy_run.py", "    return found or by_ps()\n", f"""    return [row for row in found or by_ps() if row[2] not in (
-        *XCODE_TOOLS, "Xcode", "Xcode Service", "Simulator", "DeviceHub", "launchd_sim")
+        *XCODE_TOOLS, "Xcode", "Xcode Service", "Pretend Service", "Simulator", "DeviceHub", "launchd_sim")
         or (mac_processes.path_of(row[0]) or "").startswith({str(self.home) + "/"!r})]
 """)
         self.make_tools()
@@ -1169,7 +1189,7 @@ class Rehearsal(unittest.TestCase):
         for name in ("gh", "docker"):
             (self.tools / name).write_text("#!/bin/bash\nexit 0\n")
         (self.home / "main.c").write_text(STANDIN)
-        for name in ("xcodebuild", "Xcode Service", "swift-frontend", "launchd_sim"):
+        for name in ("xcodebuild", "Pretend Service", "swift-frontend", "launchd_sim"):
             subprocess.run(["cc", "-o", str(self.tools / name), str(self.home / "main.c")], check=True)
         for name in ("orca", "claude", "gh", "docker", "xcodebuild"):
             (self.tools / name).rename(self.onpath / name)

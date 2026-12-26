@@ -43,8 +43,8 @@ TAKE_OUT = re.compile(r"\s*Take out (`?)([A-Za-z0-9][\w-]*)\1\s*")      # the ti
 KIND = re.compile(r'"event"\s*:\s*"([a-z0-9_]*)')
 ABOUT_AN_IDEA = re.compile(r'"design"\s*:\s*"[a-z0-9]')
 WINDOWS = ("session", "weekly", "monthly")
-READERS = re.compile(r"review-\d+-(second|correctness|tests|maintainability|design|security)|critic-.+-\d+",
-                     re.IGNORECASE)     # workspaces of the Reviewer's readers and of critics
+READERS = re.compile(r"review-\d+-(second|correctness|tests|maintainability|design|security|judge)(-\d+)?|critic-.+-\d+",
+                     re.IGNORECASE)     # workspaces of the Reviewer's own workers and of critics
 BUILDER_BOTS = (None, "Builder")    # who owns a workspace a builder works in
 DETAIL_BATCH = 10           # pull requests per GitHub request
 
@@ -614,6 +614,24 @@ def cancelled_tickets(events):
     return tickets
 
 
+def ratings(events):
+    """Ticket -> its rating (D-091). Only a new rating by the Architect can lower it."""
+    found = {}
+    for event in events:
+        if event["event"] == "tickets_created" and isinstance(event.get("levels"), dict):
+            found |= {key: level for key, level in event["levels"].items() if level in cc.RATINGS}
+        elif event["event"] == "ticket_raised" and event.get("level") in cc.RATINGS and isinstance(event.get("ticket"), str):
+            before = found.get(event["ticket"], "high")
+            found[event["ticket"]] = max(before, event["level"], key=cc.RATINGS.index)
+    return found
+
+
+def worker_levels(events):
+    """Ticket -> the level its newest worker was started for, as far as the ledger says."""
+    return {e["ticket"]: e["level"] for e in events if e["event"] == "ticket_started" and isinstance(e.get("ticket"), str)
+            and e.get("level") in cc.LEVELS}
+
+
 def maybe_crew_state(line):
     """Was this damaged line a crew_state line, or could it have been? It can be cut off halfway through a word."""
     if '"crew_state' in line:
@@ -782,6 +800,7 @@ def assemble(profile, readings, now):
     tickets, cancelled = {}, cancelled_tickets(events or [])
     quick = {key for e in events or [] if e["event"] == "tickets_created" and e.get("quick_fix") is True
              and isinstance(e.get("tickets"), list) for key in e["tickets"] if isinstance(key, str)}
+    rated, started_for = ratings(events or []), worker_levels(events or [])
     for key in known:
         tickets[key] = {
             "review_rounds": None if events is None else len(failed_versions(events, key)),
@@ -791,6 +810,8 @@ def assemble(profile, readings, now):
             # A quick fix mends the live app, so it goes on when its design is cancelled.
             "cancelled": key in cancelled or key not in quick and designs.get(known[key], NEW_DESIGN)["cancelled"],
             "quick_fix": key in quick,
+            "rating": rated.get(key),
+            "worker_level": started_for.get(key),
             "reopened": key not in quick and bool(designs.get(known[key], NEW_DESIGN)["reopened"]),
         }
 

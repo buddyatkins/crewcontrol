@@ -168,8 +168,7 @@ def in_the_way(profile, inside, its_bots, codex_is_fenced):
     if LINE not in (ROOT / RULES).read_text():
         found.append(f"{RULES} doesn't tell about --xcode")
     found += not_chosen(app, profile)
-    models = {**loaded.models, **{f"builder_workers.{size}": model for size, model in loaded.builder_workers.items()}}
-    roles = sorted(role for role, model in models.items() if model.agent == "codex")
+    roles = sorted(role for role, model in loaded.model_table().items() if model.agent == "codex")
     if roles and not codex_is_fenced:
         found.append(f"Codex has these roles in the profile: {', '.join(roles)}. Give them to Claude, for a reader in "
                      "[models.with_xcode_lock], or switch on Codex's starter (D-083), check it, and add --codex-is-fenced")

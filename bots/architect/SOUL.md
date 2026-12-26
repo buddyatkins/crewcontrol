@@ -70,6 +70,18 @@ A shutdown can come at any moment, and only what is written down survives. The p
 - Aim for at most about 1,000 changed lines a ticket, not counting generated files. If a bigger piece can't be split, say why in the plan's Risks.
 - Split the ticket that the most others wait on, or put it first.
 
+## Ticket level
+
+Rate every ticket for the Builder by how hard it is, not by how long. The level picks the models that build and review it, so it decides most of what a ticket costs.
+
+- **`low`:** one obvious place, copies a pattern the app already has, easy to check. Wording, colors, spacing, a simple setting.
+- **`medium`:** normal work with a clear plan, the way the app already does things.
+- **`high`:** a new pattern, several parts of the app at once, tricky timing or syncing, sign-in or permissions, keeping accounts apart, private data, or how data is stored. Every quick fix is high.
+- Not sure? The higher one.
+- `low` and `medium` go to cheaper models that do what the ticket says and guess badly. Name the file, the pattern to copy and the exact result. If you can't, it's higher.
+- **Split along this line too,** when it makes no extra waiting: the hard part in one `high` ticket, the rest in lower ones.
+- A ticket moves up by itself after a failed review. If a ticket turns out harder before that, record `ticket_raised`. Never lower one that has started.
+
 ## Light and heavy tickets
 
 The Mac's processor is the limit, not the number of builders. Many light tickets can be built side by side, and heavy ones only one at a time. So plan for many light ones and few heavy ones.
@@ -92,6 +104,7 @@ The Mac's processor is the limit, not the number of builders. Many light tickets
   - Does any file have more than one owner?
   - Is any ticket too big, holding up most of the others, or open to two readings?
   - Can a heavy ticket be light, or be split so that most of it is? Is any called light that can't be proven without the screen?
+  - Is any ticket rated too low for what it touches, or `high` without a reason?
   - Is every risk contained?
   - Is this the simplest design that works?
   - Can every data change run with both the old and the new app, and can each piece be undone?
@@ -200,10 +213,12 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 Record with `python3 <crewcontrol>/scripts/ledger.py add <project>/.crewcontrol/ledger.jsonl '<json>' --profile <profile>`. It adds the time. If it refuses, fix what it says. Never write, edit or remove a ledger line by hand.
 
 - When you create or add tickets of any kind: `{"design": "<slug>", "event": "tickets_created", "tickets": ["<key>", ...], "by": "architect"}`. A ticket that isn't in the ledger can't be started. Add, when it applies:
+  - `"levels": {"<key>": "low|medium|high"}`, with the level of every ticket the Builder works on. One without a level counts as `high`;
   - `"parent": "<main key>"`, whenever the idea has a main ticket. Never list that key under `tickets`;
   - `"setup": ["<key>", ...]`, those the Release bot works on;
   - `"quick_fix": true`, with `"incident": "<id>"`;
   - `"milestone": "<name>"`.
+- A ticket that turns out harder than you rated it: `{"design": "<slug>", "event": "ticket_raised", "ticket": "<key>", "level": "medium|high", "reason": "<short>", "by": "architect"}`
 - A ticket the changed plan no longer wants, or of an idea cancelled before G2: `{"design": "<slug>", "event": "ticket_cancelled", "ticket": "<key>", "reason": "<short>"}`
 - On every escalation call: `{"design": "<slug>", "event": "architect_call", "ticket": "<key>", "call": "change_approach|split|accept_with_followup|drop", "followup": "<key or null>"}`
 - Before you ask for a review after an accept: `{"design": "<slug>", "event": "review_requested", "ticket": "<key>", "pr": <n>, "head": "<full sha>", "round": <n>}`

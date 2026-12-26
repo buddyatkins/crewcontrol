@@ -646,8 +646,8 @@ class Switching(WithOrca):
                              ("could run anything", lambda: self.facts.write_text('{"checks": {"xcode": true, "with_xcode": ["bash *"]}}')),
                              (f"open in {self.work}", lambda: self.table.append((9, 1, "claude", f"claude {self.work}"))),
                              (f"open in {self.work}", lambda: self.table.append((9, 1, "codex", f"codex {self.work}"))), ("Codex has these roles", codex),
-                             ("builder_workers.large", lambda: self.profile.write_text(re.sub(
-                                 "large = .*", 'large = "codex gpt-6.2-astra high"', self.profile.read_text()))),
+                             ("high.builder_worker", lambda: self.profile.write_text(re.sub(
+                                 "builder_worker = .*", 'builder_worker = "codex gpt-6.2-astra high"', self.profile.read_text()))),
                              ("not created", lambda: self.found.pop("Builder")),
                              ("heavy is running", lambda: held.append(heavy_run.take(self.home / "app.lock"))),
                              ("Codex runs", lambda: mock.patch.object(codex_agents, "problem", lambda *_: "Codex runs").start())):
@@ -661,8 +661,9 @@ class Switching(WithOrca):
 
     def test_a_codex_reader_with_a_stand_in_isnt_in_the_way(self):
         text = self.profile.read_text() + '\n[models.with_xcode_lock]\nreader_correctness = "claude sonnet high"\n'
-        self.profile.write_text(re.sub("reader_correctness = \"claude.*medium\"", 'reader_correctness = "codex gpt-6.3-astra medium"', text))
-        self.assertEqual(switch.crewcontrol.load_profile(self.profile, xcode_lock=False).models["reader_correctness"].agent, "codex")
+        self.profile.write_text(re.sub(r"(\[models\.medium\][^\[]*reader_correctness = )\"[^\"]*\"", r'\1"codex gpt-6.3-astra medium"', text))
+        loaded = switch.crewcontrol.load_profile(self.profile, xcode_lock=False)
+        self.assertEqual(loaded.model_for("reader_correctness", "medium").agent, "codex")
         self.on()
 
     def test_only_the_folder_with_the_apps_workspaces_can_be_listed(self):
