@@ -71,6 +71,7 @@ PASSED_ON = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "TERM
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 MINUTES = 60    # for each command
 TOO_LONG = "local_checks: stopped, over the time limit"
+FENCED = re.compile(r"sandbox_apply: Operation not permitted|\b(xcodebuild|simctl|xcrun)\b[^\n]*Operation not permitted")
 CODES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\))")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
 # What the output of a failed command says when this Mac is the problem, not the code.
@@ -445,6 +446,9 @@ def machine_problem(code, output):
     if code == 75 and heavy_run.WITHOUT_SEAT in output:
         return ("a command used Xcode without the seat, because facts.json doesn't say that it needs Xcode. Correct "
                 "`checks.xcode`, or `xcode` of this side in `checks.sides`")
+    if FENCED.search(output):
+        return ("a command needs more than the crew's fence allows. If it uses Xcode, facts.json has to say so in `checks.xcode` "
+                "or `xcode` of its side. If it is Swift, it needs --disable-sandbox")
     if code == 75:
         return "the check said it can't run right now (exit 75)"
     if code in (126, 127):
@@ -687,6 +691,14 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
     return code, sentence
 
 
+def refuse_strangers(folder, seat_dir, from_door):
+    """Once the crew works this way, only its own apps are checked outside the fence: their facts name the commands (D-084)."""
+    if from_door:
+        import allowed
+        if allowed.counts(seat_dir, from_door) and not allowed.is_an_app(folder):
+            raise Refused(f"{folder} isn't one of this crew's apps")
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--limited"]:
@@ -716,6 +728,7 @@ def main(argv=None):
     before = {number: signal.signal(number, lambda number, _frame: stopped.append(number)) for number in STOP}
     from_door = bool(door and door.follow_the_door())
     try:
+        refuse_strangers(args.folder, args.seat_dir, from_door)
         code, sentence = check(args.folder.expanduser().resolve(), args.pr, args.again, args.dry_run, stopped,
                                args.busy, args.settle, args.merge_wait, args.seat_dir, from_door)
     except Refused as error:

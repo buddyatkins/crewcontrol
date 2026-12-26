@@ -608,7 +608,10 @@ def clean(folder, folders=None, say=None, needs_service=False):
     """Stop what an earlier turn left, and be sure it's gone. Call it with the seat, before and after using it.
     needs_service: this turn works with Apple's agent service, so somebody else's can't stay beside it."""
     folders = crew_folders(folder) if folders is None else folders
-    others = services_of(heavy_run.processes(needed), folder)[1] if Path(folder) == FOLDER else []
+    table = heavy_run.processes(needed)
+    if not table:
+        raise NotClean("this Mac doesn't say what is running, so nobody can be sure to be alone")
+    others = services_of(table, folder)[1] if Path(folder) == FOLDER else []
     if others and needs_service:
         raise NotClean(f"Apple's agent service runs (process {others[0]}), and nothing proves that it's the crew's. It may be "
                        "the owner's, so it stays on, and pictures wait until it's gone. The Project Manager brings this to "
@@ -651,6 +654,8 @@ def nobody_outside(folder, folders):
         return
     import claude_agents
     import codex_agents
+    if (Path(folder) / "marks").exists() and not listed(folder, "folders"):
+        raise NotClean("the list of the crew's folders can't be read. Run xcode_turn/switch.py off, and then on again")
     table = heavy_run.processes()
     why = codex_agents.problem(folder, table, folders, works_in, living)
     if not why and (Path(folder) / "marks").exists():
@@ -833,3 +838,7 @@ class Watch:
             self.simulators(table)
         for device in sorted(self.unproven):
             self.say(f"a simulator stays on, because nothing proves that this check started it: {device}")
+        written = self.seen & set(noted(self.folder).get("devices", [])) - self.unproven
+        for device, number in sorted(where_on(table).items()):
+            if device in written and not came_on_for_us(self.folder, device, number):
+                self.say(f"a simulator stays on, because it went off and came on again, maybe for somebody else: {device}")

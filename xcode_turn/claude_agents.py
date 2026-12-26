@@ -5,7 +5,8 @@ command goes through. prepare() writes both to `.claude/settings.local.json` the
 app's main folder, where the owner's own chats are, never gets one.
 
 That a file was written once proves nothing later. So before each turn the seat looks here at every Claude agent that
-works in a crew folder. While one of them lacks a rule or the fence, nobody gets the seat.
+works in a crew folder. Its file has to be exactly the one that was written, and no other settings of the app may change
+how its commands are started. Otherwise nobody gets the seat.
 """
 
 import json
@@ -20,8 +21,15 @@ sys.path.insert(0, str(ROOT / "xcode_turn"))
 import codex_agents  # noqa: E402
 
 RULES = ROOT / "bots" / "shared" / "xcode-rules.json"
-FILE = Path(".claude") / "settings.local.json"
+SEAT = Path.home() / ".crewcontrol" / "xcode"
+FILE, SHARED = Path(".claude") / "settings.local.json", Path(".claude") / "settings.json"
 PREFIX, MAY_OPEN = "CLAUDE_CODE_SHELL_PREFIX", "CREW_MAY_OPEN"
+# With one of these, something else could run before the fence is there, or instead of it.
+AROUND = {PREFIX, MAY_OPEN, "BASH_ENV", "ENV", "PATH", "SHELL", "CLAUDE_CODE_SHELL", "CLAUDE_CONFIG_DIR", "HOME", "ZDOTDIR", "TMPDIR",
+          "DEVELOPER_DIR", "NODE_OPTIONS", "BUN_OPTIONS"}
+OWNERS_MAY = {"PATH", "SHELL", "CLAUDE_CODE_SHELL", "TMPDIR", "DEVELOPER_DIR", "NODE_OPTIONS", "BUN_OPTIONS"}      # in their own settings
+# Programs that Claude itself starts, outside any fence.
+HELPERS = {"apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper"}
 SCRIPT = re.compile(r"(node|bun|deno)$")
 SOURCES = re.compile(r"--setting-sources[= ](\S+)")
 
@@ -34,8 +42,36 @@ def rules():
     return json.loads(RULES.read_text())["crews_claude_agents"]
 
 
-def shell(root=ROOT):
-    return str(Path(root) / "xcode_turn" / "crew_shell")
+def shell():
+    """The copy beside the seat. It outlives an undo of CrewControl's code, and nobody inside the fence can change it."""
+    return str(SEAT / "crew_shell")
+
+
+def put_shell():
+    """Lay that copy there, with the place of CrewControl beside it."""
+    for name, text in (("crewcontrol", f"{ROOT}\n"), ("crew_shell", (ROOT / "xcode_turn" / "crew_shell").read_text())):
+        new = SEAT / f"{name}.new"
+        new.write_text(text)
+        new.chmod(0o755 if name == "crew_shell" else 0o644)
+        new.replace(SEAT / name)
+
+
+def shell_problem():
+    """Why the program that the commands go through isn't as it should be, or ""."""
+    try:
+        same = (SEAT / "crew_shell").read_bytes() == (ROOT / "xcode_turn" / "crew_shell").read_bytes() \
+            and (SEAT / "crewcontrol").read_text() == f"{ROOT}\n" and os.access(shell(), os.X_OK)
+    except OSError:
+        same = False
+    fence = ROOT / "xcode_turn" / "fence"
+    if same and os.access(fence, os.X_OK) and fence.with_suffix(".sb").is_file():
+        return ""
+    return "the fence isn't in its place, or is another version. Run xcode_turn/switch.py on once more"
+
+
+def wanted(may_open=False):
+    """Everything in the file, word for word."""
+    return {"permissions": {"deny": rules()}, "env": {PREFIX: shell(), **({MAY_OPEN: "yes"} if may_open else {})}}
 
 
 def _git(folder, *command):
@@ -84,13 +120,17 @@ def keep_out_of_git(folder):
             raise CantPrepare(f"git doesn't leave {FILE} out")
 
 
-def prepare(folder, may_open=False, root=ROOT):
-    """Give the agents that work in this folder the rules and the fence. Whatever else is in the file stays."""
+def is_ours(settings):
+    return str(settings.get("env", {}).get(PREFIX, "")).endswith("/crew_shell")
+
+
+def prepare(folder, may_open=False):
+    """Give the agents that work in this folder the rules and the fence."""
     folder = Path(folder).resolve()
     if not folder.is_dir():
         raise CantPrepare("the folder isn't there")
-    if re.search(r"\s", shell(root)):
-        raise CantPrepare(f"CrewControl is in a folder with a space in its name ({root}), and Claude can't start the fence there")
+    if re.search(r"\s", shell()):
+        raise CantPrepare(f"your home folder has a space in its name ({SEAT}), and Claude can't start the fence there")
     if (folder / ".claude").is_symlink() or (folder / FILE).is_symlink():
         raise CantPrepare(f"{FILE} is a link to somewhere else")
     main = main_folder(folder)
@@ -104,16 +144,11 @@ def prepare(folder, may_open=False, root=ROOT):
         settings = _read(folder / FILE)
     except ValueError as error:
         raise CantPrepare(f"{FILE} can't be read: {error}") from None
-    denied = settings.setdefault("permissions", {}).setdefault("deny", [])
-    denied += [rule for rule in rules() if rule not in denied]
-    settings.setdefault("env", {})[PREFIX] = shell(root)
-    if may_open:
-        settings["env"][MAY_OPEN] = "yes"
-    else:
-        settings["env"].pop(MAY_OPEN, None)
+    if settings and not is_ours(settings):
+        raise CantPrepare(f"{FILE} has settings of somebody else's. Move them away first")
     (folder / ".claude").mkdir(exist_ok=True)
-    _write(folder / FILE, settings)
-    why = missing(folder, may_open, root)
+    _write(folder / FILE, wanted(may_open))
+    why = missing(folder, may_open)
     if why:
         raise CantPrepare(why)
 
@@ -124,7 +159,7 @@ def take_out(folder):
     path = Path(folder) / FILE
     settings = _read(path)
     env, permissions = settings.get("env", {}), settings.get("permissions", {})
-    if not str(env.get(PREFIX, "")).endswith("/xcode_turn/crew_shell"):
+    if not is_ours(settings):
         return False        # not ours
     del env[PREFIX]
     env.pop(MAY_OPEN, None)
@@ -141,23 +176,34 @@ def take_out(folder):
     return True
 
 
-def missing(folder, may_open=False, root=ROOT):
+def around(settings, owners=False):
+    """What in these settings could get round the fence."""
+    names = set(settings.get("env", {}))
+    if owners:
+        return sorted(names & (AROUND - OWNERS_MAY))
+    return sorted(names & AROUND | {name for name in names if name.startswith("DYLD_")} | HELPERS & set(settings))
+
+
+def missing(folder, may_open=False):
     """What an agent that works in this folder lacks, or "". """
+    folder = Path(folder)
     try:
-        settings = _read(Path(folder) / FILE)
-        main = main_folder(folder)
-        over = _read(main / FILE) if main and main != Path(folder) else {}
+        settings, main = _read(folder / FILE), main_folder(folder)
+        others = {folder / SHARED: _read(folder / SHARED)}
+        if main and main != folder:
+            others[main / FILE] = _read(main / FILE)        # Claude lets this one win
+        owners = _read(Path.home() / SHARED)
     except ValueError as error:
         return f"its settings can't be read ({error})"
-    env = settings.get("env", {})
-    if env.get(PREFIX) != shell(root) or not os.access(shell(root), os.X_OK):
+    if not is_ours(settings):
         return "it has no fence"
-    if over.get("env", {}).get(PREFIX, shell(root)) != shell(root):      # Claude lets this one win
-        return f"the app's main folder sets {PREFIX} itself, and that overrules the fence"
-    if MAY_OPEN in {**env, **over.get("env", {})} and not may_open:
-        return "its fence has a gap for opening programs"
-    lacks = [rule for rule in rules() if rule not in settings.get("permissions", {}).get("deny", [])]
-    return f"it lacks {len(lacks)} of the block rules" if lacks else ""
+    if settings != wanted(may_open):
+        return f"its {FILE} isn't as the crew wrote it. xcode_turn/workspace.py prepare writes it anew"
+    for path, names in (*((path, around(found)) for path, found in others.items()),
+                        (Path.home() / SHARED, around(owners, owners=True))):
+        if names:
+            return f"{path} sets {', '.join(names)}, and that could get round the fence"
+    return shell_problem()
 
 
 # the look before each turn
@@ -174,7 +220,8 @@ def overruled(command):
     sources = SOURCES.search(command)
     if sources and "local" not in sources[1].split(","):
         return "it was told not to read the settings in its folder"
-    return "its command line sets another program for its commands" if PREFIX in command else None
+    said = [name for name in sorted(AROUND) if re.search(rf"[\"']{name}[\"']\s*:", command)]
+    return f"its command line sets {', '.join(said)}" if said else None
 
 
 def problem(table, folders, may_open, works_in, living):

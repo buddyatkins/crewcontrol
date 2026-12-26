@@ -300,6 +300,13 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False, door
     return code if code >= 0 else 128 - code
 
 
+def not_named(args, from_door):
+    """Why this command can't run with the seat, once the crew works this way (D-084)."""
+    sys.path.insert(0, str(ROOT / "xcode_turn"))
+    import allowed
+    return allowed.refusal(args.profile, args.command) if allowed.counts(args.seat_dir, from_door) else None
+
+
 def main(argv=None):
     from_door = False
     if "CREW_FENCED" in os.environ or "CREW_FROM_DOOR" in os.environ:       # not switched on yet (D-081)
@@ -308,6 +315,7 @@ def main(argv=None):
         if door.fenced():
             return door.ask("heavy_run.py", sys.argv[1:] if argv is None else argv)
         from_door = door.follow_the_door()
+    callers_path = os.environ.pop("CREW_CALLERS_PATH", None)
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("profile")
     parser.add_argument("--exclusive", action="store_true", help="it uses a simulator, the screen or the like")
@@ -338,7 +346,8 @@ def main(argv=None):
     if args.xcode and (args.ticket or args.feature or (args.seat_dir / "marks").exists()):
         import xcode_mark
         why = xcode_mark.outside(args.seat_dir, from_door) \
-            or xcode_mark.refusal(args.profile, args.ticket, args.feature, args.seat_dir)
+            or xcode_mark.refusal(args.profile, args.ticket, args.feature, args.seat_dir) \
+            or not_named(args, from_door)
         if why:
             print(f"error: no seat for Xcode: {why}", file=sys.stderr)
             return 2
@@ -359,6 +368,10 @@ def main(argv=None):
     if held is None or stopped:
         return 128 + stopped[0]
     loads = []
+    fenced = not args.xcode and not given and (args.seat_dir / "marks").exists()
+    if fenced:      # env, because the fence takes a single word for a whole command line
+        args.command = [str(ROOT / "xcode_turn" / "fence"), "/usr/bin/env", *([f"PATH={callers_path}"] if callers_path else []),
+                        *args.command]
     seat = seat_module() if args.xcode else None
     try:
         watch = seat_module().Watch(args.seat_dir, []) if seat or given else None
@@ -383,6 +396,9 @@ def main(argv=None):
             except seat.NotClean as error:      # the next one looks again, and isn't let in before it's gone
                 say(f"heavy_run: {error}")
             seat.record(args.seat_dir, "queue", "over", ticket=args.ticket, feature=args.feature)
+    if fenced and code:
+        say("heavy_run: this ran inside the crew's fence, because it didn't ask for the seat. After \"sandbox_apply: Operation "
+            "not permitted\", give Swift --disable-sandbox. What needs Xcode asks with --xcode --ticket <KEY>")
     most = max(loads, default=0)
     said = OVERLOADED if code and most >= args.busy else "heavy_run: done"
     print(f"{said} (highest load {most:.0f}, {CORES} cores)", file=sys.stderr, flush=True)

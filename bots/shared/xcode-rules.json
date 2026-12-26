@@ -18,6 +18,8 @@
     "Bash(open *Simulator*)",
     "Bash(open *.xcodeproj*)",
     "Bash(open *.xcworkspace*)",
-    "Bash(launchctl *)"
+    "Bash(launchctl *)",
+    "Edit(**/.claude/settings.local.json)",
+    "Edit(**/.claude/settings.json)"
   ]
 }

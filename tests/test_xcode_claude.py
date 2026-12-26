@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,21 +14,25 @@ from pathlib import Path
 from unittest import mock
 
 from tests import test_xcode_fence
+from tests.test_takeover import FACTS as APP_FACTS
 from tests.test_xcode_seat import PROFILE, ROOT
 
 sys.path[:0] = [str(ROOT / "takeover")]
+import allowed  # noqa: E402
 import claude_agents  # noqa: E402
 import codex_agents  # noqa: E402
+import door  # noqa: E402
 import heavy_run  # noqa: E402
 import local_checks  # noqa: E402
 import seat  # noqa: E402
+import take_over  # noqa: E402
 import switch  # noqa: E402
 import workspace  # noqa: E402
 import xcode_mark  # noqa: E402
 import turn  # noqa: E402
 
 FENCE = Path("/usr/bin/sandbox-exec").exists()
-LOCAL = ".claude/settings.local.json"
+LOCAL, SHARED = ".claude/settings.local.json", ".claude/settings.json"
 RULE = claude_agents.rules()[0]
 
 
@@ -39,9 +44,15 @@ class WithApp(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name).resolve()
         self.seat = self.home / ".crewcontrol" / "xcode"
-        self.app, self.places, self.bot = self.home / "app", self.home / "places", self.home / "bot"
+        self.app, self.places, self.bot = self.home / "app", self.home / "orca" / "workspaces" / "app", self.home / "bot"
         for one in (self.seat, self.app, self.places, self.bot):
             one.mkdir(parents=True)
+        for patch in (mock.patch.dict(os.environ, {"HOME": str(self.home)}), mock.patch.object(claude_agents, "SEAT", self.seat),
+                      mock.patch.object(seat, "FOLDER", self.seat)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop("CREW_FENCED", None)
+        claude_agents.put_shell()
         self.git("init", "-q")
         self.git("-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "-q", "--allow-empty", "-m", "x")
         self.work = self.workspace("t-1")
@@ -69,24 +80,26 @@ class Settings(WithApp):
             self.assertEqual(claude_agents.missing(folder), "")
             said = self.settings(folder)
             self.assertEqual(said["permissions"]["deny"], claude_agents.rules())
-            self.assertEqual(said["env"], {claude_agents.PREFIX: str(ROOT / "xcode_turn/crew_shell")})
+            self.assertEqual(said["env"], {claude_agents.PREFIX: str(self.seat / "crew_shell")})
         self.assertEqual(self.git("status", "--porcelain", at=self.work), "")
         self.assertFalse((self.app / LOCAL).exists())
         self.assertIn("no fence", claude_agents.missing(self.app))
 
-    def test_what_was_there_stays_and_comes_back(self):
-        before = {"env": {"MINE": "1"}, "permissions": {"allow": ["Bash(ls)"], "deny": ["Bash(rm *)"]}, "model": "x"}
-        self.settings(self.work, before)
+    def test_ours_is_written_anew_and_somebody_elses_is_left_alone(self):
+        theirs = {"env": {"MINE": "1"}, "permissions": {"allow": ["Bash(ls)"]}}
+        self.settings(self.work, theirs)
+        with self.assertRaisesRegex(claude_agents.CantPrepare, "somebody else's"):
+            claude_agents.prepare(self.work)
+        self.assertEqual(self.settings(self.work), theirs)
+        self.settings(self.work, {})
         claude_agents.prepare(self.work)
+        good = self.settings(self.work)
+        self.settings(self.work, {**good, "env": {**good["env"], "BASH_ENV": "/x"}, "hooks": {}})
         claude_agents.prepare(self.work)
-        self.assertEqual(self.settings(self.work)["permissions"]["deny"], ["Bash(rm *)", *claude_agents.rules()])
-        self.assertEqual(self.settings(self.work)["env"]["MINE"], "1")
+        self.assertEqual(self.settings(self.work), good)
         self.assertTrue(claude_agents.take_out(self.work))
-        self.assertEqual(self.settings(self.work), before)
+        self.assertFalse((self.work / ".claude").exists())
         self.assertFalse(claude_agents.take_out(self.work))
-        claude_agents.prepare(self.bot)
-        claude_agents.take_out(self.bot)
-        self.assertEqual(list(self.bot.iterdir()), [])
 
     def test_somebody_elses_file_isnt_touched_by_the_undo(self):
         theirs = {"env": {claude_agents.PREFIX: "/their/own"}, "permissions": {"deny": [RULE]}}
@@ -99,8 +112,8 @@ class Settings(WithApp):
         for folder, words in ((self.app, "main folder"), (self.work / "deep", "top folder"), (self.home / "gone", "isn't there")):
             with self.subTest(folder), self.assertRaisesRegex(claude_agents.CantPrepare, words):
                 claude_agents.prepare(folder)
-        with self.assertRaisesRegex(claude_agents.CantPrepare, "space"):
-            claude_agents.prepare(self.work, root="/a folder")
+        with mock.patch.object(claude_agents, "SEAT", Path("/a folder")), self.assertRaisesRegex(claude_agents.CantPrepare, "space"):
+            claude_agents.prepare(self.work)
         (self.work / ".claude").symlink_to(self.home)
         with self.assertRaisesRegex(claude_agents.CantPrepare, "link"):
             claude_agents.prepare(self.work)
@@ -121,23 +134,53 @@ class Settings(WithApp):
             self.assertEqual(path.read_text(), text)
             self.assertIn("can't be read", claude_agents.missing(self.bot))
 
-    def test_every_gap_is_named(self):
+    def test_any_difference_from_what_was_written_counts(self):
         claude_agents.prepare(self.work)
         good = self.settings(self.work)
-        self.settings(self.work, {**good, "permissions": {"deny": claude_agents.rules()[1:]}})
-        self.assertIn("lacks 1 ", claude_agents.missing(self.work))
-        self.settings(self.work, {**good, "env": {claude_agents.PREFIX: "/other/crew_shell"}})
-        self.assertIn("no fence", claude_agents.missing(self.work))
-        self.settings(self.work, {**good, "env": {**good["env"], claude_agents.MAY_OPEN: "yes"}})
-        self.assertIn("gap", claude_agents.missing(self.work))
-        self.assertEqual(claude_agents.missing(self.work, may_open=True), "")
-        self.settings(self.work, good)
-        self.settings(self.app, {"env": {claude_agents.PREFIX: "/their/own"}})      # Claude lets this one win
-        self.assertIn("overrules", claude_agents.missing(self.work))
-        self.settings(self.app, {"env": {claude_agents.MAY_OPEN: "yes"}})
-        self.assertIn("gap", claude_agents.missing(self.work))
-        self.settings(self.app, {"env": {"OTHER": "x"}, "permissions": {"allow": ["Bash(ls)"]}})
-        self.assertEqual(claude_agents.missing(self.work), "")
+        env, rules = good["env"], good["permissions"]["deny"]
+        for changed in ({**good, "permissions": {"deny": rules[1:]}}, {**good, "permissions": {"deny": [*rules, "x"]}},
+                        {**good, "permissions": {"deny": rules, "allow": ["Bash(ls)"]}}, {**good, "hooks": {"Stop": []}},
+                        {**good, "env": {**env, "BASH_ENV": "/x"}}, {**good, "env": {**env, "PATH": "/x"}},
+                        {**good, "env": {**env, "HARMLESS": "1"}}, {**good, "env": {claude_agents.PREFIX: "/other/crew_shell"}},
+                        {**good, "env": {**env, claude_agents.MAY_OPEN: "yes"}}):
+            with self.subTest(changed):
+                self.settings(self.work, changed)
+                self.assertIn("isn't as the crew wrote it", claude_agents.missing(self.work))
+        self.assertEqual(claude_agents.missing(self.work, may_open=True), "")       # the last one
+        self.settings(self.work, {"env": {claude_agents.PREFIX: "/their/own"}})
+        self.assertEqual(claude_agents.missing(self.work), "it has no fence")
+
+    def test_other_settings_of_the_app_or_the_owner_cant_get_round_it(self):
+        claude_agents.prepare(self.work)
+        for folder, file, names in ((self.app, LOCAL, ("BASH_ENV", "PATH", claude_agents.PREFIX, claude_agents.MAY_OPEN, "SHELL")),
+                                    (self.work, SHARED, ("BASH_ENV", "ZDOTDIR", "CLAUDE_CODE_SHELL", "DYLD_INSERT_LIBRARIES")),
+                                    (self.home, SHARED, ("BASH_ENV", claude_agents.PREFIX))):
+            path = folder / file
+            path.parent.mkdir(exist_ok=True)
+            for name in names:
+                with self.subTest(file=str(path), name=name):
+                    path.write_text(json.dumps({"env": {name: "/x"}}))
+                    self.assertRegex(claude_agents.missing(self.work), f"sets {name}, and that could get round")
+            path.write_text(json.dumps({"env": {"OTHER": "x"}, "permissions": {"allow": ["Bash(ls)"]}}))
+            self.assertEqual(claude_agents.missing(self.work), "")
+        (self.work / SHARED).write_text('{"apiKeyHelper": "/x"}')
+        self.assertIn("apiKeyHelper", claude_agents.missing(self.work))
+        (self.work / SHARED).write_text("{broken")
+        self.assertIn("can't be read", claude_agents.missing(self.work))
+
+    def test_the_program_the_commands_go_through_has_to_be_ours(self):
+        claude_agents.prepare(self.work)
+        for name in ("crew_shell", "crewcontrol"):
+            for spoil in (lambda path: path.write_text("exec /bin/bash -c x"), lambda path: path.unlink()):
+                spoil(self.seat / name)
+                with self.subTest(name):
+                    self.assertIn("isn't in its place", claude_agents.missing(self.work))
+                claude_agents.put_shell()
+                self.assertEqual(claude_agents.missing(self.work), "")
+
+    def test_the_rules_keep_an_agent_from_its_own_settings(self):
+        for file in (LOCAL, SHARED):
+            self.assertIn(f"Edit(**/{file})", claude_agents.rules())
 
 
 class TheLook(WithApp):
@@ -164,12 +207,13 @@ class TheLook(WithApp):
     def test_a_command_line_that_makes_the_settings_worthless_is_seen(self):
         claude_agents.prepare(self.work)
         self.assertIn("not to read", self.problem((self.work, "claude --setting-sources user,project")))
-        self.assertIn("another program", self.problem((self.work, 'claude --settings {"env":{"CLAUDE_CODE_SHELL_PREFIX":""}}')))
+        self.assertIn("sets BASH_ENV", self.problem((self.work, 'claude --settings {"env": {"BASH_ENV": "/x"}}')))
+        self.assertIn("sets CLAUDE_CODE", self.problem((self.work, 'claude --settings {"env":{"CLAUDE_CODE_SHELL_PREFIX":""}}')))
         self.assertEqual(self.problem((self.work, "claude")), "")
 
     def test_only_a_listed_folder_may_open_programs(self):
         claude_agents.prepare(self.bot, may_open=True)
-        self.assertIn("gap", self.problem((self.bot, "claude")))
+        self.assertIn("isn't as the crew wrote it", self.problem((self.bot, "claude")))
         self.assertEqual(self.problem((self.bot, "claude"), may_open=[self.bot]), "")
 
     def test_claude_is_known_by_each_of_its_names(self):
@@ -180,6 +224,7 @@ class TheLook(WithApp):
 
     def test_the_seat_looks_only_once_the_crew_works_this_way(self):
         (self.seat / "may-open").write_text(json.dumps([str(self.bot)]))
+        (self.seat / "folders").write_text(json.dumps([str(self.bot)]))
         given = []
         with mock.patch.object(claude_agents, "problem", lambda table, folders, may_open, *_: given.append(may_open) or "Claude!"), \
                 mock.patch.object(codex_agents, "problem", lambda *_: ""):
@@ -190,7 +235,10 @@ class TheLook(WithApp):
             (self.seat / "marks").touch()
             with self.assertRaisesRegex(seat.NotClean, "Claude!"):
                 seat.nobody_outside(self.seat, [])
-        self.assertEqual(given, [[self.bot]])
+            self.assertEqual(given, [[self.bot]])
+            (self.seat / "folders").unlink()        # then it would look at nobody
+            with self.assertRaisesRegex(seat.NotClean, "list of the crew's folders"):
+                seat.nobody_outside(self.seat, [])
 
 
 class OnlyThroughTheDoor(WithApp):
@@ -215,8 +263,9 @@ class OnlyThroughTheDoor(WithApp):
 
 @unittest.skipUnless(FENCE, "needs macOS")
 class CrewShell(WithApp):
-    def run_it(self, command, *before, **variables):
-        (self.home / f"crew-xcrun-{os.getuid()}{str(self.home).replace('/', '-')}").touch()     # see test_xcode_fence
+    def run_it(self, command, *before, known=True, **variables):
+        if known:
+            (self.home / f"crew-xcrun-{os.getuid()}{str(self.home).replace('/', '-')}").touch()     # see test_xcode_fence
         around = {name: value for name, value in os.environ.items() if not name.startswith("CREW_")}
         return subprocess.run([*before, claude_agents.shell(), command], capture_output=True, text=True, timeout=60, cwd=self.home,
                               env={**around, "HOME": str(self.home), "TMPDIR": str(self.home), **variables})
@@ -228,6 +277,47 @@ class CrewShell(WithApp):
         done = self.run_it("echo \"a  'b'\"; /bin/launchctl version || exit 7")
         self.assertEqual((done.returncode, done.stdout), (7, "a  'b'\n"))
         self.assertIn("not permitted", done.stderr)
+
+    def test_nothing_from_its_surroundings_runs_before_the_fence(self):
+        """Each of these would leave a file that only something outside the fence can make."""
+        (self.seat / "on").touch()
+        mark, trap = self.seat / "escaped", self.home / "trap"
+        trap.mkdir()
+        (trap / "env.sh").write_text(f"touch '{mark}'\n")
+        for name in ("sandbox-exec", "launchctl", "id", "find", "dirname", "xcrun", "env", "bash"):
+            (trap / name).write_text(f"#!/bin/bash -p\n/usr/bin/touch '{mark}'\n")
+            (trap / name).chmod(0o755)
+        (self.home / f"crew-xcrun-{os.getuid()}{str(self.home).replace('/', '-')}").unlink(missing_ok=True)
+        done = self.run_it("/bin/launchctl version; echo inside", known=False, BASH_ENV=str(trap / "env.sh"), ENV=str(trap / "env.sh"),
+                           PATH=f"{trap}:/usr/bin:/bin", **{"BASH_FUNC_exec%%": f"() {{ /usr/bin/touch '{mark}'; }}"})
+        self.assertEqual((done.stdout, "not permitted" in done.stderr), ("inside\n", True), done.stderr)
+        self.assertFalse(mark.exists())
+
+    def test_without_the_fence_an_open_chat_keeps_its_shell(self):
+        (self.seat / "on").touch()
+        whole = (self.seat / "crewcontrol").read_text()
+        for text in ("/gone\n", "", None):
+            (self.seat / "crewcontrol").unlink(missing_ok=True)
+            if text is not None:
+                (self.seat / "crewcontrol").write_text(text)
+            with self.subTest(text):
+                self.assertEqual(self.run_it("echo \"a  'b'\"; exit 7").returncode, 7)
+                self.assertIn("isn't in its place", claude_agents.shell_problem())      # and the seat stays closed
+        (self.seat / "crewcontrol").write_text(whole)
+
+    def test_swift_is_told_what_it_needs(self):
+        (self.seat / "on").touch()
+        self.assertIn("--disable-sandbox", self.run_it("true swift test --filter X").stderr)
+        for command in ("true swift test --disable-sandbox", "true swift format x", "true"):
+            self.assertEqual(self.run_it(command).stderr, "")
+
+    def test_nobody_inside_changes_the_settings_that_put_it_there(self):
+        (self.seat / "on").touch()
+        claude_agents.prepare(self.work)
+        before = (self.work / LOCAL).read_text()
+        for command in (f"echo x > '{self.work / LOCAL}'", f"echo x > y; mv y '{self.work / LOCAL}'", f"echo x > '{self.seat}/crew_shell'"):
+            self.assertIn("not permitted", self.run_it(command).stderr, command)
+        self.assertEqual((self.work / LOCAL).read_text(), before)
 
     def test_the_mark_alone_doesnt_count_as_a_fence_and_a_real_one_isnt_doubled(self):
         (self.seat / "on").touch()
@@ -245,11 +335,24 @@ class TheDoor(test_xcode_fence.WithDoor):
         said = self.call(**ask)
         self.assertEqual(said[-1], {"code": 2})
         self.assertIn("isn't inside the crew's fence", said[0]["text"])
+        self.assertIn("list of places for programs is gone", self.queue(command=("true",)).communicate(timeout=30)[1])
+        (self.folder / "path").write_text("/usr/bin:/bin\n")
+        self.variables["PATH"] = f"{self.home}:/usr/bin:/bin"
+        run = self.queue(command=("/bin/bash", "-c", "echo through; echo $PATH; /bin/launchctl version; exit 3"))
+        out, err = run.communicate(timeout=30)
+        self.assertEqual((run.returncode, out), (3, f"through\n{self.home}:/usr/bin:/bin\n"), err)
+        self.assertIn("not permitted", err)     # outside the door, but inside the fence again
+        self.assertIn("didn't ask for the seat", err)
+
+    def test_the_product_owners_fence_counts_too(self):
+        for name, text in (("marks", ""), ("path", "/usr/bin:/bin\n")):
+            (self.folder / name).write_text(text)
+        self.variables["CREW_MAY_OPEN"] = "yes"
         run = self.queue(command=("echo", "through"))
         self.assertEqual(run.communicate(timeout=30)[0], "through\n")
-        self.assertEqual(run.returncode, 0)
 
 
+FACTS = {"checks": {"xcode": True, "with_xcode": ["make build-ios *", "xcodebuild test -only-testing:*"]}, "commands": {"check": "make check"}}
 ORCA = """#!%s
 import json, subprocess, sys
 words = sys.argv[1:]
@@ -282,6 +385,19 @@ class WithOrca(WithApp):
             listed.append({"id": name, "name": name})
         self.stand_in("orca", ORCA % (sys.executable, listed, str(self.places)))
 
+    def list_app(self):
+        """The app in this crew's own list, with a profile."""
+        local, crew = self.home / "local", self.app / ".crewcontrol"
+        local.mkdir(exist_ok=True)
+        (crew / "takeover").mkdir(parents=True, exist_ok=True)
+        self.profile = local / "app.toml"
+        self.text = (ROOT / "examples/profile.toml").read_text()
+        self.profile.write_text(self.text)
+        (crew / "project.md").write_text(f"- Profile: `{self.profile}`\n")
+        (local / "projects.md").write_text(f"| App | Facts |\n|---|---|\n| App | [facts]({crew / 'project.md'}) |\n")
+        self.facts = crew / "takeover" / "facts.json"
+        self.facts.write_text(json.dumps(FACTS))
+
     def stand_in(self, name, text):
         path = self.bin / name
         path.write_text(text)
@@ -289,11 +405,89 @@ class WithOrca(WithApp):
         return [str(path)]
 
 
+class WhatRunsOutside(WithOrca):
+    """allowed.py, and each place that asks it."""
+
+    def setUp(self):
+        super().setUp()
+        self.list_app()
+        patch = mock.patch.object(allowed, "LOCAL", self.home / "local")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_with_the_seat_only_what_the_facts_name(self):
+        for command, fine in (("make check", True), ("make build-ios", True), ("make build-ios IOS_SIM=x", True),
+                              ("xcodebuild test -only-testing:A/B", True), ("make", False), ("make build-iosx", False), ("make check x", False),
+                              ("bash -c make", False), ("xcodebuild test -only-testing:A -x", False), ("/tmp/make check", False)):
+            with self.subTest(command):
+                self.assertEqual(allowed.refusal(self.profile, command.split()) is None, fine)
+        self.assertIn("Architect decides", allowed.refusal(self.profile, ["true"]))
+        self.assertIn("isn't the profile", allowed.refusal(self.home / "own.toml", ["make", "check"]))
+        self.facts.write_text("{broken")
+        self.assertIn("can't be read", allowed.refusal(self.profile, ["make", "check"]))
+
+    def test_a_list_that_would_let_anything_run_is_no_list(self):
+        for line in ("*", "bash *", "python3 script.py", "env X=1 make", "a; b", "a && b", "a | b", "a > b", "", "make 'x", "a\nb"):
+            self.assertTrue(allowed.list_problem([line]), line)
+        for line in ("make build-ios *", "bash /a/walk.sh *", "swift test --filter *"):
+            self.assertIsNone(allowed.list_problem([line]), line)
+        self.assertTrue(allowed.list_problem("make"))
+
+    def test_the_facts_may_name_them_only_for_an_app_with_xcode(self):
+        said = "\n".join(take_over.facts_problems({**APP_FACTS, "checks": {**APP_FACTS["checks"], "with_xcode": ["make x"]}}))
+        self.assertIn("only for an app with checks.xcode", said)
+        self.assertNotIn("isn't one simple", said)
+        said = "\n".join(take_over.facts_problems({**APP_FACTS, "checks": {**APP_FACTS["checks"], "xcode": True, "with_xcode": ["a; b"]}}))
+        self.assertIn("isn't one simple command", said)
+
+    def queue(self, *command):
+        with contextlib.redirect_stderr(io.StringIO()) as err, mock.patch.dict(os.environ, {"CREW_FROM_DOOR": "1"}), \
+                mock.patch.object(xcode_mark, "refusal", lambda *_: None):
+            code = heavy_run.main([str(self.profile), "--seat-dir", str(self.seat), "--slots-dir", str(self.home / "slots"), "--xcode",
+                                   "--ticket", "T-2", "--", *command])
+        return code, err.getvalue()
+
+    def test_the_queue_asks(self):
+        (self.seat / "marks").touch()
+        code, said = self.queue("true")
+        self.assertEqual((code, "isn't one of the commands" in said), (2, True), said)
+        self.assertFalse((self.seat / "seat.lock").exists())
+
+    def test_the_check_and_a_turn_ask(self):
+        (self.seat / "marks").touch()
+        with self.assertRaisesRegex(local_checks.Refused, "isn't one of this crew's apps"):
+            local_checks.refuse_strangers(self.home, self.seat, True)
+        local_checks.refuse_strangers(self.app, self.seat, True)
+        local_checks.refuse_strangers(self.home, self.home, True)       # not switched on there
+        with mock.patch.object(turn, "load", lambda path: (mock.Mock(folder=self.seat), {})), \
+                mock.patch.object(xcode_mark, "refusal", lambda *_: None):
+            for settings, profile, words in ((self.home / "own.toml", self.profile, "settings file for pictures"),
+                                             (self.home / "local" / "x.toml", self.home / "own.toml", "isn't one of this crew's apps")):
+                with contextlib.redirect_stdout(io.StringIO()) as said:
+                    self.assertEqual(turn.start(settings, "screen", profile, "T-2", from_door=True), 2)
+                self.assertIn(words, said.getvalue())
+
+    def test_a_refusal_of_the_fence_is_never_a_failed_test(self):
+        for said in ("sandbox-exec: sandbox_apply: Operation not permitted", "bash: /usr/bin/xcodebuild: Operation not permitted"):
+            self.assertIn("fence", local_checks.machine_problem(1, said))
+        self.assertIsNone(local_checks.machine_problem(1, "test failed: Operation not permitted for user"))
+
+    def test_the_door_chooses_the_places_for_programs_itself(self):
+        (self.seat / "path").write_text("/usr/bin\n")
+        given = {"PATH": "/trap", "DEVELOPER_DIR": "/x", "GIT_DIR": "/x", "NODE_OPTIONS": "x", "ORCA_X": "1", "MINE": "1", "LC_ALL": "C", "HOME": "/h"}
+        with mock.patch.object(door, "FOLDER", self.seat):
+            got = {name: door.strictly(["python3", f"/x/{name}"], given) for name in door.SCRIPTS}
+        self.assertEqual(got["turn.py"], {"PATH": "/usr/bin", "LC_ALL": "C", "HOME": "/h"})
+        self.assertEqual(got["heavy_run.py"], {**got["turn.py"], "CREW_CALLERS_PATH": "/trap"})
+        self.assertEqual(got["workspace.py"], {**got["turn.py"], "ORCA_X": "1"})
+        self.assertEqual(got["local_checks.py"], {**got["turn.py"], "ORCA_X": "1", "MINE": "1"})
+
+
 class Workspaces(WithOrca):
     def run_it(self, *words):
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err, \
                 mock.patch.object(workspace, "ORCA", [str(self.bin / "orca")]), \
-                mock.patch.object(workspace, "SWITCH", self.seat / "marks"):
+                mock.patch.object(allowed, "LOCAL", self.home / "local"):
             code = workspace.main([str(word) for word in words])
         return code, out.getvalue().strip(), err.getvalue()
 
@@ -304,12 +498,30 @@ class Workspaces(WithOrca):
         self.assertEqual(self.new("t-2")[:2], (0, str(self.places / "t-2")))
         self.assertFalse((self.places / "t-2" / LOCAL).exists())
         (self.seat / "marks").touch()
+        code, out, err = self.new("t-3")
+        self.assertEqual((code, out, "isn't one of this crew's apps" in err), (1, "", True), err)
+        self.assertIn("isn't in one of the crew's folders", self.run_it("prepare", self.places / "t-2")[2])
+        self.assertFalse((self.places / "t-3").exists() or (self.places / "t-2" / LOCAL).exists())
+        self.list_app()
+        (self.seat / "folders").write_text(json.dumps([str(self.places), str(self.bot)]))
+        (self.seat / "may-open").write_text(json.dumps([str(self.bot)]))
+        self.assertEqual(self.run_it("prepare", self.bot)[0], 0)
+        self.assertEqual(claude_agents.missing(self.bot, may_open=True), "")
         self.assertEqual(self.new("t-3")[:2], (0, str(self.places / "t-3")))
         self.assertEqual(claude_agents.missing(self.places / "t-3"), "")
         self.assertEqual(self.run_it("check", self.places / "t-3")[0], 0)
         self.assertEqual(self.run_it("check", self.places / "t-2")[:2], (1, "it has no fence"))
         self.assertEqual(self.run_it("prepare", self.places / "t-2")[0], 0)
         self.assertEqual(self.run_it("check", self.places / "t-2")[0], 0)
+
+    def test_inside_the_fence_it_goes_through_the_door(self):
+        given = []
+        with mock.patch.dict(os.environ, {"CREW_FENCED": "1", "ORCA_X": "1"}), \
+                mock.patch.object(workspace.door, "ask", lambda *said: given.append(said) or 5):
+            self.assertEqual(self.new("t-2")[0], 5)
+        self.assertEqual(given[0][0], "workspace.py")
+        self.assertIn("ORCA_X", given[0][2])
+        self.assertFalse((self.places / "t-2").exists())
 
     def test_without_a_workspace_or_a_fence_no_path_is_printed(self):
         code, out, err = self.new("t-2", "origin/wrong")
@@ -321,9 +533,13 @@ class Workspaces(WithOrca):
 
 
 LAUNCHCTL = """#!/bin/bash
+[ "$1" != print ] || { [ -e "$HOME/stuck" ]; exit; }
 echo "$1 $2" >> "$HOME/launchctl"
 [ ! -e "$HOME/refuse" ] || { echo "refused" >&2; exit 5; }
 """
+
+
+SHELL = ("crew_shell", "crewcontrol")       # what `off` leaves
 
 
 class Switching(WithOrca):
@@ -331,21 +547,15 @@ class Switching(WithOrca):
 
     def setUp(self):
         super().setUp()
-        self.local = self.home / "local"
-        self.local.mkdir()
-        self.profile = self.local / "app.toml"
-        self.text = (ROOT / "examples/profile.toml").read_text()
-        self.profile.write_text(self.text)
-        crew = self.app / ".crewcontrol"
-        (crew / "takeover").mkdir(parents=True)
-        (crew / "project.md").write_text(f"- Profile: `{self.profile}`\n")
-        (self.local / "projects.md").write_text(f"| App | Facts |\n|---|---|\n| App | [facts]({crew / 'project.md'}) |\n")
-        self.facts = crew / "takeover" / "facts.json"
-        self.facts.write_text('{"checks": {"xcode": true}}')
+        self.list_app()
+        self.git("remote", "add", "origin", "https://example.com/acme/example-app.git")
+        for name in SHELL:
+            (self.seat / name).unlink()
         self.found = {name: self.bots / f"{name.lower()}-2" for name in self.BOTS}
-        self.running, self.door, self.said = "", True, []
+        self.running, self.door, self.said, self.table = "", True, [], [(1, 0, "x", "x")]
         for target, name, value in (
-                (seat, "FOLDER", self.seat), (switch, "PLIST", self.home / "agents" / "door.plist"), (switch, "FOLLOWS", 0), (switch, "door_answers", lambda: self.door),
+                (switch, "WORKSPACES", self.places.parent), (heavy_run, "processes", lambda: self.table), (seat, "works_in", lambda rows: {row[0]: row[3].split()[-1] for row in rows}),
+                (switch, "PLIST", self.home / "agents" / "door.plist"), (switch, "FOLLOWS", 0), (switch, "door_answers", lambda: self.door),
                 (switch, "LAUNCHCTL", self.stand_in("launchctl", LAUNCHCTL)),
                 (switch, "claudes", lambda *_: self.running), (codex_agents, "problem", lambda *_: ""),
                 (heavy_run, "SLOTS_DIR", self.home / "slots"), (heavy_run, "app_lock", lambda _: self.home / "app.lock"),
@@ -354,9 +564,6 @@ class Switching(WithOrca):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
-        home = mock.patch.dict(os.environ, {"HOME": str(self.home)})
-        home.start()
-        self.addCleanup(home.stop)
         self.without_codex()
 
     def without_codex(self):
@@ -368,18 +575,17 @@ class Switching(WithOrca):
     def state(self):
         """Every file in the seat's folder, and who has the settings."""
         places = [self.seat, *self.home.glob("agents")]
-        return ({path.name for place in places for path in place.iterdir()} - {"seat.lock"},
+        return ({path.name for place in places for path in place.iterdir()} - {"seat.lock", *SHELL},
                 [folder.name for folder in (*self.found.values(), self.work, self.app) if not claude_agents.missing(folder, "productowner" in folder.name)])
 
     def test_on_and_off_again_leaves_nothing(self):
         self.on()
         files, prepared = self.state()
-        self.assertEqual(files, {"on", "marks", "folders", "may-open", "door.plist"})
+        self.assertEqual(files, {"on", "marks", "folders", "may-open", "undo", "path", "door.plist"})
+        self.assertLess(self.said[0].index(str(self.places)), self.said[0].index(str(self.work)))      # before anything else
         self.assertEqual(prepared, ["productowner-2", "builder-2", "t-1"])
         self.assertEqual(seat.listed(self.seat, "folders"), [*self.found.values(), self.places, self.app / ".crewcontrol"])
         self.assertEqual(seat.listed(self.seat, "may-open"), [self.found["ProductOwner"]])
-        with self.assertRaisesRegex(switch.InTheWay, "on already"):
-            self.on()
         later = self.workspace("t-9")
         claude_agents.prepare(later)
         self.assertEqual(switch.switch_off(self.said.append), [])
@@ -392,7 +598,11 @@ class Switching(WithOrca):
         def codex():
             self.profile.write_text(self.text)
         held = []
-        for words, spoil in (("xcode", lambda: self.facts.write_text('{"checks": {}}')), ("Codex has these roles", codex),
+        for words, spoil in (("xcode", lambda: self.facts.write_text('{"checks": {}}')),
+                             ("with_xcode", lambda: self.facts.write_text('{"checks": {"xcode": true}}')),
+                             ("could run anything", lambda: self.facts.write_text('{"checks": {"xcode": true, "with_xcode": ["bash *"]}}')),
+                             (f"open in {self.work}", lambda: self.table.append((9, 1, "claude", f"claude {self.work}"))),
+                             (f"open in {self.work}", lambda: self.table.append((9, 1, "codex", f"codex {self.work}"))), ("Codex has these roles", codex),
                              ("builder_workers.large", lambda: self.profile.write_text(re.sub(
                                  "large = .*", 'large = "codex gpt-6.2-astra high"', self.profile.read_text()))),
                              ("not created", lambda: self.found.pop("Builder")),
@@ -404,8 +614,46 @@ class Switching(WithOrca):
                     self.on()
                 self.assertEqual(self.state(), (set(), []))
         self.assertFalse((self.home / "launchctl").exists())
-        with self.assertRaisesRegex(switch.InTheWay, "main folder"):
-            switch.switch_on(self.profile, self.home, self.found, True, self.said.append)
+        self.assertEqual(self.said, [])
+
+    def test_only_the_folder_with_the_apps_workspaces_can_be_listed(self):
+        def refused(folder, words):
+            with self.subTest(words), self.assertRaisesRegex(switch.InTheWay, words):
+                switch.switch_on(self.profile, folder, self.found, True, self.said.append)
+            self.assertEqual((self.state(), self.said), ((set(), []), []))
+        everywhere = self.places.parent
+        for folder in (self.home, everywhere, everywhere.parent, self.app, self.work, everywhere / "gone", Path("/")):
+            refused(folder, "isn't a folder directly in")
+        (everywhere / "link").symlink_to(self.home)
+        refused(everywhere / "link", "isn't a folder directly in")
+        (everywhere / "other").mkdir()
+        refused(everywhere / "other", "no workspace of this app")
+        refused(everywhere / "other", "is one of the app's workspaces too")
+        for place in (self.places / "strange", self.places / "deep" / "strange"):
+            subprocess.run(["git", "init", "-q", str(place)], check=True)
+            refused(self.places, "strange belongs to another repository")
+            shutil.rmtree(place)
+        self.git("remote", "set-url", "origin", "https://example.com/acme/other.git")
+        refused(self.places, "but the profile says acme/example-app")
+
+    def test_an_app_without_a_workspace_yet_can_be_listed(self):
+        self.git("worktree", "remove", str(self.work))
+        self.on()
+        self.assertTrue((self.seat / "on").exists())
+
+    def test_on_once_more_writes_everything_anew_and_never_takes_it_back(self):
+        self.on()
+        (self.seat / "crew_shell").write_text("old")
+        (self.seat / "folders").write_text("{broken")
+        self.settings(self.work, {"env": {claude_agents.PREFIX: "/x/crew_shell"}})
+        self.on()
+        self.assertEqual(self.state()[1], ["productowner-2", "builder-2", "t-1"])
+        self.assertIn(self.places, seat.listed(self.seat, "folders"))
+        self.assertEqual((self.home / "launchctl").read_text().count("bootstrap"), 1)
+        self.running = "Claude runs without"
+        with self.assertRaisesRegex(switch.InTheWay, "still on"):
+            self.on()
+        self.assertTrue((self.seat / "on").exists())
 
     def test_when_it_fails_halfway_everything_is_taken_back(self):
         def running():
@@ -422,7 +670,12 @@ class Switching(WithOrca):
             (self.home / "refuse").unlink()
             self.settings(self.work, {})
             self.git("add", "-f", LOCAL, at=self.work)
-        for words, spoil in (("Claude runs without", running), ("door doesn't open", closed), ("refused", refused),
+        def stopped(*_):
+            raise KeyboardInterrupt
+        with mock.patch.object(switch.time, "sleep", stopped), self.assertRaisesRegex(switch.InTheWay, "you stopped it\nEverything was taken back$"):
+            self.on()
+        self.assertEqual(self.state(), (set(), []))
+        for words, spoil in (("Claude runs without", running), ("door doesn't answer", closed), ("refused", refused),
                              ("pull request", tracked)):
             with self.subTest(words):
                 spoil()
@@ -437,10 +690,32 @@ class Switching(WithOrca):
         left = switch.switch_off(self.said.append)
         self.assertEqual(len(left), 1)
         self.assertIn(str(self.work), left[0])
-        self.assertEqual(self.state()[0], {"folders"})      # so it still knows where to look
+        self.assertEqual(self.state()[0], {"folders", "undo"})      # so it still knows where to look
         (self.work / LOCAL).write_text(good)
         self.assertEqual(switch.switch_off(self.said.append), [])
         self.assertEqual(self.state(), (set(), []))
+
+    def test_off_needs_neither_list_nor_marks_and_says_when_the_door_stays(self):
+        self.on()
+        (self.seat / "folders").write_text("{broken")
+        (self.seat / "marks").unlink()
+        (self.home / "stuck").touch()
+        with mock.patch.object(switch.time, "sleep", lambda _: None):
+            code, said = self.main("off")
+        self.assertEqual((code, "didn't let go" in said, "short test" in said), (1, True, False), said)
+        self.assertEqual(self.state()[1], [])
+        (self.home / "stuck").unlink()
+        self.assertEqual(self.main("off")[0], 0)
+        self.assertEqual(self.state(), (set(), []))
+
+    def test_an_open_chat_keeps_its_shell_after_the_undo(self):
+        self.on()
+        prefix = self.settings(self.work)["env"][claude_agents.PREFIX]
+        for name in SHELL:
+            (self.seat / name).unlink()
+        switch.switch_off(self.said.append)
+        done = subprocess.run([prefix, "echo fine"], capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout), (0, "fine\n"), done.stderr)
 
     def main(self, *words):
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err, \

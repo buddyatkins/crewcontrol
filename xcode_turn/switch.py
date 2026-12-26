@@ -6,15 +6,18 @@
     python3 xcode_turn/switch.py try  <profile> --workspaces <folder> [--claude]
     python3 xcode_turn/switch.py off
 
---workspaces is the folder in which Orca makes this app's workspaces. Everything in it counts as the crew's. The app's
-main folder never does, so the owner's own chats there stay as they are.
+--workspaces is the folder in which Orca makes this app's workspaces. Everything in it counts as the crew's: a build there
+without the seat is stopped. So it has to lie directly in Orca's own folder for workspaces, and hold nothing but this app's.
+The app's main folder never counts, so the owner's own chats there stay as they are.
 
-`look` changes nothing, and says what is there and what is in the way. `on` gives the crew's bots and every workspace
-the fence and the rules, starts the door, looks whether every Claude that runs now has them, and only then makes the
-files `on` and `marks`. When something is in the way it changes nothing, and when something fails halfway it takes
-everything back. `try` runs harmless commands in each of these folders. They only print a version or help, so nothing of
+`look` changes nothing, and says what is there and what is in the way. `on` prints the folders first. Then, in one go, it
+makes the list of them, gives the crew's bots and every workspace the fence and the rules, starts the door, looks whether
+every Claude that runs now has them, and only then makes the files `on` and `marks`. When something is in the way it changes
+nothing, and when something fails halfway, or you stop it, it takes everything back. While it's on already, `on` writes the
+settings and the list anew. `try` runs harmless commands in each of these folders. They only print a version or help, so nothing of
 Xcode starts even if the fence has a hole. --claude also asks a real Claude in one workspace, started with the options
-that Orca uses. `off` takes everything away that `on` made.
+that Orca uses. `off` takes everything away that `on` made, but for one small program: an open chat sends its commands
+through it until it starts again, and without the file `on` it only passes them on.
 
 Exits 0 when all is well, 1 when something is missing or in the way, 2 when it can't be used like this.
 """
@@ -25,6 +28,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -33,6 +37,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "xcode_turn")]
+import allowed  # noqa: E402
 import claude_agents  # noqa: E402
 import codex_agents  # noqa: E402
 import crewcontrol  # noqa: E402
@@ -43,9 +48,12 @@ import projects  # noqa: E402
 import seat  # noqa: E402
 
 PLIST = Path.home() / "Library" / "LaunchAgents" / f"{door.LABEL}.plist"      # so the door is there after a restart too
+WORKSPACES = Path.home() / "orca" / "workspaces"        # where Orca makes them, a folder for each repository
+UNDO = "undo"       # a second copy of the list. It also says that `on` came from here, not from the short test
 LAUNCHCTL, CLAUDE = ["/bin/launchctl"], ["claude"]
 FOLLOWS = 5         # seconds. A running chat read its changed settings within 3 (measured)
 OPENS = "ProductOwner"      # it opens crew view, and builds nothing
+STOP = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 LINE = "`--xcode --ticket <KEY>` instead of `--exclusive`"      # in worker.md and the Reviewer's instructions
 REFUSED = re.compile(r"(?i)not permitted|can't exec|couldn't spawn")
 NEVER = {"plain": "xcodebuild -version", "through xcrun": "xcrun xcodebuild -version", "simulators": "xcrun simctl help",
@@ -81,6 +89,40 @@ def workspaces(folder):
     return sorted(path for path in Path(folder).iterdir() if (path / ".git").is_file())
 
 
+def owner_of(place):
+    """The main folder of the repository that this place belongs to, or None."""
+    try:
+        return claude_agents.main_folder(place).resolve()
+    except (OSError, AttributeError):
+        return None
+
+
+def folder_problems(profile, inside):
+    """Why this can't be the folder with the app's workspaces. Everything in it will count as the crew's."""
+    place, app, everywhere = Path(inside).expanduser().resolve(), projects.folder_of(profile).resolve(), WORKSPACES.resolve()
+    if place.parent != everywhere or not place.is_dir():
+        return [f"{inside} isn't a folder directly in {WORKSPACES}, where Orca makes the crew's workspaces"]
+    if place == app or place in app.parents:
+        return [f"{inside} holds the app's main folder, where the owner's own chats work"]
+    found, repository = [], crewcontrol.load_profile(profile).repository
+    origin = claude_agents._git(app, "remote", "get-url", "origin").stdout.strip()
+    if repository and not re.search(rf"[:/]{re.escape(repository)}(\.git)?/?$", origin, re.IGNORECASE):
+        found.append(f"{app} comes from {origin or 'nowhere'}, but the profile says {repository}")
+    top = [path for path in place.iterdir() if path.is_dir()]
+    own = [path for path in top if owner_of(path) == app]
+    for path in top:
+        for one in [path] if (path / ".git").exists() else [path, *(deep for deep in path.iterdir() if (deep / ".git").exists())]:
+            if (one / ".git").exists() and owner_of(one) != app:
+                found.append(f"{one} belongs to another repository")
+    if not own and place.name.lower() != app.name.lower():
+        found.append(f"{place} has no workspace of this app, and another name")
+    for line in claude_agents._git(app, "worktree", "list", "--porcelain").stdout.splitlines():
+        path = Path(line.removeprefix("worktree ")) if line.startswith("worktree ") else None
+        if path and path.is_dir() and everywhere in path.resolve().parents and place not in path.resolve().parents:
+            found.append(f"{path} is one of the app's workspaces too, but isn't in {place}")
+    return found
+
+
 def lists(profile, inside, its_bots):
     """(the crew's folders, those whose agent may open programs)."""
     app = projects.folder_of(profile)
@@ -93,14 +135,17 @@ def in_the_way(profile, inside, its_bots, codex_is_fenced):
     found, app, loaded = [], projects.folder_of(profile), crewcontrol.load_profile(profile)
     if install_bots.main_copy():
         found.append(f"this is a temporary copy of CrewControl. Do it in {install_bots.main_copy()}")
-    if Path(inside).resolve() == app or Path(inside).resolve() in app.parents:
-        found.append(f"{inside} holds the app's main folder, where the owner's own chats work")
+    found += folder_problems(profile, inside)
     try:
-        needs = json.loads((app / ".crewcontrol/takeover/facts.json").read_text())["checks"].get("xcode")
-    except (OSError, ValueError, KeyError, AttributeError):
-        needs = None
+        facts = json.loads((app / ".crewcontrol/takeover/facts.json").read_text())
+        needs, may = facts["checks"].get("xcode"), facts["checks"].get("with_xcode")
+        wrong = allowed.list_problem(may) if may else "the app's facts don't name in checks.with_xcode what a worker may run with the seat"
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        needs = wrong = None
     if needs is not True:
         found.append('the app\'s facts don\'t say "xcode": true, so its own checks would be stopped')
+    if wrong:
+        found.append(wrong)
     for name in install_bots.BOTS:
         state = install_bots.state_of(name, its_bots)
         if state != "up to date":
@@ -117,12 +162,27 @@ def in_the_way(profile, inside, its_bots, codex_is_fenced):
     why = codex_agents.problem(seat.FOLDER, table, folders, seat.works_in, seat.living)
     if why:
         found.append(why)
+    if not switched_on():
+        found += at_work(table, [Path(inside).resolve(), app / ".crewcontrol"])
     busy = [path for path in (heavy_run.app_lock(loaded.repository), seat.path_of(seat.FOLDER),
                               *(heavy_run.SLOTS_DIR / f"slot-{number + 1}.lock" for number in range(loaded.max_heavy_runs)))
             if not is_free(path)]
     if busy:
         found.append(f"something heavy is running ({', '.join(path.name for path in busy)})")
     return found
+
+
+def switched_on():
+    return all((seat.FOLDER / name).exists() for name in ("on", "marks", UNDO))
+
+
+def at_work(table, folders):
+    """The agents in the app's workspaces. From the moment the list is there, builds in them without the seat are stopped."""
+    if not table:
+        return ["this Mac doesn't say what is running"]
+    rows = [row for row in table if claude_agents.is_claude(row) or codex_agents.is_codex(row)]
+    return [f"an agent is open in {where} (process {process}). Wait until its work is done and close it"
+            for process, where in sorted(seat.works_in(rows).items()) if codex_agents.inside(where, folders)]
 
 
 def is_free(path):
@@ -173,54 +233,94 @@ def door_answers():
     return False
 
 
-def write_list(name, folders):
+def write(name, text):
     path = seat.FOLDER / name
-    path.with_name(f"{name}.new").write_text(json.dumps([str(folder) for folder in folders], indent=1))
+    path.with_name(f"{name}.new").write_text(text)
     path.with_name(f"{name}.new").replace(path)
 
 
+def places_for_programs():
+    """This terminal's PATH, without what isn't there or could be anybody's."""
+    fine = [part for part in os.environ.get("PATH", "").split(":")
+            if part.startswith("/") and os.path.isdir(part) and not re.match(r"(/private)?/(tmp|var/folders)(/|$)", part)]
+    return ":".join(dict.fromkeys([*fine, "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))
+
+
 def switch_on(profile, inside, its_bots, codex_is_fenced, tell=print):
-    if (seat.FOLDER / "on").exists():
-        raise InTheWay("it's on already, or the short test is running. `look` says more")
-    if (seat.FOLDER / "door.sock").exists() or PLIST.exists() or (seat.FOLDER / "folders").exists():
-        raise InTheWay("something of an earlier try is still there. Run `off` first")
+    again = switched_on()
+    if not again:
+        if (seat.FOLDER / "on").exists():
+            raise InTheWay("the short test is running, or was cut off. `look` says more")
+        if any((seat.FOLDER / name).exists() for name in ("door.sock", "folders", "marks", UNDO)) or PLIST.exists():
+            raise InTheWay("something of an earlier try is still there. Run `off` first")
     found = in_the_way(profile, inside, its_bots, codex_is_fenced)
+    folders, may_open = lists(profile, inside, its_bots)
+    if again and Path(inside).resolve() not in seat.listed(seat.FOLDER, UNDO):
+        found.append("it's on for another folder. Run `off` first")
     if found:
         raise InTheWay("\n".join(["first:", *(f"  - {one}" for one in found)]))
-    folders, may_open = lists(profile, inside, its_bots)
+    agents = [*its_bots.values(), *workspaces(inside)]
+    tell("\n".join(["These folders count as the crew's from now on, with all that is in them:", *(f"  {folder}" for folder in folders),
+                    "The fence and the rules go to the agents in:", *(f"  {folder}" for folder in agents)]))
     seat.FOLDER.mkdir(parents=True, exist_ok=True)
     try:
-        write_list("folders", folders)
-        write_list("may-open", may_open)
-        for folder in [*its_bots.values(), *workspaces(inside)]:
+        write(UNDO, json.dumps([str(folder) for folder in folders], indent=1))      # first, so that `off` always knows
+        write("path", places_for_programs())
+        claude_agents.put_shell()
+        write("may-open", json.dumps([str(folder) for folder in may_open], indent=1))
+        write("folders", (seat.FOLDER / UNDO).read_text())
+        for folder in agents:
             claude_agents.prepare(folder, folder in may_open)
-            tell(f"{folder}: has the fence and the rules")
         time.sleep(FOLLOWS)
         why = claudes(profile, inside, its_bots)
         if why:
             raise InTheWay(why)
-        PLIST.parent.mkdir(parents=True, exist_ok=True)
-        PLIST.write_bytes(door.entry(seat.FOLDER))
-        done = subprocess.run([*LAUNCHCTL, "bootstrap", f"gui/{os.getuid()}", str(PLIST)], capture_output=True, text=True)
-        if done.returncode or not door_answers():
-            raise InTheWay(f"the door doesn't open. {done.stderr.strip()}")
+        if not again:
+            PLIST.parent.mkdir(parents=True, exist_ok=True)
+            PLIST.write_bytes(door.entry(seat.FOLDER))
+            done = subprocess.run([*LAUNCHCTL, "bootstrap", f"gui/{os.getuid()}", str(PLIST)], capture_output=True, text=True)
+            if done.returncode:
+                raise InTheWay(f"the door doesn't open. {done.stderr.strip()}")
+        if not door_answers():
+            raise InTheWay("the door doesn't answer")
         (seat.FOLDER / "marks").touch()     # before `on`, so `on` alone is always the short test's
         for folder in workspaces(inside):   # one that was made meanwhile. From `marks` on, workspace.py does it
             if claude_agents.missing(folder):
                 claude_agents.prepare(folder)
         (seat.FOLDER / "on").touch()
-    except (InTheWay, claude_agents.CantPrepare, OSError) as error:
+    except (InTheWay, claude_agents.CantPrepare, OSError, KeyboardInterrupt) as error:
+        why = "you stopped it" if isinstance(error, KeyboardInterrupt) else str(error)
+        if again:
+            raise InTheWay(f"{why}\nIt's still on, and the seat stays closed where something is missing. `look` says what") from None
+        before = {number: signal.signal(number, signal.SIG_IGN) for number in STOP}
         left = switch_off(tell)
-        raise InTheWay(f"{error}\nEverything was taken back{', except: ' + '; '.join(left) if left else ''}") from None
+        for number, handler in before.items():
+            signal.signal(number, handler)
+        raise InTheWay(f"{why}\nEverything was taken back{', except: ' + '; '.join(left) if left else ''}") from None
+
+
+def door_is_gone():
+    """macOS needs a moment for it."""
+    for _ in range(20):
+        if subprocess.run([*LAUNCHCTL, "print", f"gui/{os.getuid()}/{door.LABEL}"], capture_output=True).returncode:
+            return True
+        time.sleep(0.25)
+    return False
 
 
 def switch_off(tell=print):
     """Take away what `on` made. Gives what couldn't be."""
-    left, folders = [], seat.listed(seat.FOLDER, "folders")
+    left, folders = [], seat.listed(seat.FOLDER, "folders") or seat.listed(seat.FOLDER, UNDO)
+    if not folders and any((seat.FOLDER / name).exists() for name in ("folders", UNDO)):
+        left.append(f"the settings in the agents' folders, because {seat.FOLDER / 'folders'} can't be read")
     for name in ("on", "marks"):
         (seat.FOLDER / name).unlink(missing_ok=True)
     subprocess.run([*LAUNCHCTL, "bootout", f"gui/{os.getuid()}/{door.LABEL}"], capture_output=True)
     PLIST.unlink(missing_ok=True)
+    if not door_is_gone():
+        left.append(f"the door. macOS didn't let go of {door.LABEL}")
+    if folders and claude_agents.shell_problem():       # an open chat still goes through it
+        claude_agents.put_shell()
     for folder in folders:
         inner = [folder]
         with contextlib.suppress(OSError):
@@ -231,7 +331,7 @@ def switch_off(tell=print):
                     tell(f"{one}: the fence and the rules are out")
             except (OSError, ValueError) as error:
                 left.append(f"{one / claude_agents.FILE}: {error}")
-    for name in ("door.sock", "may-open", *([] if left else ["folders"])):
+    for name in ("door.sock", "may-open", "path", *([] if left else ["folders", UNDO])):
         (seat.FOLDER / name).unlink(missing_ok=True)
     return left
 
@@ -306,7 +406,7 @@ def prove(profile, inside, its_bots, with_claude, tell=print):
     found = [(f"{name}: {what}", fine, said) for name, folder, opens in everywhere for what, fine, said in tries(folder, opens)]
     found += seat_tries(profile)
     main = projects.folder_of(profile)
-    ours = "xcode_turn/crew_shell" in ((main / claude_agents.FILE).read_text() if (main / claude_agents.FILE).exists() else "")
+    ours = "/crew_shell" in ((main / claude_agents.FILE).read_text() if (main / claude_agents.FILE).exists() else "")
     found.append(("the app's main folder has nothing of this", not ours, str(main / claude_agents.FILE) if ours else ""))
     if with_claude:
         there = workspaces(inside)
@@ -337,12 +437,15 @@ def main(argv=None):
         return 2
     try:
         if args.command == "off":
-            if (seat.FOLDER / "on").exists() and not (seat.FOLDER / "marks").exists():
+            if (seat.FOLDER / "on").exists() and not any((seat.FOLDER / name).exists() for name in ("marks", UNDO)):
                 raise InTheWay("the short test is running, or was cut off. It puts everything back itself")
             if not args.now and not is_free(seat.path_of(seat.FOLDER)):
                 raise InTheWay("somebody has the seat. Wait for the end of that turn, or add --now")
             left = switch_off()
             print("\n".join(["Still there:", *left]) if left else "It's off")
+            if (seat.FOLDER / "crew_shell").exists():
+                print(f"{seat.FOLDER / 'crew_shell'} stays. Chats that are open now send their commands through it until they "
+                      "start again, and now it only passes them on")
             return 1 if left else 0
         profile, its_bots = args.profile.resolve(), bots()
         if args.command == "look":
@@ -350,6 +453,8 @@ def main(argv=None):
             print("\n".join(said))
             return 0 if good else 1
         if args.command == "on":
+            for number in STOP:
+                signal.signal(number, signal.default_int_handler)
             switch_on(profile, args.workspaces, its_bots, args.codex_is_fenced)
             print("It's on. Now run `try`")
             return 0

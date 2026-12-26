@@ -33,9 +33,10 @@ def is_codex(row):
                 and not second.endswith("/xcode_turn/codex"))
 
 
-def fenced(process):
+def fenced(process, may_open=False):
     """Whether macOS keeps this process from starting launchctl and open, but not everything. A mark in its
-    surroundings could be forgotten or copied, so macOS itself is asked."""
+    surroundings could be forgotten or copied, so macOS itself is asked. may_open: a fence that lets `open` through is
+    one too."""
     try:
         check = ctypes.CDLL("/usr/lib/libsandbox.1.dylib").sandbox_check
     except (OSError, AttributeError):
@@ -45,7 +46,7 @@ def fenced(process):
     def refused(program):
         return check(process, b"process-exec*", 1, ctypes.c_char_p(program)) == 1      # 1: the next word is a path
     # One that is gone is refused everything, ls too.
-    return refused(b"/bin/launchctl") and refused(b"/usr/bin/open") and not refused(b"/bin/ls")
+    return refused(b"/bin/launchctl") and (may_open or refused(b"/usr/bin/open")) and not refused(b"/bin/ls")
 
 
 def inside(path, folders):

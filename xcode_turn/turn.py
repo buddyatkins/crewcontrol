@@ -50,6 +50,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "scripts")]
+import allowed  # noqa: E402
 import build_helper  # noqa: E402
 import door  # noqa: E402
 import heavy_run  # noqa: E402
@@ -827,6 +828,8 @@ def start(settings, line, profile=None, ticket=None, feature=None, from_door=Fal
     """Starts the keeper, in a session of its own, and waits with it until it has the seat."""
     copy, _ = load(settings)
     why = xcode_mark.outside(copy.folder, from_door) or xcode_mark.refusal(profile, ticket, feature, copy.folder)
+    if not why and allowed.counts(copy.folder, from_door):
+        why = allowed.turn_problem(settings) or (None if allowed.app_of(profile) else f"{profile} isn't one of this crew's apps")
     if why:
         print(json.dumps({"refused": f"no seat for Xcode: {why}"}))
         return 2

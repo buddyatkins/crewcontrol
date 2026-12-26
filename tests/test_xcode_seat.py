@@ -761,6 +761,32 @@ class Watching(Programs):
                     self.assertEqual(["nothing proves" in words for words in said], [] if noted else [True])
         self.assertEqual(ran, [])
 
+    def test_a_check_says_when_a_simulator_came_on_a_second_time(self):
+        self.folder.mkdir()
+        table, said, times = [(1, 0, "launchd", "launchd")], [], {40: (100, 0), 5: (200, 0), 6: (300, 0)}
+        on = "launchd_sim /x/CoreSimulator/Devices/%s/data" % DEVICE
+        with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), \
+                mock.patch.object(mac_processes, "began", lambda number: times.get(number)):
+            for again, words in ((False, 0), (True, 1)):
+                table[1:] = []
+                said.clear()
+                seat.note(self.folder)
+                watch = seat.Watch(self.folder, [30], folders=[], say=said.append)
+                table += [(30, 1, "bash", "bash"), (40, 30, "simctl", f"simctl boot {DEVICE}"), (5, 1, "launchd_sim", on)]
+                watch.look()
+                if again:
+                    table[-1] = (6, 1, "launchd_sim", on)
+                watch.last_look()
+                self.assertEqual(sum("came on again" in one for one in said), words, said)
+
+    def test_no_turn_begins_when_macos_doesnt_say_what_runs(self):
+        """An empty answer once, and the clean-up would pass over a service that it couldn't see."""
+        self.folder.mkdir()
+        answers, there = [[]], [(1, 0, "launchd", "launchd"), (os.getppid(), 1, seat.SERVICE, "x")]
+        with mock.patch.object(heavy_run, "processes", lambda *_: answers.pop() if answers else there), \
+                mock.patch.object(seat, "FOLDER", self.folder), self.assertRaisesRegex(seat.NotClean, "doesn't say what is running"):
+            seat.clean(self.folder, folders=[self.folder])
+
     def test_a_check_leaves_the_previews_simulators_alone(self):
         self.folder.mkdir()
         table = [(1, 0, "launchd", "launchd")]

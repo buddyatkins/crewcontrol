@@ -21,6 +21,8 @@
 
 ; The seat, the helper and the fixed copy are only changed from outside, through the door.
 (deny file-write* (subpath (param "XCODE_FOLDER")))
+; Nor the settings that put Claude's commands in here. Only taking a whole workspace away still works.
+(deny file-write-create file-write-data (regex "/\\.claude/settings\\.local\\.json$"))
 
 ; The queue looks at what runs. ps belongs to the system's owner, and macOS refuses that inside any fence.
 (allow process-exec (literal "/bin/ps") (with no-sandbox))
