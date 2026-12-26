@@ -1575,7 +1575,7 @@ Rejected: a longer `stale_after_seconds`, because it counts for the reviews and 
 Affects: `crewcontrol.py`, `scripts/snapshot.py`, `examples/`, docs/snapshot.md, docs/policy.md.
 
 ### D-097 · The crew updates itself
-Proposed · 2026-12-26 · owner asked for it
+Accepted · 2026-12-26 · owner
 
 Every computer with the crew gets new versions by itself. An Orca automation runs `scripts/update.py check` every hour, without AI. `./setup` has the agent make it, after telling the person what it means.
 
@@ -1596,7 +1596,7 @@ Not proven yet: a real update on a Windows PC (T23).
 Affects: `scripts/update.py`, `scripts/setup_crew.py`, AGENTS.md, SETUP.md, windows.md, runbook.md, design.md, design.html.
 
 ### D-098 · Improvements go out together, as a release
-Proposed · 2026-12-26 · owner asked for it
+Accepted · 2026-12-26 · owner
 
 - **The gate.** GitHub's `main` only takes pull requests whose tests passed. Nobody has to approve them, because one person looks after CrewControl.
 - **The stack.** What is merged waits on `main`. The owner's own Mac runs it already, so it gets tried before others have it.
