@@ -1370,7 +1370,7 @@ Not proven yet: a real owner set up by the live Product Owner, and all of it on 
 Affects: `components/`, `scripts/components.py`, `product-owner/components.md`, the Product Owner's, Architect's and Reviewer's souls, `worker.md`, `new-app.md`, project, ticket and plan templates, `ledger.py`, `xcode_mark.py`, `screens_report.py`, `switch.py`, the takeover's guide, design.md, design.html, crew.md, README, AGENTS.md. Extends D-081 to D-085.
 
 ### D-091 · Each ticket gets a level, and the level picks the models
-Proposed · 2026-12-26 · owner's idea, waiting for the owner's 👍
+Accepted for step 1 · 2026-12-26 · owner's idea. Steps 2 and 3 are still proposals. Not live yet
 
 The Architect rates every ticket **low**, **medium** or **high** by how hard it is, not by how long. The rating picks the coding worker, the readers and who gives the verdict. A ticket that fails its review moves up. It replaces the ticket size (small, regular, large), which picks only the worker and has the same model on all three today.
 
@@ -1447,7 +1447,7 @@ The owner settled two questions on 2026-12-26:
 - **The Architect stays on high effort for now,** because it sets every rating. Medium would save about 4% of the crew's use. We look at it again with the first numbers.
 - **Without Codex, the Architect's critic runs on Sonnet 5.6 with high effort,** never on the Architect's own model.
 
-Would affect: `crewcontrol.py`, `examples/profile.toml`, `scripts/new_project.py`, `scripts/ledger.py`, `xcode_turn/switch.py`, crew view, the Architect's, Builder's, Reviewer's and Project Manager's souls, `bots/reviewer/readers.md`, a new procedure for the judge, `bots/shared/screens-first.md`, the ticket and verdict templates, design.md, design.html, policy.md, SETUP.md. Would change D-026, D-072, D-073, D-086 and D-087.
+Step 1 affects: `crewcontrol.py`, `examples/profile.toml`, `scripts/new_project.py`, `scripts/ledger.py`, `scripts/snapshot.py`, `xcode_turn/switch.py`, crew view, the Architect's, Builder's and Reviewer's souls, `bots/architect/tickets.md`, `bots/reviewer/readers.md`, the new `bots/reviewer/judge.md`, `bots/shared/worker.md`, the rules of `screens-first`, the ticket, plan and verdict templates, design.md, design.html, policy.md, snapshot.md, crew.md. It changes D-026, D-072, D-073, D-086 and D-087.
 
 ## Phase 0 test results
 

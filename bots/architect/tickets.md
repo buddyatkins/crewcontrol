@@ -8,6 +8,8 @@ For the Architect. `<crewcontrol>`, `<project>` and `<profile>` are in the proje
 
 It can be built by someone who reads nothing else. Give exact names, values and messages, never "handle errors properly". Say what must *not* change. If two builders could read a line differently, rewrite it.
 
+Give its **Level**, `low`, `medium` or `high` (see Ticket level in your soul).
+
 Say under **Mac load** whether it's light or heavy (see Light and heavy tickets in your soul), and give the exact tests to run while building: only those of what it changes. Never list the full check there.
 
 ## When a plan or a design changes
@@ -39,7 +41,7 @@ In Linear, an idea is **one main ticket** with its work tickets under it. Nobody
    - otherwise create it, with the body from `<crewcontrol>/templates/ticket.md` on standard input: `orca linear create --team <team> --workspace <workspace> --parent <main key> --state "<ready state, normally Todo>" --title '<title>' --body-file - --json`. Without a main ticket, leave out `--parent` and add `--label <label>`.
    - Write the key into the table before you create the next one.
 5. Add each dependency the ticket doesn't have yet: `orca linear relation add <KEY> --related <KEY that waits for it> --type blocks --workspace <workspace> --json`. `orca linear issue <KEY> --workspace <workspace> --relations --json` shows what is there.
-6. Save, record `tickets_created` with the new keys and the main ticket as `parent` (the line is in your soul, under Ledger), then send the handoff.
+6. Save, record `tickets_created` with the new keys, their `levels` and the main ticket as `parent` (the line is in your soul, under Ledger), then send the handoff.
 
 ## Good to know
 

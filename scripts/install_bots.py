@@ -71,6 +71,8 @@ OLD_PURPOSES = (
     "cards the Product Owner brings to the owner.",
     "Check every pull request, try to break it, return one verdict per head, and at the end show the owner's acceptance "
     "examples working.",
+    "Check every pull request, try to break it, return one verdict per head, and give each whole feature an integration "
+    "verdict before it reaches staging.",
 )
 
 

@@ -49,7 +49,8 @@ The full check goes by the changed files, not by the mark. So a wrong mark never
 
 - **One worker for a whole screen.** On "Same screen as `<KEY>`", don't release that ticket's worker after its merge, and keep its workspace. Run the policy check for the new ticket as always. Create its task. Then `orca orchestration send --to dispatch:<newest id> --subject 'Next ticket <KEY>' --body '<the brief, or its link>'`. The brief says: in the same folder, fetch, then start a new branch named after the new key from the newest target branch. Record `ticket_started` with kind `build`, that branch and the new dispatch ID.
 - If that worker is gone or doesn't take it, start a fresh one as usual. Its brief links the screen's notes and last pictures (see Early pictures).
-- After two failed reviews a fresh worker takes over, as always. It then keeps the screen.
+- When a ticket moves up a level, a fresh worker takes over, as always. It then keeps the screen.
+- If the policy check prints another model for the next ticket than this worker has, start a fresh one for it.
 - Release the worker and its workspace after the screen's last ticket is merged.
 - Every brief gives the full path of this file, the mark, the newest settings file for pictures if the mark is yes, and which part below counts.
 - When a worker says that early pictures are ready, look that they are there, then `@ProductOwner` in the idea's own chat: "Early look: `<KEY>`", with the folder. The worker goes on meanwhile.

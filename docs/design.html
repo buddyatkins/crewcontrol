@@ -286,13 +286,13 @@
     <div class="never">Never codes or makes technical calls</div>
   </div>
   <div class="crew" style="--stage: var(--c-build)">
-    <h3>Builder</h3><div class="model muted">Sonnet lead · Opus 5.6 workers</div>
-    <p>One worker and private workspace per ticket. Tests only what the ticket changes. Fixes what the Reviewer finds, then asks for another look. A fresh worker takes over when one gets stuck.</p>
+    <h3>Builder</h3><div class="model muted">Sonnet lead · workers by level</div>
+    <p>One worker and private workspace per ticket. Tests only what the ticket changes. Fixes what the Reviewer finds, then asks for another look. The ticket's level, low, medium or high, picks the worker's model. After a failed review it moves up, and a stronger worker takes over.</p>
     <div class="never">Never merges or changes the plan</div>
   </div>
   <div class="crew" style="--stage: var(--c-review)">
-    <h3>Reviewer</h3><div class="model muted">Opus 5.6 · high · five readers</div>
-    <p>Checks every pull request, tries to break it, and checks what five readers find: correctness, tests, maintainability, design and security. Security reads only the changes that touch something sensitive, and every finished feature. A script scores the code. Runs the full check last, before anything can pass. Adds screenshots to your acceptance pack, and takes them all for an app that isn't online.</p>
+    <h3>Reviewer</h3><div class="model muted">Sonnet lead · Opus 5.6 judge · readers</div>
+    <p>Runs the review of every pull request. Up to five readers look for problems: correctness, tests, maintainability, design and security. Then a judge on Opus tries to break the change, checks what they found and gives the verdict. Security reads only the changes that touch something sensitive, and every finished feature. A script scores the code. The full check runs last, before anything can pass. Adds screenshots to your acceptance pack, and takes them all for an app that isn't online.</p>
     <div class="never">Never edits the code</div>
   </div>
   <div class="crew" style="--stage: var(--c-release)">
@@ -366,14 +366,14 @@
   <div class="rung" style="border-top:4px solid var(--c-review)">
     <div class="step" style="color:var(--c-review)">Rounds 1–2</div>
     <b>Builder ⇄ Reviewer</b>
-    Only what can cause harm, or misses a promise, blocks. Reviewer says what goes wrong and for whom; the same builder fixes it. Every verdict is numbered.
+    Only what can cause harm, or misses a promise, blocks. Reviewer says what goes wrong and for whom; it is fixed and checked again. An easier ticket moves up a level first, to a stronger builder. Every verdict is numbered.
     <div class="dots"><i></i><i></i></div>
   </div>
   <div class="arrow">→</div>
   <div class="rung" style="border-top:4px solid var(--c-plan)">
     <div class="step" style="color:var(--c-plan)">Round 3</div>
     <b>Architect makes the call</b>
-    Looks at the whole approach: change it, split the piece, accept it with a follow-up, or drop it. A fresh builder gets one more try. Accepted work is checked once more.
+    Looks at the whole approach: change it, split the piece, accept it with a follow-up, or drop it. A fresh builder on the strongest level gets one more try. Accepted work is checked once more.
   </div>
   <div class="arrow">→</div>
   <div class="rung you">
@@ -728,7 +728,7 @@
 
 <h2>Defaults</h2>
 <div class="decisions">
-  <div class="decision"><b>Who writes the code</b>Claude workers, with Codex for one of the Reviewer's five readers. The planned plugin can only stop Claude mid-task.</div>
+  <div class="decision"><b>Who writes the code</b>Claude workers, Sonnet or Opus by the ticket's level, with Codex for one of the Reviewer's five readers. The planned plugin can only stop Claude mid-task.</div>
   <div class="decision"><b>How spending is capped</b>A percentage of your Claude and Codex plans. No monthly dollar limit.</div>
   <div class="decision"><b>Where the team runs</b>Your Mac, kept awake, to start. An always-on server at phase 5.</div>
   <div class="decision"><b>Who presses Merge</b>The crew: Project Manager to staging, Release bot to production after your 👍.</div>

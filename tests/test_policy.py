@@ -197,10 +197,12 @@ class StartRules(PolicyCase):
         self.assertRefused(self.start("manage"), "Claude plan usage is unknown")
 
     def test_plan_usage_follows_model_override(self):
-        self.profile["models"]["builder_workers"]["large"] = "codex gpt-6.2-astra xhigh"
+        self.profile["models"]["high"]["builder_worker"] = "codex gpt-6.2-astra xhigh"
         self.snapshot["plan_usage_percent"]["codex"] = 95
-        self.assertAllowed(self.start(size="small"))
-        decision = self.start(size="large")
+        self.snapshot["tickets"]["T-1"]["rating"] = "low"
+        self.assertAllowed(self.start(ticket="T-1"))
+        self.snapshot["tickets"]["T-1"]["rating"] = "high"
+        decision = self.start(ticket="T-1")
         self.assertRefused(decision, "Codex plan usage")
         self.assertEqual(decision.details["model"], "codex gpt-6.2-astra xhigh")
 
@@ -330,6 +332,47 @@ class Rounds(PolicyCase):
         self.assertAllowed(self.start(ticket="T-1"))  # the one extra round
         self.ticket["review_rounds"] = 3
         self.assertRefused(self.start(ticket="T-1"), "after the Architect's decision", "needs the owner")
+
+    def test_a_ticket_moves_up_with_each_failed_review(self):
+        opus, sonnet = "claude claude-opus-5-6", "claude claude-sonnet-5-6"
+        for rating, failed, called, level, worker, judge in (
+                ("low", 0, False, "low", f"{sonnet} low", f"{opus} medium"),
+                ("low", 1, False, "medium", f"{sonnet} high", f"{opus} medium"),
+                ("low", 2, True, "stuck", f"{opus} high", f"{opus} high"),
+                ("medium", 0, False, "medium", f"{sonnet} high", f"{opus} medium"),
+                ("medium", 1, False, "high", f"{opus} medium", f"{opus} high"),
+                ("high", 1, False, "high", f"{opus} medium", f"{opus} high"),
+                ("medium", 0, True, "stuck", f"{opus} high", f"{opus} high"),      # a design-level block in round 1
+                (None, 0, False, "high", f"{opus} medium", f"{opus} high")):
+            with self.subTest(rating=rating, failed=failed, called=called):
+                self.ticket.update(rating=rating, review_rounds=failed, architect_call_recorded=called)
+                start = self.start(ticket="T-1")
+                self.assertAllowed(start)
+                self.assertEqual((start.details["level"], start.details["model"]), (level, worker))
+                self.assertEqual(start.details.get("fresh_worker", False), level != (rating or "high"))
+                judged = self.start("review", role="judge", ticket="T-1")
+                self.assertAllowed(judged)
+                self.assertEqual((judged.details["level"], judged.details["model"]), (level, judge))
+
+    def test_a_worker_already_on_the_level_goes_on(self):
+        self.ticket.update(rating="low", review_rounds=1, worker_level="medium")
+        self.assertNotIn("fresh_worker", self.start(ticket="T-1").details)
+        self.ticket.update(rating="high", review_rounds=0, worker_level="low")       # a review raised it
+        self.assertTrue(self.start(ticket="T-1").details["fresh_worker"])
+
+    def test_a_quick_fix_and_what_has_no_ticket_are_high(self):
+        self.ticket.update(rating="low", quick_fix=True)
+        self.assertEqual(self.start(ticket="T-1").details["level"], "high")
+        self.assertEqual(self.start("review", role="judge").details["level"], "high")
+        self.assertRefused(self.start("review", role="reader_tests", ticket="T-404"), "no record of ticket T-404")
+
+    def test_odd_levels_are_invalid(self):
+        for field, value in (("rating", "stuck"), ("rating", 1), ("worker_level", "tiny")):
+            self.ticket.pop("rating", None)
+            self.ticket[field] = value
+            with self.assertRaises(PolicyError):
+                self.start(ticket="T-1")
+            del self.ticket[field]
 
     def test_ci_attempts_ladder(self):
         self.ticket["ci_attempts"] = 3
@@ -1113,8 +1156,9 @@ class ProfileValidation(PolicyCase):
         self.assertInvalid("stale_after_seconds")
 
     def test_claude_only_profile_needs_no_codex_cap(self):
-        self.profile["models"].update(architect_critic="claude opus high", reader_correctness="claude opus high",
-                                      reader_security="claude opus high")
+        self.profile["models"]["architect_critic"] = "claude opus high"
+        for level in ("medium", "high", "stuck"):
+            self.profile["models"][level]["reader_correctness"] = "claude opus high"
         self.profile["spend"]["plan_usage_cap_percent"] = {"claude": 80}
         cc.parse_profile(self.profile)
 
@@ -1160,8 +1204,17 @@ class ProfileValidation(PolicyCase):
             self.profile["models"]["reviewer"] = value
             self.assertInvalid("models.reviewer")
         self.setUp()
-        self.profile["models"]["builder_workers"]["huge"] = "claude opus high"
-        self.assertInvalid("'huge'")
+        self.profile["models"]["low"]["builder"] = "claude opus high"
+        self.assertInvalid("'builder' in .models.low")
+        self.setUp()
+        self.profile["models"]["high"]["judge"] = "opus"
+        self.assertInvalid("models.high.judge")
+
+    def test_a_profile_from_before_the_levels_is_told_what_to_do(self):
+        for old in ({"builder_workers": {"small": "claude opus low"}}, {"reader_tests": "claude sonnet low"}):
+            self.setUp()
+            self.profile["models"].update(old)
+            self.assertInvalid("depends on the ticket's level.*models.low")
 
     def test_merge(self):
         self.profile["merge"]["who_merges"] = "anyone"
@@ -1237,19 +1290,18 @@ class ProfileValidation(PolicyCase):
             "architect_critic": "codex gpt-6.2-astra high",
             "project_manager": "claude sonnet medium",
             "builder": "claude sonnet medium",
-            "reviewer": "claude claude-opus-5-6 high",
-            "reader_correctness": "codex gpt-6.3-astra medium",
-            "reader_tests": "claude claude-sonnet-5-6 low",
-            "reader_maintainability": "claude claude-sonnet-5-6 low",
-            "reader_design": "claude claude-sonnet-5-6 medium",
-            "reader_security": "claude claude-sonnet-5-6 medium",
+            "reviewer": "claude claude-sonnet-5-6 medium",
             "release": "claude claude-opus-5-6 medium",
             "monitor": "claude sonnet medium",
             "monitor_watcher": "claude sonnet low",
-            "builder_worker_small": "claude claude-opus-5-6 medium",
-            "builder_worker_regular": "claude claude-opus-5-6 medium",
-            "builder_worker_large": "claude claude-opus-5-6 medium",
+            **{f"{level}.{role}": model for level, models in cc.DEFAULT_LEVELS.items() for role, model in models.items()},
         })
+        self.assertEqual([table[f"{level}.builder_worker"] for level in cc.LEVELS],
+                         ["claude claude-sonnet-5-6 low", "claude claude-sonnet-5-6 high",
+                          "claude claude-opus-5-6 medium", "claude claude-opus-5-6 high"])
+        self.assertEqual([table[f"{level}.judge"] for level in cc.LEVELS],
+                         [f"claude claude-opus-5-6 {effort}" for effort in ("medium", "medium", "high", "high")])
+        self.assertEqual(cc.parse_profile(tomllib.loads(PROFILE_PATH.read_text())).model_table(), profile.model_table())
         self.assertEqual(profile.who_merges, "crew")
         self.assertEqual(profile.branches, cc.Branches("main", "develop", "feature/", "hotfix/"))
         self.assertEqual((profile.releases_paused, profile.hotfix_needs_owner), (False, True))
@@ -1261,10 +1313,12 @@ class ProfileValidation(PolicyCase):
         self.assertEqual((profile.stall_minutes, profile.linear), (20, None))
 
     def test_a_reader_stands_in_while_the_xcode_lock_is_on(self):
-        self.profile["models"]["reader_correctness"] = "codex gpt-6.3-astra medium"
         self.profile["models"]["with_xcode_lock"] = {"reader_correctness": "claude claude-sonnet-5-6 high"}
         for lock, model in ((False, "codex gpt-6.3-astra medium"), (True, "claude claude-sonnet-5-6 high")):
-            self.assertEqual(str(cc.parse_profile(self.profile, lock).models["reader_correctness"]), model)
+            profile = cc.parse_profile(self.profile, lock)
+            self.assertEqual(str(profile.model_for("reader_correctness", "medium")), model)
+            # It stands in for Codex, and leaves a reader on Claude as it is.
+            self.assertEqual(str(profile.model_for("reader_correctness", "low")), "claude claude-sonnet-5-6 medium")
         for wrong in ({"builder": "claude sonnet low"}, {"reader_tests": "sonnet"}):
             self.profile["models"]["with_xcode_lock"] = wrong
             self.assertInvalid("with_xcode_lock")
@@ -1309,7 +1363,7 @@ class Cli(unittest.TestCase):
         text = Path(self.profile).read_text() + '\n[models.with_xcode_lock]\nreader_correctness = "claude claude-sonnet-5-6 high"\n'
         profile, lock = self.write("lock.toml", text), self.dir / "on"
         with mock.patch.object(cc, "XCODE_LOCK", lock):
-            self.assertIn("codex gpt-6.3-astra medium", self.check("review", "--role", "reader_correctness", profile=profile)[1])
+            self.assertIn("codex gpt-6.3-astra high", self.check("review", "--role", "reader_correctness", profile=profile)[1])
             lock.touch()
             self.assertIn("claude claude-sonnet-5-6 high", self.check("review", "--role", "reader_correctness", profile=profile)[1])
 
@@ -1426,7 +1480,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["architect"], "claude claude-opus-5-6 high")
         code, out, _ = self.run_cli("models", self.profile)
-        self.assertIn("builder_worker_large", out)
+        self.assertIn("stuck.builder_worker", out)
 
     def test_invalid_input_exits_2(self):
         bad_profile = self.write("bad.toml", "project = ")

@@ -57,7 +57,7 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 
 | # | Idea | Became |
 |---|---|---|
-| I-037 | Cheaper models for small tickets | D-091, proposed |
+| I-037 | Cheaper models for small tickets | D-091, step 1 accepted |
 | I-055 | A ticket's review runs only the side of the app it changes, and everything runs on the whole feature before staging | D-079 |
 | I-054 | What the bots do when a chat gets too long | D-075 |
 | I-053 | Crew view: rare animations that pop up every once in a while | D-070 |

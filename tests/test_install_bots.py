@@ -333,7 +333,7 @@ class CrewFileTest(unittest.TestCase):
         self.assertEqual(set(install_bots.BOTS), set(ledger.BOTS))
         folders = {path.parent.name for path in (ROOT / "bots").glob("*/SOUL.md")}
         self.assertEqual({folder for folder, _role in install_bots.BOTS.values()}, folders)
-        helpers = {"architect_critic", *crewcontrol.READERS, "monitor_watcher", crewcontrol.WORKER}
+        helpers = {"architect_critic", crewcontrol.JUDGE, *crewcontrol.READERS, "monitor_watcher", crewcontrol.WORKER}
         roles = {role for crew in crewcontrol.CREW_ROLES.values() for role in crew}
         self.assertEqual({role for _folder, role in install_bots.BOTS.values()}, roles - helpers)
         models = crewcontrol.load_profile(PROFILE).models

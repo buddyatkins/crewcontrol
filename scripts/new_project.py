@@ -61,7 +61,7 @@ ROLL_CALL = "something that is yours needs a push. Do what your soul says for th
 PRECHECK_SECONDS = 120      # it asks GitHub and Orca; Orca's own limit is 60
 
 
-CLAUDE_INSTEAD = "claude sonnet high"     # not the reviewer's own model, so its readers still see with other eyes
+CLAUDE_INSTEAD = "claude claude-sonnet-5-6 high"     # not the Architect's or the judge's model, so other eyes still look
 
 
 class SetupError(Exception):
@@ -129,6 +129,8 @@ def new_profile(args):
     if args.no_codex:
         settings |= {("models", role): CLAUDE_INSTEAD for role, model in crewcontrol.DEFAULT_MODELS.items()
                      if model.startswith("codex ")}
+        settings |= {(f"models.{level}", role): CLAUDE_INSTEAD for level, models in crewcontrol.DEFAULT_LEVELS.items()
+                     for role, model in models.items() if model.startswith("codex ")}
     text = (ROOT / "examples" / "profile.toml").read_text(encoding="utf-8")
     text = text.replace("# CrewControl profile for Example app", f"# CrewControl profile for {args.name}")
     for (section, key), value in settings.items():
@@ -136,7 +138,10 @@ def new_profile(args):
     data = tomllib.loads(text)
     crewcontrol.parse_profile(data)
     for (section, key), value in settings.items():
-        if (data[section] if section else data)[key] != value:
+        found = data
+        for part in section.split(".") if section else ():
+            found = found[part]
+        if found[key] != value:
             raise SetupError(f"{key} couldn't be set in the profile. Check examples/profile.toml")
     return text
 

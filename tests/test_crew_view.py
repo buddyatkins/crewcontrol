@@ -142,6 +142,10 @@ class Tickets(ModelCase):
                             ("word " * 40, "word " * 13 + "word…"), ("", None)):
             with self.subTest(said):
                 self.assertEqual(readers(reader("tests", f"Result: problem: {said}")), [("tests", "problem", shown)])
+        # the judge is the Reviewer's own work: no reader, and no builder either
+        judge = reader("judge", bot=None)
+        self.assertEqual(readers(judge, reader("tests")), [("tests", "working", None)])
+        self.assertTrue(model.judged_in(judge))
         # the newest one counts, and none from before the last verdict
         self.assertEqual(readers(reader("tests", "Result: fine", minutes=30), reader("tests", minutes=5, name="review-7-tests-2")),
                          [("tests", "working", None)])
