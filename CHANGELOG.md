@@ -13,6 +13,12 @@ Newest first. Each entry names the decisions it applies.
 - **Then** run `./setup --yes`, because the instructions of the Architect, the Builder and the Reviewer changed, and set the Reviewer in Orca to Sonnet 5.6 with medium effort.
 - Not tried live yet.
 
+## 2026-12-26 · Crew view shows how busy the Mac is
+
+- Three small dials beside the spend, on the iPhone too: processor, memory and disk. Point at them, or tap, for the last hour (D-093).
+- A dial turns red only when the Mac really runs short, and the panel says of what.
+- **To see it:** run `./crew-view` again.
+
 ## 2026-12-26 · Optional parts, so the crew fits any kind of app
 
 - What only some apps need is now an optional part in `components/`: looking at a website, building Apple apps, a rough page early, and the lock for Xcode. An app has none until its owner says yes (D-090).

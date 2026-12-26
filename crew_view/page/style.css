@@ -291,7 +291,33 @@ body:not(.phone) #rel .sub{display:block;max-width:calc(158px*var(--s));overflow
 #pop .late1 button{flex:none;padding:7px 12px;background:var(--stop);color:var(--onStop)}
 #toast{position:fixed;left:50%;bottom:46px;transform:translateX(-50%);z-index:30;background:var(--tip);color:var(--onTip);font-weight:600;font-size:17px;padding:11px 20px;border-radius:4px}
 
+/* this Mac: three dials and the last hour */
+.mac,#status .mac{display:flex;flex:none;gap:calc(5px*var(--s));padding:6px 2px;color:var(--track)}
+.mac svg,#status .mac svg{width:max(20px,calc(21px*var(--s)));height:max(20px,calc(21px*var(--s)))}
+.mac svg path{fill:none;stroke:currentColor;stroke-width:2.600}
+.mac svg .rest{stroke:var(--trackTodo);opacity:.55}
+.mac svg .hand{stroke-width:2;stroke-linecap:round}
+.mac svg.short{color:var(--stopInk)}
+#mac{position:fixed;z-index:20;width:318px;background:var(--panel);border:2px solid var(--ink);border-radius:6px;padding:14px 18px 12px;pointer-events:none}
+#mac h3{display:flex;justify-content:space-between;align-items:baseline;font-size:17px;font-weight:700;line-height:1.3}
+#mac h3 span{font-size:15px;font-weight:500;color:var(--ink2)}
+#mac p{font-size:15px;font-weight:700;line-height:1.3;color:var(--stopInk);margin-top:3px}
+#mac .g{display:flex;justify-content:space-between;align-items:flex-end;margin-top:9px;white-space:nowrap}
+#mac .g span{line-height:1.25}
+#mac .g b{display:block;font-size:15px}
+#mac .g small{font-size:15px;color:var(--ink2)}
+#mac .g.short small{color:var(--stopInk);font-weight:700}
+#mac .g svg{flex:none;width:178px;height:44px;margin-right:-6px}
+#mac .g path{fill:none;stroke:var(--track);stroke-width:2;stroke-linejoin:round}
+#mac .g .base{stroke:var(--trackTodo);stroke-width:1}
+#mac .g .fill{fill:var(--track);stroke:none;opacity:.13}
+#mac .g circle{fill:var(--track);stroke:var(--panel);stroke-width:1.500}
+#mac .g svg.short circle{fill:var(--stopInk)}
+
 /* phone */
+.phone .mac{margin-left:auto;gap:8px;padding:8px 0 8px 12px}
+.phone .mac svg{width:26px;height:26px}
+.phone #mac{width:min(340px,calc(100vw - 24px))}
 .phone #project{line-height:34px}
 .phone .crew.idle{margin:0}
 .phone .crew .door{opacity:.55}

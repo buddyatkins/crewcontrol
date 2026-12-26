@@ -1370,7 +1370,7 @@ Not proven yet: a real owner set up by the live Product Owner, and all of it on 
 Affects: `components/`, `scripts/components.py`, `product-owner/components.md`, the Product Owner's, Architect's and Reviewer's souls, `worker.md`, `new-app.md`, project, ticket and plan templates, `ledger.py`, `xcode_mark.py`, `screens_report.py`, `switch.py`, the takeover's guide, design.md, design.html, crew.md, README, AGENTS.md. Extends D-081 to D-085.
 
 ### D-091 · Each ticket gets a level, and the level picks the models
-Accepted for step 1 · 2026-12-26 · owner's idea. Steps 2 and 3 are still proposals. Not live yet
+Accepted for step 1 · 2026-12-26 · owner's idea. Steps 2 and 3 are still proposals. Not tried on a ticket yet
 
 The Architect rates every ticket **low**, **medium** or **high** by how hard it is, not by how long. The rating picks the coding worker, the readers and who gives the verdict. A ticket that fails its review moves up. It replaces the ticket size (small, regular, large), which picks only the worker and has the same model on all three today.
 
@@ -1448,6 +1448,21 @@ The owner settled two questions on 2026-12-26:
 - **Without Codex, the Architect's critic runs on Sonnet 5.6 with high effort,** never on the Architect's own model.
 
 Step 1 affects: `crewcontrol.py`, `examples/profile.toml`, `scripts/new_project.py`, `scripts/ledger.py`, `scripts/snapshot.py`, `xcode_turn/switch.py`, crew view, the Architect's, Builder's and Reviewer's souls, `bots/architect/tickets.md`, `bots/reviewer/readers.md`, the new `bots/reviewer/judge.md`, `bots/shared/worker.md`, the rules of `screens-first`, the ticket, plan and verdict templates, design.md, design.html, policy.md, snapshot.md, crew.md. It changes D-026, D-072, D-073, D-086 and D-087.
+
+### D-093 · Crew view shows how busy the Mac is
+Accepted · 2026-12-26 · owner
+
+Three small dials beside the spend: processor, memory and disk. Pointing at them opens the last hour. On the iPhone they stand beside Now and Project, and a tap opens the same. They show the Mac the crew runs on, never the phone.
+
+- **Red only when it matters.** Memory: when macOS itself says it runs short, because a full memory is normal on a Mac. Processor: ten minutes at 95% or more, because a build may use all of it for a while. Disk: less than 20 GB free. The panel then says what's short, and for memory and the processor which app uses the most.
+- **Read by the page's own server,** every 10 seconds, from the Mac's counters. It keeps the hour in memory only, so the charts start empty. After sleep there's a hole.
+- **It only shows.** No bot acts on it, and it changes nothing about how many builders run.
+
+Rejected: bars or graphs that are always visible, and a sentence without numbers. The owner wanted it small.
+
+In a window narrower than 1,000 points that isn't a phone, the dials are left out, so the crew keeps its room.
+
+Affects: `crew_view/mac.py`, `crew_view/page/mac.js`, `server.py`, `now.js`, `sample.py`, crew view's README, design.md and design.html. Extends D-060 and D-080.
 
 ## Phase 0 test results
 
