@@ -1,4 +1,4 @@
-Get an app's pages open in Orca's browser on this Mac, with invented data.
+Get an app's pages open in Orca's browser on this computer, with invented data.
 
 # Setting up: looking at a website
 
@@ -6,7 +6,7 @@ Get an app's pages open in Orca's browser on this Mac, with invented data.
 
 **The crew's part.** An app without code yet can't be tried: record it as on with the note "not tried yet", and the first ticket with a page finds out the commands and does the check. Otherwise the Product Owner asks the Architect, who answers with:
 
-1. the command that starts the app on this Mac, and its address, such as `http://localhost:3000`;
+1. the command that starts the app on this computer, and its address, such as `http://localhost:3000`;
 2. how it gets invented data, and how the test user signs in there;
 3. what only one run at a time may use, such as a port or the database.
 

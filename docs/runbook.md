@@ -6,7 +6,7 @@ The steps marked **(you)** need you in Orca's app. Everything else can be done b
 
 ## Setting up the crew
 
-Follow [SETUP.md](../SETUP.md). Open this repository in Orca, tell an agent "Set up the crew", and do the steps it gives you. It covers the sign-ins, the eight bots, their instructions and Orca's settings. `./setup` shows at any time what's done and what's next, and starts with "The crew is ready" once it is. `python3 -m unittest discover -s tests` checks that the repository itself works.
+Follow [SETUP.md](../SETUP.md), or on a Windows PC [windows.md](windows.md) first. Open this repository in Orca, tell an agent "Set up the crew", and do the steps it gives you. It covers the sign-ins, the eight bots, their instructions and Orca's settings. `./setup` shows at any time what's done and what's next, and starts with "The crew is ready" once it is. `python3 -m unittest discover -s tests` checks that the repository itself works.
 
 ### The eight bots
 
@@ -150,7 +150,7 @@ For an app that already exists. Follow [takeover/GUIDE.md](../takeover/GUIDE.md)
 
 ## Putting an app online
 
-A new app has no home on the internet until this is done. Until then the crew builds and checks features, tries them on your Mac with made-up data, and your final card says that nothing goes live. Hosting usually costs money each month.
+A new app has no home on the internet until this is done. Until then the crew builds and checks features, tries them on your computer with made-up data, and your final card says that nothing goes live. Hosting usually costs money each month.
 
 1. Tell the Product Owner what you want. The Release bot proposes hosting, with its monthly cost, in the first plan brief. You say yes or no there.
 2. The Release bot does the set-up tickets in the first milestone, one at a time, from `templates/ci/`:
@@ -193,7 +193,7 @@ Before real users depend on the app, push a deliberately broken change to stagin
 
 Stopping, power cuts, bugs and cancelling have never been tried with live bots. Try them on a practice app first, and don't leave the crew working unattended until the first one passes.
 
-1. **Power cut.** While a ticket is being built, force-quit Orca (⌥⌘Esc), open it again and touch nothing for 40 minutes. The ticket should carry on with **one** worker: `orca orchestration worker-list --json` shows them. Then do it once for real: hold the power button until the Mac goes dark, switch it on and sign in.
+1. **Power cut.** While a ticket is being built, force-quit Orca (⌥⌘Esc on a Mac, Task Manager on a PC), open it again and touch nothing for 40 minutes. The ticket should carry on with **one** worker: `orca orchestration worker-list --json` shows them. Then do it once for real: hold the power button until the computer goes dark, switch it on and sign in.
 2. **Stop and start.** While a ticket is being built, tell the Product Owner "wrap up". It should say when it's safe to stop, and where each idea stands. Quit Orca, open it and say "start up". Then try "stop now", during a build and during a review. Nothing should be lost or done twice.
 3. **A bug.** Report something that used to work. The fix should reach `develop` with no design to approve, and still ask for your final OK.
 4. **Cancel.** Cancel an idea while it's being built. Its workers should stop and its pull requests close, with the branches still there.
@@ -204,14 +204,14 @@ Stopping, power cuts, bugs and cancelling have never been tried with live bots. 
 |---|---|
 | Start something new | Open a chat with the Product Owner. One chat per idea works best. |
 | Know what's happening, or what needs you | Ask the Product Owner, in any chat |
-| Watch the crew at work | Tell the Product Owner "show crew view". You get a live page, which stays on until you say "close crew view" or the Mac restarts. It only reads, and uses no AI. To watch from your phone, say "show crew view on my iPhone" and scan the code. |
+| Watch the crew at work | Tell the Product Owner "show crew view". You get a live page, which stays on until you say "close crew view" or the computer restarts. It only reads, and uses no AI. To watch from your phone, which needs the crew on a Mac, say "show crew view on my iPhone" and scan the code. |
 | Report a bug | Tell the Product Owner what's wrong, in your own words. There's no design to approve. You still give the final OK before the fix goes live. |
 | Change your mind | Say what should be different, while it's being built or on the final card. Work on that idea is parked, it goes back to the design, and nothing goes on until a new plan is approved. |
 | Cancel something | Tell the Product Owner, at any stage. It checks that you mean it, then has the work stopped and cleaned up. Nothing is deleted. If it's on staging, the Release bot takes it back out. If it's already live, taking it out is a new idea. |
 | Wrap up, to turn the computer off later | Tell the Product Owner "wrap up". Nothing new starts, work in review finishes its current step, and the rest is saved. It aims for 30 minutes. Wait until it says it's safe to stop. |
 | Stop now | Tell the Product Owner "stop now". Everyone saves what they have and stops. A review that was under way starts again from the beginning later. |
 | Start up | Open Orca and tell the Product Owner "start up". It tells you where each idea stands. The crew looks twice, 5 minutes apart, and restarts whatever isn't moving by itself. |
-| Carry on after a power cut | Switch the Mac on, sign in, and open Orca if it didn't open by itself. That's all. The roll calls get things moving, usually within 40 minutes, or up to 80 for designs, plans and reviews. A step that was cut off may start again. If a record was cut off while it was being written, the Product Owner may ask you one question again. |
+| Carry on after a power cut | Switch the computer on, sign in, and open Orca if it didn't open by itself. That's all on a Mac. On a PC, also [start Ubuntu in Orca](windows.md#after-a-restart). The roll calls get things moving, usually within 40 minutes, or up to 80 for designs, plans and reviews. A step that was cut off may start again. If a record was cut off while it was being written, the Product Owner may ask you one question again. |
 | Keep one project stopped | Tell the Product Owner to pause that project. The Project Manager sets `paused = true` in its profile, and nothing else. "Start up" doesn't change that: say "un-pause it" when you want it back. Undo still works. |
 | Change a limit | Tell the Product Owner which one, and to what. The Project Manager changes only that setting, on your exact words. |
 | Stop releases only | Tell the Product Owner to pause releases. The Project Manager sets `releases_paused = true` in the project's profile, and nothing else. Work continues up to staging. Undo and quick fixes still work. Say "resume releases" when you want them back. |
@@ -230,18 +230,20 @@ For the agent. The person's side is in [SETUP.md](../SETUP.md#later). Nobody has
 
 Full paths are written in four places: the bots' souls, `.local/projects.md`, each app's `.crewcontrol/project.md`, and the automations. An automation with an old path fails quietly and wakes nobody, so stalled work is no longer noticed. `./setup` finds the review sweep and the roll calls that use another CrewControl folder, and gives the commands to remove them. Ask for the person's yes first. If that other folder is still in use, find out which of the two the crew should run from before you remove anything.
 
-**To another Mac**
+**To another computer**
 
-1. On the old Mac, the person tells the Product Owner "wrap up", and waits until it says it's safe to stop. That also puts unfinished work on GitHub.
-2. On the old Mac, after the person's yes, remove the crew's automations. `orca automations list` shows them, and `orca automations remove <id>` takes one away.
-3. On the new Mac, follow [SETUP.md](../SETUP.md) until the crew is ready. Connect the same Linear workspaces.
+From a Mac to a Windows PC, or back, nobody has tried. An app for iPhone, iPad or Mac can't be built or checked on a PC. Paths differ too: a home folder is `/home/<name>` in Ubuntu.
+
+1. On the old computer, the person tells the Product Owner "wrap up", and waits until it says it's safe to stop. That also puts unfinished work on GitHub.
+2. On the old computer, after the person's yes, remove the crew's automations. `orca automations list` shows them, and `orca automations remove <id>` takes one away.
+3. On the new computer, follow [SETUP.md](../SETUP.md) until the crew is ready. Connect the same Linear workspaces.
 4. Get each app from GitHub into its folder. Then copy over this folder's `.local/` and each app's `.crewcontrol/`. Git doesn't carry either.
 5. Change the old paths in `.local/projects.md` and in each `.crewcontrol/project.md`. Do this before step 6, which refuses an app whose `project.md` names another profile. Until it's done, `./setup` says the crew can't work on the app.
 6. For each app, run `orca repo add --path <project folder>`. Then run `new_project.py` ([Setting up an app](#setting-up-an-app)) again with the same folder, name and repository. It keeps every file and prints the automations with the new paths. Create those, and the Monitor's ([Wire the alerts](#wire-the-alerts)) if the app is live.
 7. The old chats are gone. For each unfinished idea, the person opens a chat with the Product Owner and names the idea, so the crew's questions come to that chat.
 8. Run `./setup`. It should start with "The crew is ready". Then the person says "start up".
 
-**This folder, to another place on the same Mac**
+**This folder, to another place on the same computer**
 
 The chats stay, and so do the apps' own folders.
 

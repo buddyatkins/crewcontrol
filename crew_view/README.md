@@ -22,9 +22,11 @@ Ask an agent in the CrewControl project: **"Show crew view."** Or type this in a
 | `./crew-view phone` | Lets your iPhone watch too. See below. |
 | `./crew-view demo` | An invented crew at work. Nothing in it is real. |
 
-The page keeps running in the background until you stop it or the Mac restarts. It never starts by itself. After an update of the crew, run `./crew-view` again: it then shows the newest version.
+The page keeps running in the background until you stop it or the computer restarts. It never starts by itself. After an update of the crew, run `./crew-view` again: it then shows the newest version.
 
-Only this Mac can open the page, unless you switch on watching from your iPhone. For an agent: add `--json` to any of these.
+Only this computer can open the page, unless you switch on watching from your iPhone. For an agent: add `--json` to any of these.
+
+**On a Windows PC** (new, not tried on a real one yet) it opens in the browser of Windows. If it doesn't, open the address yourself. The page may stop when Ubuntu goes quiet: start it again. Watching from an iPhone and the three dials only work on a Mac.
 
 ## On your iPhone
 
@@ -93,7 +95,7 @@ The page keeps showing the last thing it knew, and says what it can't read.
 |---|---|
 | Orca isn't answering | Open Orca. The page picks it up by itself. |
 | Orca or GitHub isn't installed or can't be found | Ask an agent: "Set up the crew." It finds what's missing. |
-| GitHub isn't signed in | In a terminal, type `gh auth login` and follow it |
+| GitHub isn't signed in | In a terminal (on a PC, the Ubuntu window), type `gh auth login` and follow it |
 | Too many requests to Linear | Nothing. It waits at least 15 minutes and tries again. |
 | Linear isn't connected | In Orca: Settings → Integrations → Linear. The page looks again within 15 minutes. |
 | The app hasn't been added to Orca, or isn't on GitHub yet | Nothing, while the app is still being set up |

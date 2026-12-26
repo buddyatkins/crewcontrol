@@ -1013,7 +1013,7 @@ The plugin will also add a plain status bar item, for example "Dark mode · 3 of
 
 They read the project profile and a snapshot of readings, which `scripts/snapshot.py` takes in a few seconds. See [snapshot.md](snapshot.md) and [policy.md](policy.md).
 
-**Block list.** Bots have full access, so `bots/shared/blocked-actions.json` refuses the actions that are hard to undo: deleting a GitHub project or changing who can see it, overwriting or deleting shared work, pushing straight to `main` or `develop`, merging (except the Project Manager and Release bots), and changing GitHub secrets or another bot's settings. `./setup --yes` installs it (D-032). A computer can add rules of its own in `.local/blocked-actions.json`, for example to protect another project's files (D-056). One exception: `new_project.py publish` may push the first version of a new project, to a private GitHub project that is still empty (D-050).
+**Block list.** Bots have full access, so `bots/shared/blocked-actions.json` refuses the actions that are hard to undo: deleting a GitHub project or changing who can see it, overwriting or deleting shared work, pushing straight to `main` or `develop`, merging (except the Project Manager and Release bots), and changing GitHub secrets or another bot's settings. `./setup --yes` installs it (D-032). It also refuses other ways to write the same thing: an option between `git` and `push` other than `-C`, a repository option before `gh`'s `merge`, the same change through `gh api`, and starting the programs of Windows from Ubuntu (D-094). It still catches slips only: a plain `git push` while on `main`, or a command inside `bash -c`, gets through. A computer can add rules of its own in `.local/blocked-actions.json`, for example to protect another project's files (D-056). One exception: `new_project.py publish` may push the first version of a new project, to a private GitHub project that is still empty (D-050).
 
 **Incidents.** During an open P0 or P1 incident, the Monitor, its watchers and the Release bot may start even when paused, stopped or past a plan limit, so watching and undoing are never blocked.
 
@@ -1021,7 +1021,7 @@ They read the project profile and a snapshot of readings, which `scripts/snapsho
 
 - Lanes and read-only reviewers. Prompts, permission modes and required checks make these likely, not guaranteed.
 - Merges by agents other than Claude Code, or merges made in the GitHub UI.
-- Agents on SSH or WSL hosts, which aren't hooked yet.
+- Agents on SSH or WSL hosts. This is about the planned plugin: its hooks don't reach them yet. On a Windows PC the whole crew runs on a WSL host, so the plugin would stop nothing there. The block list is something else: Claude Code's own rules, which it reads on the computer it runs on.
 - Restored saved sessions, which aren't hooked. After a restart, Orca may continue an old chat even if the crew was stopped. The souls tell a bot to check the crew's state before it does anything.
 
 ### Required Orca settings
@@ -1054,6 +1054,8 @@ The person's version, with what a new Orca starts with, is in [SETUP.md](../SETU
 
 The crew installs from its repository (D-056). Someone clones it on a Mac, opens it in Orca and tells an agent "Set up the crew". [SETUP.md](../SETUP.md) is the person's guide, and [AGENTS.md](../AGENTS.md) the agent's.
 
+**On a Windows PC** (D-094, not tried on a real one yet) the crew runs in Ubuntu inside Windows (WSL2). Orca's window is in Windows, and this folder, the apps, the tools, the sign-ins and all eight bots are on Orca's WSL host. Apple apps, crew view on an iPhone and its dials need a Mac. [windows.md](windows.md) is the guide.
+
 - **`./setup`** shows what's done, and ends with exactly one next step, marked You or Agent. It changes nothing, so it's safe to run any number of times. `./setup --yes` also gives the bots that exist their souls and block list, and backs up the old ones.
 - **The person makes the first bot, `ProductOwner`, by hand,** because Orca refuses an offer from outside a bot's chat. That bot offers the other seven, and the person presses **Create bot** on each card. Nothing goes round that card.
 - **Souls hold no real path.** `{{CREWCONTROL}}` stands for this folder, and is filled in when a soul is installed.
@@ -1069,16 +1071,16 @@ What only some apps need is an optional part, so the crew stays the same for eve
 | Part | For | What it adds |
 |---|---|---|
 | `browser` | Websites and web apps | How the crew looks at a page and takes pictures of it |
-| `apple` | iPhone, iPad and Mac apps | Xcode, simulators and Swift |
+| `apple` | iPhone, iPad and Mac apps. Only on a Mac | Xcode, simulators and Swift |
 | `screens-first` | Any app with a screen | A rough page early, with pictures for you. Work without a screen doesn't wait for it |
-| `one-xcode` | Apple apps where agents get in each other's way | One agent at a time in Xcode, on the whole Mac |
+| `one-xcode` | Apple apps where agents get in each other's way. Only on a Mac | One agent at a time in Xcode, on the whole Mac |
 
 1. **Notice.** The Product Owner looks for what fits when an idea starts, from the names of the app's files. Any bot can suggest one to it.
 2. **Ask.** One question, in plain words: what you get, what you have to do, what it costs. A part the crew can't go on without is asked about at once. A useful one waits until nothing else is open, one a week at most.
 3. **Set up.** The crew does its part, and brings you yours one step at a time.
 4. **Check.** It's on only once its check worked. Then every bot and worker on that app reads its rules.
 
-Your answers stand in the app's facts file, under Components. After "Not now" or "No" it isn't offered again, unless you ask or the crew can't go on without it. Say so to turn one off. [components/README.md](../components/README.md) says how to add a new one.
+Your answers stand in the app's facts file, under Components. After "Not now" or "No" it isn't offered again, unless you ask or the crew can't go on without it. Say so to turn one off. A part that can't work on this computer isn't offered (`platforms`, D-094). [components/README.md](../components/README.md) says how to add a new one.
 
 ### Repository layout
 
@@ -1118,13 +1120,14 @@ crewcontrol/
   scripts/crew_state.py  working, wrapping up or stopped
   scripts/hold.py        work held on purpose, with a reason and a time to look again
   scripts/save_docs.py   saves a design and its plan to GitHub
+  scripts/this_computer.py  what differs on a Windows PC
   scripts/projects.py    which apps are on this computer, and whether each has a Linear workspace of its own
   scripts/fresh_code.py  a read-only copy of the app's newest code, for the bots that read it
   scripts/components.py  the optional parts: which fit an app, and which its owner wants
   scripts/new_project.py sets up the local side of a new project, and publishes it to GitHub
   crewcontrol.py         policy decision function
   examples/              profile and snapshot
-  docs/                  design.md, design.html, crew.md, decisions.md, ideas.md, runbook.md, snapshot.md, policy.md
+  docs/                  design.md, design.html, crew.md, windows.md, decisions.md, ideas.md, runbook.md, snapshot.md, policy.md
   tests/
 ```
 
@@ -1150,7 +1153,7 @@ How the crew works unless you change it. The reasons are in [decisions.md](decis
 
 1. **Who writes the code.** Claude workers, Sonnet or Opus by the ticket's level, with Codex for one of the Reviewer's five readers. The planned plugin can only stop Claude agents mid-task, so Claude workers keep the limits enforceable (D-011).
 2. **How spending is capped.** A percentage-of-plan limit for Claude and Codex is the hard stop. There's no monthly dollar limit (D-012, D-037).
-3. **Where the team runs.** Your Mac, kept awake, to start. It moves to an always-on server at phase 5 (D-013).
+3. **Where the team runs.** Your Mac, or a Windows PC with WSL (D-094), kept awake, to start. It moves to an always-on server at phase 5 (D-013).
 4. **Who presses Merge.** The Project Manager merges into staging, and the Release bot ships to production right after your 👍 (D-014, D-017).
 5. **Quick fixes.** One tap from you before a fix goes live. Undoing a release never needs you (D-019).
 6. **One feature on staging at a time**, to start (D-018). Once you're shipping several features a week, feature switches are the next step: features go live hidden, and you turn them on.

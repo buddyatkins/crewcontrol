@@ -33,8 +33,9 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol  # noqa: E402
+import this_computer  # noqa: E402
 
 
 def load_crew(path=ROOT / "crew.toml"):
@@ -432,7 +433,7 @@ def main(argv=None, listed=None):
     args.bots_dir = args.bots_dir.expanduser().absolute()
     args.listed = listed
     if listed is None and args.command != "block" and args.bots_dir == DEFAULT_BOTS_DIR:
-        args.listed = bots_in(ask([shutil.which("orca") or "orca", "bot", "list", "--json"]))
+        args.listed = bots_in(ask([this_computer.orca() or "orca", "bot", "list", "--json"]))
     try:
         return args.func(args)
     except crewcontrol.PolicyError as exc:

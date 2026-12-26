@@ -16,13 +16,13 @@ something is wrong.
 """
 
 import argparse
-import fcntl
 import hashlib
 import http.client
 import json
 import os
 import re
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -32,9 +32,15 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
+if sys.platform == "win32":
+    print("CrewControl can't run in Windows itself: open it in Ubuntu, inside Windows (WSL), as SETUP.md says.", file=sys.stderr)
+    sys.exit(2)
+import fcntl  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol as cc  # noqa: E402
+import this_computer  # noqa: E402
 from crew_view import phone  # noqa: E402
 
 SERVER = ROOT / "crew_view" / "server.py"
@@ -176,10 +182,21 @@ def records_in(folder):
     return found
 
 
+def command_of(pid):
+    """The command a process was started with, or "" when it's gone. Linux keeps it in a file, and may have no ps."""
+    if cc.on_a_mac():
+        said = subprocess.run(["/bin/ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True).stdout
+    else:
+        try:
+            said = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ")
+        except OSError:
+            return ""
+    return said.decode(errors="replace").strip()
+
+
 def is_ours(record):
     """Is that process still the copy we started? Numbers are used again, so its command must carry our mark."""
-    done = subprocess.run(["/bin/ps", "-ww", "-o", "command=", "-p", str(record["pid"])], capture_output=True)
-    command = done.stdout.decode(errors="replace").strip()
+    command = command_of(record["pid"])
     return "server.py" in command and command.endswith(f" --copy {record['copy']}")
 
 
@@ -206,9 +223,17 @@ def end(record):
         until = time.monotonic() + STOP_SECONDS
         while time.monotonic() < until:
             if not is_ours(record):
+                wait_for_port(record, until)
                 return True
             time.sleep(0.05)
     return False
+
+
+def wait_for_port(record, until):
+    """On Linux a process loses its command a moment before its ports. A new copy would find them taken, and move on."""
+    for port in filter(None, (record["port"], record.get("phone"))):
+        while in_use(port) and time.monotonic() < until:
+            time.sleep(0.02)
 
 
 def in_use(port):
@@ -301,6 +326,23 @@ def start(folder, name, key, target, first):
     return show(launch(path, name, target, ports, first), state)
 
 
+def open_in_browser(url):
+    """False when no browser could be asked. Inside Windows, that's the browser of Windows."""
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if cc.on_a_mac():
+        with suppress(OSError):
+            subprocess.run(["open", url], **quiet)
+        return True
+    if not this_computer.in_wsl():
+        return False
+    for program in ("wslview", shutil.which("explorer.exe") or "/mnt/c/Windows/explorer.exe"):
+        with suppress(OSError, subprocess.TimeoutExpired):
+            done = subprocess.run([program, url], timeout=15, **quiet)
+            if done.returncode == 0 or program != "wslview":        # explorer.exe never says 0, also when it worked
+                return True
+    return False
+
+
 def say_started(page):
     lines = [f"Crew view for {page['app']} is at {page['url']}"]
     lines += {"started": [], "running": ["It was running already."],
@@ -379,6 +421,8 @@ def run(args):
         with one_at_a_time(folder):
             return stop(folder, wanted, apps)
     for_phone = command == "phone"
+    if for_phone and rest[:1] != ["off"] and not cc.on_a_mac():
+        raise LaunchError("Watching from an iPhone only works when the crew runs on a Mac.")
     if for_phone and rest[:1] == ["off"]:
         apps = []
         with suppress(LaunchError):
@@ -399,10 +443,10 @@ def run(args):
         if for_phone and not phone.read(settings):
             phone.write(settings, 0)        # the port is chosen when it starts
         page = start(folder, name, key, target, args.port)
-    if args.open:
-        with suppress(OSError):
-            subprocess.run(["open", page["phone"] if for_phone else page["url"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return {"ok": True, "say": say_started(page), **page}
+    say = say_started(page)
+    if args.open and not open_in_browser(page["phone"] if for_phone else page["url"]):
+        say += "\nNo browser could be opened from here. Open that address in your browser yourself."
+    return {"ok": True, "say": say, **page}
 
 
 def port(text):

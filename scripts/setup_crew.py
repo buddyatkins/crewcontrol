@@ -26,12 +26,17 @@ from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 
+if sys.platform == "win32":
+    print("CrewControl can't run in Windows itself: open it in Ubuntu, inside Windows (WSL), as SETUP.md says.", file=sys.stderr)
+    sys.exit(2)
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 try:
     import crewcontrol
     import install_bots
     import projects
+    import this_computer
     from install_bots import BOTS, CONTACT, ask, bots_in, result_of
     from new_project import python_command
 except (ValueError, KeyError, OSError) as error:    # crew.toml, mostly
@@ -41,11 +46,6 @@ except (ValueError, KeyError, OSError) as error:    # crew.toml, mostly
 ORCA_APPS = (Path("/Applications/Orca.app"), Path.home() / "Applications" / "Orca.app")
 AGAIN = "Run ./setup again. If it stays like this, restart Orca."
 OLDEST_PYTHON = (3, 11)
-# The launcher, ./setup, says the same when it finds no Python at all.
-GET_PYTHON = ("Download the macOS installer from https://www.python.org/downloads/macos/ and open it. "
-              "Then close Orca and open it again.")
-GITHUB_SIGN_IN = ("In a terminal, type gh auth login and press Enter. Answer: GitHub.com, HTTPS, Yes, "
-                  "Login with a web browser. Then follow the browser.")
 CLAUDE_HOME = Path.home() / ".local" / "bin" / "claude"     # where Claude's installer puts it
 CREW_CHECK = re.compile(r"(/.+)/scripts/(?:review_waiting|roll_call)\.py")
 
@@ -57,6 +57,53 @@ class Step:
     state: str              # done, todo, optional, or blocked: it waits for another step
     who: str = "you"        # you or agent
     do: str | None = None
+
+
+# ---------------------------------------------------------------- words that differ between a Mac and a PC
+
+
+def terminal():
+    """On a PC, "a terminal" could be one of Windows, and nothing here works in that."""
+    return "a terminal" if crewcontrol.on_a_mac() else "the Ubuntu window"
+
+
+def get_python():
+    """The launcher, ./setup, says the same when it finds no Python at all."""
+    if crewcontrol.on_a_mac():
+        return ("Download the macOS installer from https://www.python.org/downloads/macos/ and open it. "
+                "Then close Orca and open it again.")
+    return ("Run in the Ubuntu window: sudo apt update && sudo apt install -y python3   It asks for your Ubuntu password. "
+            "Then run ./setup again. If Python is still too old, so is this Ubuntu: the crew needs Ubuntu 24.04 or newer.")
+
+
+def restart_orca():
+    """So that new chats find what was just installed. Inside Windows, Orca's part in Ubuntu reads that once, when it starts,
+    and goes on after Orca's window is closed. Only stopping Ubuntu is sure to end it."""
+    if not this_computer.in_wsl():
+        return "close Orca and open it again"
+    name = shlex.quote(os.environ.get("WSL_DISTRO_NAME") or "Ubuntu")
+    return ("restart Ubuntu, because closing Orca isn't enough. This stops everything that's at work in Ubuntu, this chat too. "
+            "If the crew is at work, first tell the Product Owner: wrap up. Then open PowerShell from the Start menu and run: "
+            f"wsl --terminate {name}   In Orca, go to Settings > Remote Orca servers and press Start or Connect beside Ubuntu. "
+            "Come back to this chat and say: go on")
+
+
+def after_restart():
+    text = restart_orca()
+    return f"{text[0].upper()}{text[1:]}" + ("" if this_computer.in_wsl() else ". Then run ./setup again")
+
+
+def look_where_it_runs():
+    """Orca may offer to make a bot in Windows, and there it finds none of the crew's tools."""
+    return ("look at the line that says where the bot runs. If it names Windows or this computer, press Change and choose "
+            "Ubuntu. A bot can't be moved afterwards")
+
+
+def github_sign_in():
+    by_hand = "" if crewcontrol.on_a_mac() else (" If no browser opens, go to https://github.com/login/device yourself and "
+                                                 "type the code that the Ubuntu window shows.")
+    return (f"In {terminal()}, type gh auth login and press Enter. Answer: GitHub.com, HTTPS, Yes, "
+            f"Login with a web browser. Then follow the browser.{by_hand}")
 
 
 # ---------------------------------------------------------------- asking other programs
@@ -77,7 +124,7 @@ def ask_gh():
 
 def python_version(path):
     """(3, 14), or None when it didn't say. Apple's stand-in counts as none, because it only opens a pop-up."""
-    if path == "/usr/bin/python3" and not has_apple_tools():
+    if crewcontrol.on_a_mac() and path == "/usr/bin/python3" and not has_apple_tools():
         return (0,)
     answer = ask([path, "-I", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"])
     return version_of(answer[1]) if answer else None
@@ -85,15 +132,19 @@ def python_version(path):
 
 def python_here():
     """The version of plain `python3`, which is what the bots call. (0,) when there is none."""
-    found = shutil.which("python3")
+    found = this_computer.which("python3")
     return python_version(found) if found else (0,)
+
+
+def own_shell():
+    return os.environ.get("SHELL") or ("/bin/zsh" if crewcontrol.on_a_mac() else "/bin/bash")
 
 
 def new_chats():
     """What a chat that Orca starts later finds: {"python": its version, "claude": is it there}, each None when unknown.
     Orca takes the PATH from the person's own shell, asked like this."""
     env = {k: v for k, v in os.environ.items() if k in ("HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG")}
-    answer = ask([os.environ.get("SHELL") or "/bin/zsh", "-ilc", "command -v python3; command -v claude; echo crew-end"],
+    answer = ask([own_shell(), "-ilc", "command -v python3; command -v claude; echo crew-end"],
                  {**env, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TERM": "dumb"})
     if not answer or "crew-end" not in answer[1]:
         return {"python": None, "claude": None}
@@ -102,6 +153,8 @@ def new_chats():
     def path_of(program):
         """Its path, "" when it isn't there, or None when the shell said something else, such as an alias."""
         paths = [line for line in lines if line.startswith("/") and line.endswith(f"/{program}")]
+        if paths and this_computer.on_windows_drive(paths[-1]):
+            return ""
         return paths[-1] if paths else None if any(program in line for line in lines) else ""
 
     python, claude = path_of("python3"), path_of("claude")
@@ -112,7 +165,7 @@ def new_chats():
 def ask_everything(orca):
     """Every outside question at once, so the slowest one decides how long this takes."""
     commands = {
-        "claude": [shutil.which("claude") or str(CLAUDE_HOME), "auth", "status"],
+        "claude": [this_computer.which("claude") or str(CLAUDE_HOME), "auth", "status"],
         "codex": ["codex", "login", "status"],
     }
     if has_git():       # Apple's stand-in would open a pop-up
@@ -144,12 +197,15 @@ def has_apple_tools():
 
 
 def has_git():
-    found = shutil.which("git")
-    return has_apple_tools() if found == "/usr/bin/git" else bool(found)
+    found = this_computer.which("git")
+    return has_apple_tools() if crewcontrol.on_a_mac() and found == "/usr/bin/git" else bool(found)
 
 
 def find_orca():
-    """(the orca command or None, is the app here)"""
+    """(the orca command or None, is the app here). On a PC the app is in Windows, out of sight."""
+    if not crewcontrol.on_a_mac():
+        found = this_computer.orca()
+        return found, bool(found)
     inside = [app / "Contents" / "Resources" / "bin" / "orca" for app in ORCA_APPS if app.is_dir()]
     found = shutil.which("orca") or next((str(path) for path in inside if path.exists()), None)
     return found, bool(inside or found)
@@ -171,15 +227,15 @@ def python_step(said):
     shown = {version: ".".join(map(str, version)) for version in (here, new) if version}
     if here is None:
         return Step("python", f"Python: couldn't check its version. {needs}", "todo", "you",
-                    f"Run ./setup again. If it stays like this: {GET_PYTHON}")
+                    f"Run ./setup again. If it stays like this: {get_python()}")
     if older(here, OLDEST_PYTHON) and new and not older(new, OLDEST_PYTHON):
         return Step("python", f"Python {shown[new]} is installed, but Orca doesn't use it yet", "todo", "you",
-                    "Close Orca and open it again. Then run ./setup again")
+                    after_restart())
     for version in (here, new):
         if version and older(version, OLDEST_PYTHON):
             title = f"The bots would use Python {shown[version]}, which is too old" if any(version) else \
                 "The bots can't find Python"
-            return Step("python", f"{title}. {needs}", "todo", "you", GET_PYTHON)
+            return Step("python", f"{title}. {needs}", "todo", "you", get_python())
     return Step("python", f"Python {shown[here]} is there"
                 + ("" if new else ". Couldn't check whether new chats in Orca find it too"), "done")
 
@@ -189,6 +245,11 @@ def folder_step():
     if main:
         return Step("folder", "This is a temporary copy of CrewControl. The bots need the main folder", "todo", "agent",
                     f"cd {shlex.quote(str(main))} && ./setup")
+    if this_computer.on_windows_drive(ROOT):
+        return Step("folder", "CrewControl is on a Windows drive. The crew's files can get damaged there, because Windows "
+                    "doesn't keep two bots from writing at the same time", "todo", "you",
+                    "Get CrewControl again, this time inside Ubuntu. Run in the Ubuntu window: cd ~ && git clone "
+                    "<CrewControl's GitHub address>   Then add that new folder to Orca, and say there: Set up the crew")
     home = Path.home().resolve()
     if any(ROOT.is_relative_to(place) for place in (Path("/tmp"), Path("/private/tmp"), Path("/private/var/folders"),
                                                     home / "Downloads", home / ".Trash")):
@@ -200,6 +261,11 @@ def folder_step():
 
 def orca_step(orca, installed, said):
     wanted = install_bots.CREW["orca"]
+    if not installed and not crewcontrol.on_a_mac():
+        return Step("orca", "Orca can't be reached from here", "todo", "you",
+                    "Install Orca in Windows, from https://orca.dev, and open it. Add the CrewControl folder that's inside "
+                    "Ubuntu to it, on the WSL host. Then open a chat in that project and say there: Set up the crew. "
+                    "It has to be a chat in Orca, because an Ubuntu window of your own can't reach Orca")
     if not installed:
         return Step("orca", "Orca isn't installed", "todo", "you", "Get it from https://orca.dev and open it")
     if not orca:
@@ -208,6 +274,9 @@ def orca_step(orca, installed, said):
     status, _code = result_of(said["status"])
     reachable = dig(status, "runtime", "reachable")     # the exit code is 0 even when Orca is stopped
     if reachable is False and not dig(status, "app", "running"):
+        if not crewcontrol.on_a_mac():
+            return Step("orca", "Orca isn't running", "todo", "you", "Open Orca in Windows. If Ubuntu doesn't connect "
+                        "by itself, go to Settings > Remote Orca servers and press Start or Connect beside Ubuntu. Then run ./setup again")
         return Step("orca", "Orca isn't running", "todo", "agent", "orca open" if shutil.which("orca") else
                     f"{shlex.quote(orca)} open")
     if reachable is not True:
@@ -222,7 +291,7 @@ def orca_step(orca, installed, said):
     if older(have, version_of(wanted)):
         return Step("orca", f"Orca {number} is too old. The crew needs {wanted} or newer", "todo", "you",
                     "In Orca's menu: Check for Updates")
-    if not shutil.which("orca"):
+    if crewcontrol.on_a_mac() and not shutil.which("orca"):
         return Step("orca", "Orca is running, but the orca command isn't switched on", "todo", "you",
                     "In Orca: Settings > General > Command line: turn on the orca command")
     return Step("orca", f"Orca {number} is running", "done")
@@ -231,35 +300,43 @@ def orca_step(orca, installed, said):
 def git_steps(said):
     if not has_git():
         return [Step("git", "git isn't installed", "todo", "you",
+                     "Run in the Ubuntu window: sudo apt update && sudo apt install -y git   It asks for your Ubuntu password"
+                     if not crewcontrol.on_a_mac() else
                      "Run this in a terminal and press Install in the window that opens: xcode-select --install")]
     steps = [Step("git", "git is installed", "done")]
     answers = said["git_name"], said["git_email"]
     if not all(answers):
         steps.append(Step("git-name", "The name git puts on your work: couldn't check", "optional", "agent", AGAIN))
     elif any(code or not name.strip() for code, name, _err in answers):
-        steps.append(Step("git-name", "git doesn't know your name. Without it, saved work carries this Mac's account name", "optional", "you",
+        mac = crewcontrol.on_a_mac()        # Ubuntu's git refuses to save anything without a name
+        steps.append(Step("git-name", "git doesn't know your name. Without it, saved work carries this Mac's account name" if mac else
+                          "git doesn't know your name. Without it, the crew can't save its work", "optional" if mac else "todo", "you",
                           'git config --global user.name "Your name" && git config --global user.email "you@example.com"'))
     return steps
 
 
 def github_step(said):
-    if not shutil.which("gh"):
+    if not this_computer.which("gh") and not crewcontrol.on_a_mac():
+        return Step("github", "The GitHub command isn't installed", "todo", "you",
+                    "Run in the Ubuntu window: sudo apt update && sudo apt install -y gh   It asks for your Ubuntu password. "
+                    f"{github_sign_in()}")
+    if not this_computer.which("gh"):
         return Step("github", "The GitHub command isn't installed", "todo", "you",
                     "Go to https://github.com/cli/cli/releases/latest, download the file that ends in _macOS_universal.pkg "
-                    f"and open it. {GITHUB_SIGN_IN}")
+                    f"and open it. {github_sign_in()}")
     answer = said["gh"]
     if answer and answer[0] == 0:
         return github_permission(answer[1] + answer[2])
     if says_signed_out(answer):
-        return Step("github", "Not signed in to GitHub", "todo", "you", GITHUB_SIGN_IN)
+        return Step("github", "Not signed in to GitHub", "todo", "you", github_sign_in())
     # gh calls a good sign-in invalid when there's no internet, so don't repeat what it says.
     return Step("github", "GitHub: couldn't check the sign-in", "todo", "you",
-                f"Check the internet connection and run ./setup again. If that doesn't help: {GITHUB_SIGN_IN}")
+                f"Check the internet connection and run ./setup again. If that doesn't help: {github_sign_in()}")
 
 
 def github_permission(text):
     """The crew adds each app's automatic checks to GitHub, and that takes the permission called workflow."""
-    fix = "In a terminal: gh auth refresh -h github.com -s workflow. Then follow the browser."
+    fix = f"In {terminal()}: gh auth refresh -h github.com -s workflow. Then follow the browser."
     lines = [line for line in text.splitlines() if "token scopes:" in line.lower()]
     allowed = ["'workflow'" in line for line in lines if "'" in line]
     if allowed and all(allowed):
@@ -287,24 +364,26 @@ def orca_reads_usage(said, agent):
 def path_fix():
     """Claude's installer doesn't change PATH itself. This is the line from its help page, for the person's shell."""
     line = """echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/"""
-    shell = Path(os.environ.get("SHELL") or "/bin/zsh").name
+    shell = Path(own_shell()).name
     if shell == "zsh":
-        return f"Run in a terminal: {line}.zshrc   Then close Orca and open it again."
+        return f"Run in {terminal()}: {line}.zshrc   Then {restart_orca()}."
+    if shell == "bash" and not crewcontrol.on_a_mac():
+        return f"Run in {terminal()}: {line}.bashrc   Then {restart_orca()}."
     if shell == "bash":     # it reads only the first of these that exists
         files = [name for name in (".bash_profile", ".bash_login", ".profile") if (Path.home() / name).exists()]
-        return f"Run in a terminal: {line}{(files or ['.bash_profile'])[0]}   Then close Orca and open it again."
-    return f"Add ~/.local/bin to the PATH of your shell, {shell}. Then close Orca and open it again."
+        return f"Run in a terminal: {line}{(files or ['.bash_profile'])[0]}   Then {restart_orca()}."
+    return f"Add ~/.local/bin to the PATH of your shell, {shell}. Then {restart_orca()}."
 
 
 def claude_step(said):
-    if not shutil.which("claude") and CLAUDE_HOME.exists():
+    if not this_computer.which("claude") and CLAUDE_HOME.exists():
         if said["new_chats"]["claude"]:
             return Step("claude", "Claude Code is installed, but Orca doesn't use it yet", "todo", "you",
-                        "Close Orca and open it again. Then run ./setup again")
-        return Step("claude", "Claude Code is installed, but your Mac doesn't find it by its name", "todo", "you", path_fix())
-    if not shutil.which("claude"):
+                        after_restart())
+        return Step("claude", f"Claude Code is installed, but {'your Mac' if crewcontrol.on_a_mac() else 'Ubuntu'} doesn't find it by its name", "todo", "you", path_fix())
+    if not this_computer.which("claude"):
         return Step("claude", "Claude Code isn't installed", "todo", "you",
-                    "Run in a terminal: curl -fsSL https://claude.ai/install.sh | bash   Then run ./setup again")
+                    f"Run in {terminal()}: curl -fsSL https://claude.ai/install.sh | bash   Then run ./setup again")
     try:
         signed_in = json.loads(said["claude"][1])["loggedIn"]
     except (TypeError, ValueError, KeyError):
@@ -312,24 +391,25 @@ def claude_step(said):
     if signed_in is True or orca_account(said, "claude") or (signed_in is None and orca_reads_usage(said, "claude")):
         return Step("claude", "Signed in to Claude", "done")
     if signed_in is False:
-        return Step("claude", "Not signed in to Claude", "todo", "you", "Run in a terminal: claude auth login")
+        return Step("claude", "Not signed in to Claude", "todo", "you", f"Run in {terminal()}: claude auth login")
     return Step("claude", "Claude: couldn't check the sign-in", "todo", "you",
-                "Run ./setup again. If that doesn't help, run in a terminal: claude auth login")
+                f"Run ./setup again. If that doesn't help, run in {terminal()}: claude auth login")
 
 
 def codex_step(said):
     without = "Or do without: Claude then gives the second opinion too"
-    if not shutil.which("codex"):
+    if not this_computer.which("codex"):
+        inside = "" if crewcontrol.on_a_mac() else ", the one for Linux, install it in the Ubuntu window"
         return Step("codex", "Codex, for second opinions, isn't installed", "optional", "you",
-                    f"Get it from https://developers.openai.com/codex and sign in. {without}")
+                    f"Get it from https://developers.openai.com/codex{inside} and sign in. {without}")
     answer = said["codex"]
     signed_out = says_signed_out(answer)
     if (answer and answer[0] == 0) or orca_account(said, "codex") or (not signed_out and orca_reads_usage(said, "codex")):
         return Step("codex", "Signed in to Codex, for second opinions", "done")
     if signed_out:
         return Step("codex", "Not signed in to Codex, for second opinions", "optional", "you",
-                    f"Run in a terminal: codex login. {without}")
-    return Step("codex", "Codex: couldn't check the sign-in", "optional", "you", f"Run in a terminal: codex login status. {without}")
+                    f"Run in {terminal()}: codex login. {without}")
+    return Step("codex", "Codex: couldn't check the sign-in", "optional", "you", f"Run in {terminal()}: codex login status. {without}")
 
 
 def offer_prompt(bots_dir):
@@ -337,12 +417,13 @@ def offer_prompt(bots_dir):
     plan = [python_command(), str(ROOT / "scripts" / "install_bots.py")]
     if bots_dir != install_bots.DEFAULT_BOTS_DIR:
         plan += ["--bots-dir", str(bots_dir)]
+    first = f"to do this on each one: {look_where_it_runs()}. Then tell me " if this_computer.in_wsl() else ""
     return (f"Please propose the rest of my crew. First run this. It only prints commands:\n\n"
             f"{shlex.join([*plan, 'plan'])}\n\n"
             "Then run every `orca bot create --offer` command it printed, one at a time, exactly as printed. "
             "Skip the lines that start with #. Each command puts a card in this chat. Don't change anything else, "
             "and don't create a bot any other way. If a command fails, show me its exact message and go on with the "
-            "next one. When all the cards are here, tell me to press Create bot on each one, and then to go back to "
+            f"next one. When all the cards are here, tell me {first}to press Create bot on each one, and then to go back to "
             "the chat where I'm setting up the crew.")
 
 
@@ -362,6 +443,7 @@ def bot_steps(said, bots_dir, orca_ready):
     lost = [name for name in BOTS if name in names and name not in folders]
     missing = [name for name in BOTS if name not in names and name not in near]
     waiting = "blocked" if not orca_ready else "todo"
+    look_first = f"{look_where_it_runs()}." if this_computer.in_wsl() else ""
     steps = name_steps(theirs, near, folders, waiting)
 
     if switched_off:
@@ -378,7 +460,8 @@ def bot_steps(said, bots_dir, orca_ready):
         contact = Step("contact", f"The {CONTACT} bot isn't there yet", waiting, "you",
                        "In Orca, open Bots in the sidebar and press New bot. Not Skip: that switches bots off. Fill in:\n"
                        f"Name: {CONTACT}\nIdentity, exactly this: {install_bots.purpose(BOTS[CONTACT][0])}\n"
-                       "Link to a project: None (standalone)\nAgent: Claude Code\nThen press Create. If the bot says hello, don't answer yet.")
+                       "Link to a project: None (standalone)\nAgent: Claude Code\n"
+                       f"{f'First {look_first} ' if look_first else ''}Then press Create. If the bot says hello, don't answer yet.")
     else:
         contact = Step("contact", f"The {CONTACT} bot. Its name is taken", "blocked")
 
@@ -392,7 +475,8 @@ def bot_steps(said, bots_dir, orca_ready):
         crew = Step("crew", f"The other {len(BOTS) - 1} bots. The {CONTACT} proposes the ones that are missing", "blocked")
     elif missing:
         crew = Step("crew", f"{count}. Still missing: {', '.join(missing)}", waiting, "you",
-                    f"Paste this in the {CONTACT}'s chat, then press Create bot on each card:\n\n{offer_prompt(bots_dir)}")
+                    (f"Paste the text below in the {CONTACT}'s chat. On each card, first {look_first} Then press Create bot:" if look_first else
+                     f"Paste this in the {CONTACT}'s chat, then press Create bot on each card:") + f"\n\n{offer_prompt(bots_dir)}")
     elif len(found) < len(BOTS):
         crew = Step("crew", f"{count}. The other names are taken", "blocked")
     elif listed is None:

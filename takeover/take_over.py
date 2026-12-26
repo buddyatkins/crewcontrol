@@ -920,6 +920,7 @@ def facts_problems(facts):
     need(isinstance(names, list) and all(isinstance(name, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name)
                                          for name in names), "checks.env is a list of names of settings, without values")
     need(type(checks.get("xcode", False)) is bool, "checks.xcode is true or false")
+    need(not local_checks.impossible_here(facts), f"{local_checks.NEEDS_A_MAC}. Take it over on a Mac")
     sides = local_checks.sides_problem(checks.get("sides"), checks.get("xcode", False))
     need(not sides, sides)
     need("with_xcode" not in checks or checks.get("xcode") is True, "checks.with_xcode is only for an app with checks.xcode")

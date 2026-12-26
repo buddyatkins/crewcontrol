@@ -2,11 +2,13 @@
 
 From a blank Mac to eight working bots. You do the few things only you can. An AI agent in Orca does the rest.
 
+**On a Windows PC?** Start with [Set up the crew on a Windows PC](docs/windows.md). It sends you back here for the rest. It's new, and nobody has tried it on a real PC yet.
+
 ## What you need
 
 | | |
 |---|---|
-| A Mac | The crew works only while it's on, signed in and awake, with Orca open. |
+| A Mac, or a [Windows PC](docs/windows.md) | The crew works only while it's on, signed in and awake, with Orca open. Apps for iPhone, iPad and Mac need a Mac. |
 | [Orca](https://orca.dev) | The app the crew lives in. |
 | A Claude Max plan, or a Team premium seat | Claude does most of the work, and it uses a lot of your plan. The free plan isn't enough. |
 | A GitHub account | Your apps are kept there, in private. |
@@ -14,11 +16,11 @@ From a blank Mac to eight working bots. You do the few things only you can. An A
 | Linear (optional) | A board where you can follow the work. |
 | The crew's GitHub address | On the crew's page on GitHub, press the green **Code** button and copy the HTTPS address. Updates come through it, so a loose folder isn't enough. |
 
-The crew also needs Python 3.11 or newer, GitHub's `gh` command and Apple's developer tools. You don't have to get these first: the agent leads you through whatever is missing in step 1.
+The crew also needs Python 3.11 or newer, GitHub's `gh` command and, on a Mac, Apple's developer tools. You don't have to get these first: the agent leads you through whatever is missing in step 1.
 
 ## The steps
 
-**1. Install Claude Code and Orca.**
+**1. Install Claude Code and Orca.** (On a PC, the [Windows guide](docs/windows.md) has this step.)
 
 1. Open **Terminal** on your Mac, paste this line and press Return. It installs [Claude Code](https://code.claude.com/docs/en/setup).
    ```sh
@@ -51,7 +53,7 @@ If you already have a bot with one of the eight names, the agent tells you. Rena
 
 | Settings → | Setting | Change to | Why |
 |---|---|---|---|
-| Agents | **Keep computer awake** | On | A sleeping Mac stops the crew. Keep the lid open too. |
+| Agents | **Keep computer awake** | On | A sleeping computer stops the crew. Keep the lid open too. |
 | Chat UI | **Resume chats when usage limits reset** | Off | Otherwise work starts again without you |
 | Artifacts | **Allow publishing public artifact links** | Off | So nothing is made public by accident |
 
@@ -63,7 +65,7 @@ A new Orca already has the next three right. If you've used Orca before, check t
 | AI Provider Accounts | **Switch accounts automatically** | Off. While it's on, you can't turn off the second setting above. |
 | Chat UI | **Resume running chats on restart** | On |
 
-One on the Mac itself: **System Settings → General → Login Items**. Add Orca, so the crew comes back once you sign in after a power cut.
+One on the Mac itself (for a PC, see [the Windows guide](docs/windows.md#5-make-the-bots-and-the-rest)): **System Settings → General → Login Items**. Add Orca, so the crew comes back once you sign in after a power cut.
 
 **5. Connect Linear, if you want it.**
 Skip this, or do it later for each app. Each app gets its own workspace in Linear. Make one there, then connect it in Orca under **Settings → Integrations → Linear**. You can connect several. If something else is needed, the Product Owner tells you when you start the app.
@@ -88,7 +90,7 @@ Who does what is in [docs/crew.md](docs/crew.md). What you can say from day to d
 
 **Update.** Tell the agent: "Update the crew." It gets the newest version from GitHub and gives the bots their new instructions. It keeps the old ones as a backup. This only works if you added the crew by its address.
 
-**Move to another Mac.** Tell the Product Owner "wrap up" first. Then do the steps above on the new Mac.
+**Move to another computer.** Tell the Product Owner "wrap up" first. Then do the steps above on the new one. An app for iPhone, iPad or Mac can't go on from a PC.
 
 | Comes along | Stays behind |
 |---|---|
@@ -96,24 +98,24 @@ Who does what is in [docs/crew.md](docs/crew.md). What you can say from day to d
 | Your apps' code, designs and plans on GitHub | Your list of apps and their settings: `.local/` in this folder |
 | Your tickets in Linear | Your approvals, your own words about each idea, and how far it got: `.crewcontrol/` in each app's folder |
 
-To carry on with an app you already started, the last two on the right must be copied by hand. Ask the agent to follow [Moving](docs/runbook.md#moving). It's easiest when no idea is under way. Never run the crew for the same app on both Macs.
+To carry on with an app you already started, the last two on the right must be copied by hand. Ask the agent to follow [Moving](docs/runbook.md#moving). It's easiest when no idea is under way. Never run the crew for the same app on both computers.
 
-**Move this folder on the same Mac.** Ask the agent for this too. The bots and the regular checks have to learn the new place.
+**Move this folder on the same computer.** Ask the agent for this too. The bots and the regular checks have to learn the new place.
 
 **Remove it.** Tell the Product Owner "stop now". Ask the agent to remove the crew's automations. Then delete the eight bots in Orca, and this folder. Your apps, GitHub and Linear stay as they are.
 
 ## A private copy
 
-If the crew's address is private, your Mac has to be signed in to GitHub before Orca can get it. Get the file that ends in `_macOS_universal.pkg` from [this page](https://github.com/cli/cli/releases/latest) and open it. Then type `gh auth login` in Terminal and answer: GitHub.com, HTTPS, Yes, Login with a web browser.
+If the crew's address is private, your computer has to be signed in to GitHub before you can get it. On a PC, the Windows guide has done that already. On a Mac, get the file that ends in `_macOS_universal.pkg` from [this page](https://github.com/cli/cli/releases/latest) and open it. Then type `gh auth login` in Terminal and answer: GitHub.com, HTTPS, Yes, Login with a web browser.
 
 ## What to know before you start
 
 - **An app you already have** needs a developer who owns it and has stopped other work on it. [Taking it over](takeover/GUIDE.md) needs its code on GitHub, with no submodules and a main branch that isn't `develop`, and only tasks in Linear come along. This part is new and hasn't been used on a real app yet.
-- **While it's off, nobody watches your live app.** That goes for a sleeping Mac too.
+- **While it's off, nobody watches your live app.** That goes for a sleeping computer too.
 - **It acts as you.** Everything the bots do on GitHub and Linear carries your name.
-- **The bots have full access to your Mac.** The list of blocked actions catches slips. It isn't a security wall.
+- **The bots have full access to your computer.** The list of blocked actions catches slips. It isn't a security wall.
 - **Putting an app online usually costs money each month,** paid to a hosting company. The crew asks before anything costs money. Until your app is online, you see pictures, not a working link.
 - **The limits on spending your Claude plan are instructions, for now.** The bots check them before they act, but Orca doesn't enforce them yet.
-- **The record of your approvals is only on this Mac.** If the Mac is lost, so is the record.
+- **The record of your approvals is only on this computer.** If the computer is lost, so is the record.
 - **GitHub may want a paid plan** to protect the main version of a private app.
-- **Not everything has been tried for real.** Building and checking a small feature has. Going live, power cuts, stopping and starting, bugs and cancelling have only been reviewed and simulated.
+- **Not everything has been tried for real.** The crew hasn't run on a real Windows PC yet. Building and checking a small feature has. Going live, power cuts, stopping and starting, bugs and cancelling have only been reviewed and simulated.

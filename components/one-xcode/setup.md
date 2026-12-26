@@ -2,6 +2,8 @@ Switch on the lock that lets one agent at a time use Xcode.
 
 # Setting up: one agent at a time in Xcode
 
+**Only on a Mac,** like Xcode itself.
+
 **Say this to the owner first,** in plain words:
 
 - It covers the whole Mac, also the crew's work on other apps. Only one app can use it.

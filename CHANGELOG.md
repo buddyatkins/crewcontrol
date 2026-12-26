@@ -2,6 +2,14 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · The crew can run on a Windows PC
+
+- It runs in Ubuntu inside Windows (WSL2), with Orca in Windows. The guide is `docs/windows.md` (D-094).
+- **Not tried on a real PC yet,** only tested on Linux. Apps for iPhone, iPad and Mac, and crew view on an iPhone, still need a Mac.
+- An optional part can say on which systems it works. The parts for Apple apps aren't offered on a PC.
+- The block list refuses more ways to push to a shared branch, to merge and to change a GitHub project, and the programs of Windows. It still catches slips only.
+- **Do this, also on a Mac:** run `./setup --yes` for the new block list, and `python3 scripts/install_bots.py block <project folder>` for each app. Commit the file that writes.
+
 ## 2026-12-26 · Signing the crew's helper waits for Apple's question at the right moment
 
 - The first real signing put everything back, because Apple's service asks when the helper opens a project, not when it connects. Both commands for the approval now do that (D-089).

@@ -14,8 +14,9 @@ A command that runs tests in a simulator without --exclusive is stopped, and so 
 that uses two simulators at once, also when a script of its own starts them. That can only
 be seen for Xcode's own tests. The app's full check in local_checks.py arranges its own.
 --xcode is for an app build, a simulator or the Mac app. It takes the seat, the one place for Xcode on
-this whole Mac, and everything --exclusive does. --line says who goes first when several wait: check
-for one that a merge waits for, fix for a fix, and screen for the rest. Not in use yet (D-081).
+this whole Mac, and everything --exclusive does. On any other computer it is refused. --line says who
+goes first when several wait: check for one that a merge waits for, fix for a fix, and screen for the
+rest. Not in use yet (D-081).
 --ticket or --feature says what it is for: the seat asks the ledger whether that work needs Xcode.
 --alone waits until no other heavy run is left and the computer has calmed down,
 for up to 10 minutes. The last line says how busy the computer was, because a
@@ -43,12 +44,15 @@ SEAT_DIR = Path.home() / ".crewcontrol" / "xcode"
 STOP = (signal.SIGTERM, signal.SIGHUP)
 CORES = os.cpu_count() or 1
 WITHOUT_SEAT = "without the seat"       # local_checks.py looks for it
+# Both were measured on a Mac. Linux also counts what waits for the disk, and inside WSL2 neither the load nor the
+# cores say anything about Windows itself.
 BUSY = 8 * CORES        # load average from which a failed test may be the computer's fault
 CALM = 2 * CORES        # what --alone waits for
 SETTLE = 600            # seconds, at most
 FULL_CHECK = "--limited"     # how local_checks.py starts the app's own check. It holds the app's lock already
 DEVICE = re.compile(r"(?<!generic/)platform=\w+ Simulator\b")
 XCODE_TOOLS = {"xcodebuild", "simctl", "mcpbridge", "mcp-server"}
+PS_NAME = 16 if crewcontrol.on_a_mac() else 15     # how wide `ps` prints a program's name. It can have spaces, as "Xcode Service"
 OVERLOADED = "heavy_run: this computer was overloaded"      # local_checks.py looks for it
 INSIDE_FENCE = "heavy_run: this ran inside the crew's fence"    # and for this. It skips every other line that begins with heavy_run:
 
@@ -169,14 +173,14 @@ def processes(whole=None):
 
 
 def by_ps():
-    """The same from the program `ps`, which can take many seconds on a busy Mac. Only when macOS doesn't say it directly."""
+    """The same from the program `ps`, which can take many seconds on a busy Mac. There only when macOS doesn't say it
+    directly, and always on Linux. Nothing where `ps` isn't installed: only the rules about Xcode need this."""
     try:
         done = subprocess.run(["ps", "-Aww", "-o", "pid=,ppid=,ucomm=,command="], capture_output=True, text=True,
                               errors="replace", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return []
-    # The program's name has 16 columns, because it can have spaces in it, as "Xcode Service" does.
-    lines = [re.match(r"\s*(\d+)\s+(\d+) (.{16}) (.+)", line) for line in done.stdout.splitlines()]
+    lines = [re.match(rf"\s*(\d+)\s+(\d+) (.{{{PS_NAME}}}) (.+)", line) for line in done.stdout.splitlines()]
     return [(int(line[1]), int(line[2]), line[3].strip(), line[4]) for line in lines if line]
 
 
@@ -335,6 +339,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.xcode and args.seat_fd is not None:
         parser.error("--xcode asks for the seat, and --seat-fd brings it")      # it would wait for itself
+    if args.xcode and not crewcontrol.on_a_mac():
+        print("error: --xcode needs Xcode, and that runs only on a Mac", file=sys.stderr)
+        return 2
     args.exclusive = args.exclusive or args.xcode
     try:
         profile = crewcontrol.load_profile(args.profile)

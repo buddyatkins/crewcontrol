@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run an app's checks on this Mac and post the result on its pull request. Uses no AI.
+"""Run an app's checks on this computer and post the result on its pull request. Uses no AI.
 
     python3 takeover/local_checks.py <app folder> --pr <number> [--again] [--dry-run]
 
@@ -18,12 +18,13 @@ whole check, and so does every other target branch. The posted result says which
 side never counts as a pass of everything. A side can include another one, whose check it runs too.
 
 For an app built with Xcode (checks.xcode), a run that needs Xcode first waits for the seat, the one place for
-Xcode on this whole Mac (D-081), and only then for the app's turn. A side can say that it needs no Xcode. Two of
-those, or the contract with them, get checks.sides.without_xcode: everything but what needs a screen.
+Xcode on this whole Mac (D-081), and only then for the app's turn. Any other computer refuses such an app. A side
+can say that it needs no Xcode. Two of those, or the contract with them, get checks.sides.without_xcode: everything
+but what needs a screen.
 
 For an app where some things allow one run at a time, these checks take turns. One whose turn comes
 right after another pull request passed gives that one up to 5 minutes to be merged, and then
-tests with it: otherwise it would have to run again. When the checks fail while this Mac is
+tests with it: otherwise it would have to run again. When the checks fail while this computer is
 overloaded, that's no result. The next run of the same code waits until it can run alone.
 
 The commands get only the usual variables (PATH, HOME and the like) and those named in
@@ -58,7 +59,9 @@ import xcode_mark  # noqa: E402
 from save_docs import Repo, SaveError, reason_in  # noqa: E402
 
 CONTEXT = crewcontrol.LOCAL_CHECKS
-NOT_RUN = "Couldn't run on this Mac"
+NOT_RUN = "Couldn't run on this Mac"        # the bots look for these words, so they're the same on every system
+NEEDS_A_MAC = "this app needs Xcode, and that runs only on a Mac"
+XCODE = re.compile(r"\b(xcodebuild|xcrun|simctl)\b")
 SCORE = "Code score"
 EVERYTHING = "everything"
 NO_SCREENS = "the parts without screens"        # what checks.sides.without_xcode covers
@@ -82,7 +85,7 @@ REFUSED = re.compile(rf"(?:/bin/|\b(?:env|nohup|make): ){CLOSED}: Operation not 
 OURS = re.compile(r"(?:heavy_run|The crew's fence): [^\n]*")
 CODES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\))")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
-# What the output of a failed command says when this Mac is the problem, not the code.
+# What the output of a failed command says when this computer is the problem, not the code.
 MACHINE = {"No space left on device": "the disk is full: free some space",
            "ENOSPC": "the disk is full: free some space",
            "database is locked": "something else has a build database open: let it finish",
@@ -97,11 +100,11 @@ class Refused(Exception):
 
 
 class NotRun(Exception):
-    """This Mac, the network or a person got in the way. It's no failed check."""
+    """This computer, the network or a person got in the way. It's no failed check."""
 
 
 class Overloaded(NotRun):
-    """The checks failed, but this Mac was too busy for that to say anything about the code."""
+    """The checks failed, but this computer was too busy for that to say anything about the code."""
 
 
 def plain(text):
@@ -185,6 +188,12 @@ def needs_xcode(part, xcode):
     return part.get("xcode", xcode)
 
 
+def impossible_here(facts):
+    """Whether these facts ask for Xcode on a computer that can't have it. Not every app says so in checks.xcode."""
+    commands, checks = facts.get("commands") or {}, facts.get("checks") or {}
+    return not crewcontrol.on_a_mac() and bool(checks.get("xcode") is True or XCODE.search(json.dumps([commands, checks.get("sides")])))
+
+
 def matches(path, patterns):
     """A pattern is a file, or a folder ending in / with all that's below it. A * is any text within one name."""
     return any(re.fullmatch("[^/]*".join(map(re.escape, pattern.split("*"))) + (".*" if pattern.endswith("/") else ""),
@@ -226,7 +235,9 @@ def settings(folder):
     facts, state = read_json(own / "facts.json"), read_json(own / "state.json")
     where = (facts.get("checks") or {}).get("where")
     if where != "local":
-        raise Refused(f"This app's checks don't run on this Mac (checks.where is {where!r}, not 'local')")
+        raise Refused(f"This app's checks don't run on {crewcontrol.here()} (checks.where is {where!r}, not 'local')")
+    if impossible_here(facts):
+        raise Refused(NEEDS_A_MAC)
     repository = state.get("repository")
     if not isinstance(repository, str) or not REPOSITORY.fullmatch(repository):
         raise Refused("state.json names no GitHub repository")
@@ -399,14 +410,15 @@ def throwaway(repo, work, commit, stopped):
             return
 
 
-def end_group(group):
+def end_group(child):
     """Stop whatever is still running in the command's process group."""
     for number, patience in ((signal.SIGTERM, 50), (signal.SIGKILL, 50)):
         try:
-            os.killpg(group, number)
+            os.killpg(child.pid, number)
             for _ in range(patience):
                 time.sleep(0.1)
-                os.killpg(group, 0)
+                child.poll()        # on Linux, one that ended counts as there until somebody asks for its result
+                os.killpg(child.pid, 0)
         except OSError:
             return
 
@@ -440,7 +452,7 @@ def run_step(profile, options, command, tree, log, env, seconds, locks, stopped)
         while child.poll() is None and not stopped:
             time.sleep(0.1)
     finally:
-        end_group(child.pid)
+        end_group(child)
         child.wait()
     if stopped:
         raise NotRun("It was stopped before it finished")
@@ -474,6 +486,8 @@ def machine_problem(code, output):
                 "or `xcode` of its side. If it is Swift, it needs --disable-sandbox")
     if code == 75:
         return "the check said it can't run right now (exit 75)"
+    if code in (126, 127) and not crewcontrol.on_a_mac() and XCODE.search(end):
+        return NEEDS_A_MAC
     if code in (126, 127):
         return "a command wasn't found or can't be run: install what's missing"
     if code < 0 or 128 < code < 160:
@@ -482,7 +496,7 @@ def machine_problem(code, output):
 
 
 def overloaded(output):
-    """Whether the queue says so in its last line. A test that prints the same words says nothing about this Mac."""
+    """Whether the queue says so in its last line. A test that prints the same words says nothing about this computer."""
     ours = told_apart(output)[1]
     return bool(ours) and ours[-1].startswith(heavy_run.OVERLOADED)
 
@@ -503,7 +517,7 @@ def run_checks(commands, log_path, step):
                 output = log.read().decode(errors="replace")
                 problem = machine_problem(code, output)
                 if not problem and overloaded(output):
-                    raise Overloaded("The checks failed while this Mac was overloaded, so that says nothing about the code "
+                    raise Overloaded(f"The checks failed while {crewcontrol.here()} was overloaded, so that says nothing about the code "
                                      f"yet. Run this again: it then waits until it can run alone. Output: {log_path}")
                 if problem:
                     raise NotRun(f"{problem[0].upper()}{problem[1:]}, then run this again. Output: {log_path}")
@@ -622,7 +636,7 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
         if before.get("result") != "success" or not Path(before["score"]).is_file():
             return None
         what = passed_what(EVERYTHING if before["commands"] == whole else covers)
-        code, sentence = passed(f"{what} on this Mac with {against} (same code as an earlier run)",
+        code, sentence = passed(f"{what} on {crewcontrol.here()} with {against} (same code as an earlier run)",
                                 f"{what} earlier with the same code, so it wasn't run again,")
         return code, f"{sentence} Score: {before['score']}"
 
@@ -647,7 +661,7 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
     answer = without_running()
     if answer:
         return answer
-    post("pending", f"Running {covers} on this Mac with {against}")
+    post("pending", f"Running {covers} on {crewcontrol.here()} with {against}")
     log = folder / ".crewcontrol" / "evidence" / "local-checks" / f"pr-{number}-{head[:7]}.log"
     score = log.with_suffix(".score.txt")
     home, waited = Path.home() / ".crewcontrol", None
@@ -680,7 +694,7 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
                     if answer:
                         return answer
                     if moved_on:
-                        post("pending", f"Running {covers} on this Mac with {against}")
+                        post("pending", f"Running {covers} on {crewcontrol.here()} with {against}")
                     if seat_needed and not with_seat:
                         continue        # what landed meanwhile changed what has to run: begin again, the seat first
                 waited = round(time.monotonic() - asked, 1)
@@ -709,9 +723,9 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
         raise
 
     if not failed:
-        code, sentence = passed(f"{passed_what(covers)} on this Mac with {against}", passed_what(covers))
+        code, sentence = passed(f"{passed_what(covers)} on {crewcontrol.here()} with {against}", passed_what(covers))
         return code, f"{sentence} Score: {score}"
-    post("failure", f"{failed} failed on this Mac with {against} (ran {covers})")
+    post("failure", f"{failed} failed on {crewcontrol.here()} with {against} (ran {covers})")
     code, sentence = done(1, f"Failed: {failed.lower()} failed (output in {score if failed == SCORE else log})")
     with contextlib.suppress(NotRun, Refused):
         changed = moved()

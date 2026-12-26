@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -103,6 +104,50 @@ class HeavyRun(unittest.TestCase):
                          "xcodebuild test -destination platform=macOS,arch=arm64", f"grep {test}A log"):
             self.assertIsNone(said(harmless, exclusive=False), harmless)
 
+    def test_ps_shows_every_program_on_this_system(self):
+        """Its column for the name isn't equally wide everywhere, and one too many made every row vanish."""
+        long = self.slots / "a name longer than the column"
+        long.symlink_to(shutil.which("sleep"))
+        children = [subprocess.Popen([shutil.which("sleep"), "20"]), subprocess.Popen([str(long), "20"])]
+        self.addCleanup(lambda: [(child.kill(), child.wait()) for child in children])
+        time.sleep(0.3)
+        rows = {row[0]: row for row in heavy_run.by_ps()}
+        self.assertEqual(rows[children[0].pid][1:3], (os.getpid(), "sleep"))
+        self.assertTrue(rows[children[0].pid][3].endswith("sleep 20"))
+        self.assertEqual(rows[children[1].pid][3], f"{long} 20")
+        self.assertIn(os.getpid(), rows)
+        self.assertIn(os.getpid(), [row[0] for row in heavy_run.processes()])
+
+    def test_a_system_without_ps_still_runs_commands(self):
+        with mock.patch.object(subprocess, "run", side_effect=FileNotFoundError("ps")):
+            self.assertEqual(heavy_run.by_ps(), [])
+        with mock.patch.object(heavy_run, "processes", return_value=[]):
+            before = [signal.getsignal(number) for number in heavy_run.STOP]
+            try:
+                self.assertEqual(heavy_run.run(["sleep", "6"], [], []), 0)      # long enough for one look
+            finally:
+                for number, handler in zip(heavy_run.STOP, before):
+                    signal.signal(number, handler)
+
+    def test_xcode_is_refused_on_a_computer_that_isnt_a_mac(self):
+        ran = self.slots / "ran"
+        with mock.patch.object(crewcontrol, "on_a_mac", lambda: False), contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(heavy_run.main([PROFILE, "--xcode", "--seat-dir", str(self.slots), "--", "touch", str(ran)]), 2)
+        self.assertIn("runs only on a Mac", said.getvalue())
+        self.assertFalse(ran.exists() or (self.slots / "seat.lock").exists())
+
+    def test_a_worker_gets_its_workspace_on_every_system(self):
+        """workspace.py loads the whole of the Xcode lock, also where there is no Xcode."""
+        orca = self.slots / "orca"
+        orca.write_text("#!/bin/sh\necho '{\"result\": {\"worktree\": {\"path\": \"/work/t-1\"}}}'\n")
+        orca.chmod(0o755)
+        env = {key: value for key, value in os.environ.items() if not key.startswith("CREW_")}
+        done = subprocess.run([sys.executable, str(ROOT / "xcode_turn" / "workspace.py"), "new", str(self.slots), "--name", "t-1",
+                               "--base-branch", "origin/develop"], capture_output=True, text=True,
+                              env={**env, "HOME": str(self.slots), "PATH": f"{self.slots}{os.pathsep}{os.environ['PATH']}"})
+        self.assertEqual((done.returncode, done.stdout), (0, "/work/t-1\n"), done.stderr)
+
+    @unittest.skipUnless(sys.platform == "darwin", "asks macOS itself, which only a Mac can answer")
     def test_macos_says_directly_what_ps_says(self):
         """The watch over Xcode can't wait for a program to start. (D-081)"""
         child = subprocess.Popen(["/bin/sleep", "20"], cwd=self.slots)

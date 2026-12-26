@@ -1,0 +1,9 @@
+# The scripts must keep their line endings, also when git runs on Windows. bash refuses the other kind.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary

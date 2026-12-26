@@ -16,6 +16,7 @@ import heavy_run  # noqa: E402
 import local_checks  # noqa: E402
 import snapshot  # noqa: E402
 
+XCODE_ONLY = "needs a Mac: checks with Xcode are refused anywhere else"
 REPOSITORY = "acme/recipe-box"
 GH = """#!{python}
 import json, sys
@@ -203,6 +204,29 @@ class LocalChecksTest(unittest.TestCase):
         self.assertNotIn("failure", self.states())
         self.assertFalse((self.takeover / "local-checks.jsonl").exists())
         self.assert_clean()
+
+    def test_checks_with_xcode_are_refused_off_a_mac(self):
+        for check, more in (("true", {"xcode": True}), ("xcodebuild test -scheme App", {})):
+            self.facts(check, **more)
+            with mock.patch.object(local_checks.crewcontrol, "on_a_mac", lambda: True):
+                local_checks.settings(self.app)
+            with mock.patch.object(local_checks.crewcontrol, "on_a_mac", lambda: False), \
+                    self.assertRaisesRegex(local_checks.Refused, "only on a Mac"):
+                local_checks.settings(self.app)
+        missing = "make: xcodebuild: No such file or directory"      # a script of the app's own used it
+        for mac, words in ((True, "install what's missing"), (False, "only on a Mac")):
+            with mock.patch.object(local_checks.crewcontrol, "on_a_mac", lambda: mac):
+                self.assertIn(words, local_checks.machine_problem(127, missing))
+
+    def test_a_command_that_ended_when_asked_isnt_waited_for(self):
+        """On Linux it counts as there until somebody asks for its result, which took 10 seconds more."""
+        child = subprocess.Popen(["sleep", "60"], start_new_session=True)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        began = time.monotonic()
+        local_checks.end_group(child)
+        self.assertLess(time.monotonic() - began, 4)
+        self.assertEqual(child.wait(), -signal.SIGTERM)
 
     def test_the_same_code_is_not_run_twice(self):
         count = self.home / "count"
@@ -590,6 +614,7 @@ class LocalChecksTest(unittest.TestCase):
         self.facts("true", xcode="yes")
         self.assertEqual(self.run_checks()[0], 2)
 
+    @unittest.skipUnless(sys.platform == "darwin", XCODE_ONLY)
     def test_the_parts_without_screens_never_count_as_everything(self):
         self.sided({"server/a.py": "a = 1\n", "app/Kit/Tests/a.txt": "1"})
         self.facts("echo ran-everything", sides=self.XCODE, xcode=True)
@@ -607,6 +632,7 @@ class LocalChecksTest(unittest.TestCase):
         self.seat_folder = self.home / "seat"
         return "--seat-dir", str(self.seat_folder)
 
+    @unittest.skipUnless(sys.platform == "darwin", XCODE_ONLY)
     def test_a_check_that_needs_xcode_waits_for_the_seat_and_one_that_doesnt_goes_on(self):
         self.sided({"app/Main/a.txt": "1"})
         self.git(self.work, "checkout", "--quiet", "-B", "other", "origin/develop")
@@ -627,6 +653,7 @@ class LocalChecksTest(unittest.TestCase):
         with heavy_run.seat_module().take(self.seat_folder, "the next one") as free:
             self.assertTrue(free)
 
+    @unittest.skipUnless(sys.platform == "darwin", XCODE_ONLY)
     def test_the_seat_stays_taken_while_the_check_runs_even_if_this_script_is_killed(self):
         started, go, seat = self.home / "started", self.home / "go", heavy_run.seat_module()
         self.sided({"app/Main/a.txt": "1"})
@@ -647,6 +674,7 @@ class LocalChecksTest(unittest.TestCase):
         self.assertIsNotNone(file)
         file.close()
 
+    @unittest.skipUnless(sys.platform == "darwin", XCODE_ONLY)
     def test_the_seat_is_free_while_a_check_waits_for_a_merge(self):
         other = self.pull_request(8, {"docs/a": "x\n"})
         self.git(self.work, "push", "--quiet", "--force", "origin", "origin/develop:refs/heads/feature/x")
@@ -667,6 +695,7 @@ class LocalChecksTest(unittest.TestCase):
         out, err = process.communicate(timeout=60)
         self.assertEqual(process.returncode, 0, out + err)
 
+    @unittest.skipUnless(sys.platform == "darwin", XCODE_ONLY)
     def test_a_pass_that_comes_while_it_waits_for_the_seat_doesnt_keep_the_seat_either(self):
         self.sided({"app/Main/a.txt": "1"})
         self.facts("true", sides=self.XCODE, xcode=True, exclusive=["simulator"])
@@ -697,6 +726,7 @@ class LocalChecksTest(unittest.TestCase):
         self.facts("true", xcode=True, sides=self.XCODE | {
             "parts": parts | {"server": parts["server"] | {"check": f"'{tool}' build"}}})
 
+    @unittest.skipUnless(sys.platform == "darwin", XCODE_ONLY)
     @unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in")
     def test_a_wrong_word_about_xcode_is_no_failed_check(self):
         self.stand_in()
@@ -723,12 +753,14 @@ class LocalChecksTest(unittest.TestCase):
             self.assertEqual("fence" in out, state == "pending", out)
             self.assertEqual(heavy_run.INSIDE_FENCE in self.log(), state != "success")
 
+    @unittest.skipUnless(sys.platform == "darwin", XCODE_ONLY)
     @unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in")
     def test_a_check_through_the_door_is_held_to_the_seat_before_it_is_switched_on(self):
         self.stand_in()
         code, out = self.run_checks(*self.seat(), CREW_FROM_DOOR="1")
         self.assertEqual((code, self.states()[-1]), (1, "pending"), out)
 
+    @unittest.skipUnless(sys.platform == "darwin", XCODE_ONLY)
     def test_every_feature_may_get_a_part_and_always_gets_everything_as_a_whole(self):
         for feature in ("feature/x", "feature/any-other-idea"):
             self.sided({"app/Kit/Tests/a.txt": feature})

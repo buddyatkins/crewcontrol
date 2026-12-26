@@ -340,7 +340,7 @@ The other five bots get the same rules when they're created, if the owner agrees
 Affects: `bots/shared/messaging-permissions.json`, every soul, runbook 0.4.
 
 ### D-032 · Bots have full access, with a short list of blocked actions
-Accepted · 2026-12-23 · owner · rules for one computer only moved to a file of their own by D-056
+Accepted · 2026-12-23 · owner · rules for one computer only moved to a file of their own by D-056, list made stronger by D-094
 
 Bots never stop to ask for permission. A block list refuses the few actions that are hard to undo:
 
@@ -712,7 +712,7 @@ Not proven yet: main tickets and two connected workspaces with the live crew.
 Affects: Architect soul and every soul's Linear lines, `crewcontrol.py`, `scripts/ledger.py`, `scripts/new_project.py`, `scripts/roll_call.py`, `scripts/snapshot.py`, the `[linear]` section of the profile, `templates/plan.md`, `templates/ticket.md`, design.md Tickets in Linear, runbook 0.5.
 
 ### D-056 · The crew installs from its repository
-Accepted · 2026-12-24 · lead agent · from the owner's request to be able to set the crew up on another computer
+Accepted · 2026-12-24 · lead agent · from the owner's request to be able to set the crew up on another computer · "Mac only" amended by D-094, which adds a Windows PC
 
 Someone gets the repository on a Mac, opens it in Orca and tells an agent "Set up the crew". The agent does what it can. The person does only what nobody else can: sign in, make the first bot, press Create bot for the other seven, and change three settings.
 
@@ -1351,7 +1351,7 @@ Rejected:
 Affects: `xcode_turn/sign_helper.py`, `approve.py`, `build_helper.py`, `turn.py`, `seat.py`, `short_test.py`. Changes D-081.
 
 ### D-090 · What only some apps need is an optional part, and the Product Owner offers it
-Accepted, not tried live · 2026-12-26 · owner
+Accepted, not tried live · 2026-12-26 · owner · `platforms` and a Windows PC added by D-094
 
 The owner wants the crew to be usable by anyone, for any coding project. Its flow was general already, but the rules for early pictures and one agent at a time were written for Apple apps, and every worker read about simulators and Swift. Now such things are optional parts, in `components/`. The bots notice when one would help, the Product Owner asks the owner, and guides them through setting it up.
 
@@ -1473,6 +1473,44 @@ In a window narrower than 1,000 points that isn't a phone, the dials are left ou
 
 Affects: `crew_view/mac.py`, `crew_view/page/mac.js`, `server.py`, `now.js`, `sample.py`, crew view's README, design.md and design.html. Extends D-060 and D-080.
 
+### D-094 · The crew can run on a Windows PC, in Ubuntu inside Windows
+Testing · 2026-12-26 · the owner chose to try WSL, the details are the lead agent's · tested on Linux only, never on a real PC (T23)
+
+The core of the crew runs on a Windows PC inside WSL2, with Ubuntu 24.04 or newer. Orca is installed in Windows. This folder, the apps, Claude Code, the sign-ins and all eight bots are in Ubuntu, on Orca's WSL host. Building Apple apps, crew view on an iPhone and its dials (D-093) stay Mac only.
+
+Why WSL: the scripts, the locks and the bots' commands are made for a Unix system. In Ubuntu they stay the same, so there's one crew to look after, not two. Orca supports a WSL distro as a host, and a bot there uses the Claude Code that is signed in there.
+
+- **Set-up knows where it is.** `./setup` gives advice for Ubuntu, leaves out the programs of Windows and Ubuntu's screen reader, which is also called `orca`, and refuses a folder on a Windows drive, because locks and permissions don't hold there. In Windows itself, `setup` and `crew-view` say in one sentence where to go.
+- **Optional parts name their `platforms`.** `apple` and `one-xcode` say `macos`. Elsewhere they aren't offered and can't be recorded as agreed or on, and their rules are left out for an app that came from a Mac. Taking over an app that needs Xcode is refused.
+- **Signals between bots keep their words,** such as "Mac load" and "The Mac is too busy for the full check". The bots look for them.
+- **Line endings are fixed** in `.gitattributes`, because bash refuses those of Windows.
+
+**A stronger block list, on every computer.** It now also refuses:
+
+- a push with another option than `-C` before it (`git -c … push`, `git --… push`), of all branches at once, with `-f` joined to another letter, or to the full name of a shared branch;
+- a merge with the repository named first (`gh -R … pr merge`), archiving or renaming a project, and the same changes through `gh api`;
+- `powershell`, `pwsh`, `cmd`, `wsl`, `git.exe`, `gh.exe` and any `.exe` under `/mnt`. From Ubuntu they would act with the sign-ins of Windows, past the other rules.
+
+There is no rule for Claude Code's PowerShell tool: on Windows, our Bash rules switch that tool off, and a rule that names it would keep it on.
+
+Its limits: it still catches slips and isn't a wall. A plain `git push` while on a shared branch, `bash -c "…"` and a command in capitals get through. That a full path or `.exe` is caught was seen in Claude Code 2.1.355, but its documentation doesn't promise it. A bot can also still read and change files on the Windows drives.
+
+Rejected:
+
+- **Windows itself.** The locks, the shell scripts and the way processes are stopped would all need a second version, and the bots' instructions a second set of commands.
+- **A remote host,** with the PC only as a window. It needs a second computer that is always on, which costs money or is a Mac anyway. It stays the plan for phase 5 (D-013).
+
+Must be proven on a real PC (T23):
+
+1. The whole path in `docs/windows.md`, by someone who isn't an engineer.
+2. The seven offered bots land on the WSL host, and `./setup` finds all eight.
+3. Orca's settings of step 4 count for the chats on the WSL host.
+4. The regular checks still run after Orca has stopped its idle part in Ubuntu, about five minutes after the last use, and after a restart of Windows. Orca's source says a due check wakes it.
+5. The block list holds there, for a bot and for a coding worker.
+6. Pictures with Orca's browser, crew view in the browser of Windows, and the limits on heavy work. Those were measured on a Mac, and Ubuntu doesn't see how busy Windows is.
+
+Affects: `scripts/this_computer.py`, `setup`, `crew-view`, `crew_view/`, `crewcontrol.py`, `scripts/setup_crew.py`, `install_bots.py`, `components.py`, `heavy_run.py`, `takeover/`, `components/`, `bots/shared/blocked-actions.json`, `product-owner/components.md`, `new-app.md`, `.gitattributes`, the tests on GitHub, `docs/windows.md`, SETUP.md, README, AGENTS.md, runbook, design.md, design.html. Amends D-032, D-056 and D-090.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
@@ -1499,6 +1537,7 @@ Affects: `crew_view/mac.py`, `crew_view/page/mac.js`, `server.py`, `now.js`, `sa
 | T20 | With sides, how long does a ticket's check take, and how often does the whole feature fail on a side its tickets didn't run? | Not run | |
 | T21 | When work has to wait on purpose, does the bot record a hold, end it, and have the work carried on? | Not run | |
 | T22 | Does the live Product Owner offer a fitting part, guide the owner through it, and does a website get early pictures with `browser` and `screens-first`? | Not run | |
+| T23 | Does the crew work on a real Windows PC, from set-up to a merged feature, also after an idle stop and a restart? | Not run. Tested on Linux only. | |
 
 ## Reviews before the first live run
 

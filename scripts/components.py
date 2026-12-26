@@ -43,7 +43,8 @@ LINE = re.compile(rf"- (?P<name>{SLUG}): (?P<answer>{'|'.join(ANSWERS)}), (?P<da
                   rf"(?:, only for (?P<ideas>{SLUG}(?:, {SLUG})*))?(?:\. Note: (?P<note>.+))?")
 NOT_THE_APP = ("specs/", "plans/", "docs/", "node_modules/", "vendor/")     # drawings and other people's code
 KEYS = {"title": str, "offer": str, "fits": str, "signs": list, "needs": list, "needs_one_of": list, "ideas": bool,
-        "proof": str}
+        "proof": str, "platforms": list}
+SYSTEMS = {"macos": "a Mac", "linux": "Linux"}     # what `platforms` may name
 
 
 class ComponentError(ValueError):
@@ -65,6 +66,7 @@ class Component:
     needs_one_of: tuple = ()    # one of these, or a note that says how it's done instead
     ideas: bool = False         # it can count for some ideas only
     proof: str = ""             # a file that's there exactly while it works
+    platforms: tuple = ()       # the only systems it works on. Without it, all of them
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,8 @@ def catalog(folder=None):
         wrong = [key for key, value in data.items() if not isinstance(value, KEYS.get(key, ()))]
         if wrong or not {"title", "offer", "fits"} <= set(data):
             raise ComponentError(f"{path} needs title, offer and fits, and takes only {', '.join(KEYS)}")
+        if not set(data.get("platforms", [])) <= set(SYSTEMS):
+            raise ComponentError(f"{path}: platforms can name {' and '.join(SYSTEMS)}")
         name = path.parent.name
         found[name] = Component(name, **{key: tuple(value) if isinstance(value, list) else value for key, value in data.items()})
     return found
@@ -167,6 +171,19 @@ def works_here(part):
     return not part.proof or Path(part.proof).expanduser().exists()
 
 
+def fits_this_system(part):
+    return not part.platforms or ("macos" if cc.on_a_mac() else "linux") in part.platforms
+
+
+def ways(part, parts):
+    """Of the parts of which this one needs one, those that work here."""
+    return tuple(name for name in part.needs_one_of if fits_this_system(parts[name]))
+
+
+def only_elsewhere(part):
+    return f"only works on {' or '.join(SYSTEMS[name] for name in part.platforms)}, so not on {cc.here()}"
+
+
 def lacks(part, answer, answers):
     """Which part has to be on before this one, in words, or None."""
     on = {name for name, known in answers.items() if known.answer == "on"}
@@ -183,16 +200,21 @@ def refusal(parts, answers, name, answer):
     part, before = parts[name], answers.get(name)
     if answer.ideas and not part.ideas:
         return f"{name} counts for the whole app, not for some ideas"
+    if answer.answer in ("agreed", "on") and not fits_this_system(part):
+        return f"{name} {only_elsewhere(part)}"
+    # A part that can't work here is no help to another one, whatever was recorded on another computer.
+    answers = {other: known for other, known in answers.items() if other not in parts or fits_this_system(parts[other])}
     if answer.answer == "on":
-        return lacks(part, answer, answers) or (None if works_here(part) else
-                                                f"{name} doesn't work on this Mac yet: {part.proof} isn't there. See its setup.md")
+        why = lacks(replace(part, needs_one_of=ways(part, parts)), answer, answers)
+        return why or (None if works_here(part) else
+                       f"{name} doesn't work on {cc.here()} yet: {part.proof} isn't there. See its setup.md")
     after = {**answers, name: answer}
     broken = [other for other, known in answers.items() if known.answer == "on" and other != name and other in parts
               and lacks(parts[other], known, after) and not lacks(parts[other], known, answers)]
     if broken:
         return f"{' and '.join(broken)} needs {name}, and is on. Turn that off first"
     if part.proof and works_here(part) and before and before.answer == "on":
-        return f"{name} still works on this Mac: {part.proof} is there. Follow the last part of its setup.md first"
+        return f"{name} still works on {cc.here()}: {part.proof} is there. Follow the last part of its setup.md first"
     return None
 
 
@@ -225,21 +247,29 @@ def show(parts, answers):
         state = f"{SHOWN[known.answer]}, {known.day}" if known else "not asked"
         only = f", only for {', '.join(known.ideas)}" if known and known.ideas else ""
         print(f"{name}: {state}{only}\n    {part.title}. Fits when: {part.fits}")
+        if not fits_this_system(part):
+            print(f"    It {only_elsewhere(part)}")
         if known and known.note:
             print(f"    Note: {known.note}")
 
 
 def look(profile, parts, answers):
     for name in (name for name, known in answers.items() if known.answer == "agreed"):
-        print(f"{name}: agreed and not finished. Carry on with {FOLDER / name / 'setup.md'}")
+        if name in parts and not fits_this_system(parts[name]):
+            print(f"{name}: agreed, but it {only_elsewhere(parts[name])}")
+        else:
+            print(f"{name}: agreed and not finished. Carry on with {FOLDER / name / 'setup.md'}")
     files = files_of(profile)
     if files is None:
         print("There's no code to look at yet. Go by what the owner said")
         return
     fitting = [(part, sign_in(part, files)) for part in parts.values() if part.name not in answers]
-    fitting = [(part, sign) for part, sign in fitting if sign]
     for part, sign in fitting:
-        needs = " and ".join(part.needs) or " or ".join(part.needs_one_of)
+        if sign and not fits_this_system(part):
+            print(f"{part.name}: don't offer it. The app has {sign}, but this part {only_elsewhere(part)}")
+    fitting = [(part, sign) for part, sign in fitting if sign and fits_this_system(part)]
+    for part, sign in fitting:
+        needs = " and ".join(part.needs) or " or ".join(ways(part, parts))
         print(f"{part.name}: fits, because of {sign}\n    Offer: {part.offer}" + (f"\n    Needs: {needs}" if needs else ""))
     if not fitting:
         print("Nothing new fits")
@@ -248,6 +278,9 @@ def look(profile, parts, answers):
 def rules(parts, answers):
     on = [(name, known) for name, known in answers.items() if known.answer == "on" and name in parts]
     for name, known in on:
+        if not fits_this_system(parts[name]):
+            print(f"{name} is on, but it {only_elsewhere(parts[name])}. Leave out what needs it, and tell the Product Owner")
+            continue
         only = f" (only for {', '.join(known.ideas)})" if known.ideas else ""
         print(f"{FOLDER / name / 'rules.md'}{only}" + (f"\n    Note: {known.note}" if known.note else ""))
     if not on:

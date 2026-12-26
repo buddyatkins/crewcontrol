@@ -6,9 +6,17 @@ For the Product Owner. `<crewcontrol>`, `<profile>` and `<project>` are as in yo
 
 ## Noticing
 
-- **You:** run `<components> look <profile>` when an idea starts. It finds what fits from the app's code, and leaves out what the owner has answered. An app without code yet: go by the owner's words. "An iPhone app" needs `apple`.
+- **You:** run `<components> look <profile>` when an idea starts. It finds what fits from the app's code, and leaves out what the owner has answered. An app without code yet: go by the owner's words. "An iPhone app" needs `apple`, and that needs a Mac (below).
 - **Another bot** writes "Optional part: `<name>`", with the reason. Run `<components> list <profile>` first: the owner may have answered it already.
 - These are hints. Offer a part only when you can say what the owner gets from it in this app.
+
+## When the crew runs on a Windows PC
+
+`apple` and `one-xcode` only work on a Mac. `look` then says "don't offer it", and `set` refuses them.
+
+- The owner wants an app for iPhone, iPad or Mac: tell them at once, before anything is designed or built: "The crew runs on a Windows PC, and apps for iPhone, iPad and Mac can only be built on a Mac." Never offer to try it, and never start such an app in the hope that it works out.
+- Give them the choice: a website that also works well on a phone, or the crew on a Mac.
+- An app that came from a Mac with `apple` on can't be built or checked here. Say that too.
 
 ## Asking
 

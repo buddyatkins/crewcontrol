@@ -16,7 +16,7 @@ You tell one bot, the Product Owner, what you want. Seven more design it, plan i
 
 ## Get started
 
-You need a Mac, [Orca](https://orca.dev), Claude Code with a Claude Max plan or a Team premium seat (on Pro, two of the bots cost extra), and a GitHub account. [SETUP.md](SETUP.md) shows how to install Claude Code and Orca: do that first.
+You need a Mac or a Windows PC, [Orca](https://orca.dev), Claude Code with a Claude Max plan or a Team premium seat (on Pro, two of the bots cost extra), and a GitHub account. [SETUP.md](SETUP.md) shows how to install Claude Code and Orca: do that first. **On a PC,** follow [the Windows guide](docs/windows.md) instead of step 1 below. It's new and hasn't been tried on a real PC, and apps for iPhone, iPad and Mac can't be built there.
 
 1. In Orca, choose **Add project**, then **Clone from URL**, and paste the address of the crew's folder on GitHub (its repository). The green **Code** button there gives it. Updates come through that address, so a loose copy of the folder isn't enough.
 2. Start a Claude chat in it and say: **"Set up the crew."** The agent does the work and gives you one step at a time.
@@ -49,7 +49,7 @@ Tell the Product Owner, in your own words:
 | Start something new | "I want an app that splits bills" |
 | Report a bug | "The total is wrong when I add a tip" |
 | Know what's happening | "Where does everything stand?" |
-| Watch the crew at work | "Show crew view", or "Show crew view on my iPhone" |
+| Watch the crew at work | "Show crew view", or "Show crew view on my iPhone" (with a Mac) |
 | Change your mind, even while it's being built | "Make it a list, not a calendar" |
 | Drop an idea | "Cancel the dark mode idea" |
 | Turn the computer off later | "Wrap up" |
@@ -63,10 +63,11 @@ The [runbook](docs/runbook.md#everyday-use) has the full list.
 
 - **An app you already have** can be [taken over](takeover/GUIDE.md) by a developer who owns it and has stopped other work on it. Its code must be on GitHub, with no submodules and a main branch that isn't `develop`, and only tasks in Linear come along. This part is new and hasn't been used on a real app yet.
 - **Partly proven.** Building and checking a small feature has worked for real. Going live, power cuts, stopping and starting, bugs and cancelling have only been reviewed and simulated.
-- **The bots have full access to your Mac.** A list of blocked actions catches slips. It isn't a security wall.
+- **The bots have full access to your computer.** A list of blocked actions catches slips. It isn't a security wall.
 - **Putting an app online usually costs money each month,** paid to a hosting company. Until then you see pictures, not a working link.
 - **The limits on spending your Claude plan are instructions for now.** The bots check them before they act, but Orca doesn't enforce them yet.
-- **It works only while your Mac is on and awake, with Orca open.** The rest of the time, nobody watches your live app.
+- **Windows is untried.** The part for a PC was built and tested on Linux, not on a real PC yet.
+- **It works only while your computer is on and awake, with Orca open.** The rest of the time, nobody watches your live app.
 - **Crew view is new.** It has been tried on a practice app and an invented one, in Chrome. It hasn't followed a real feature from design to live yet.
 
 Read [What to know before you start](SETUP.md#what-to-know-before-you-start) before you rely on it.
@@ -76,6 +77,7 @@ Read [What to know before you start](SETUP.md#what-to-know-before-you-start) bef
 | Guide | What's in it |
 |---|---|
 | [SETUP.md](SETUP.md) | Installing, updating, moving and removing the crew |
+| [docs/windows.md](docs/windows.md) | Setting up on a Windows PC |
 | [docs/crew.md](docs/crew.md) | The crew on one page |
 | [docs/runbook.md](docs/runbook.md) | Setting up an app, putting it online, everyday use, moving and sharing |
 | [crew_view/README.md](crew_view/README.md) | Crew view, the live page: starting it, and what it shows |
@@ -112,6 +114,7 @@ AI agents working in this repository start with [AGENTS.md](AGENTS.md).
 | `new_project.py` | Sets up the local side of a new app, and prints what's left to do. `publish` puts the empty app on GitHub. |
 | `components.py` | Which optional parts fit an app, and which its owner wants |
 | `projects.py` | Which apps are on this computer, for the other scripts |
+| `this_computer.py` | What differs on a Windows PC, for the other scripts |
 | `share_copy.py` | Makes a clean copy to give to someone else, without the private files and the history |
 | **Keeping track** | |
 | `ledger.py` | Records each step in the app's ledger, and copies it to Linear |
