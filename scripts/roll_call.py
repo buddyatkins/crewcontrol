@@ -381,6 +381,7 @@ class RollCall:
                          if e["event"] in ("merged", "staged", "released", "hotfix_released")}
         self.open_prs, self.merged_prs = self.match_pull_requests()
         self.set_up_only = ledger.set_up_only(events)
+        self.rules = reader.rules_merges(events, self.into_staging, self.branches, self.board.tickets)
 
     # ---- finding things
 
@@ -788,6 +789,9 @@ class RollCall:
 
         # Being built
         if not tickets:
+            about = {ledger.whole(e.get("pr")) for _, e in lines if e["event"] not in NOISE}
+            if about and about <= {number for number, names in self.rules.items() if idea.slug in names}:
+                return row("finished", None, None, None, cards=False)       # only the crew's rules, and they're merged
             return row("building", PM, "The plan is approved but has no tickets. Ask the Architect to create them")
         if left:
             return row("building", PM, "See its tickets", cards=True)

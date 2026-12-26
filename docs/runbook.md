@@ -37,6 +37,8 @@ Each project needs the block list too, because the Builder's coding workers don'
 python3 scripts/install_bots.py block <project folder>
 ```
 
+Commit nothing else with it. Then it takes no staging slot once it's merged, and needs no ticket and no `staged` line (D-099).
+
 ### Automatic updates
 
 `./setup` has the agent make one automation, `crewcontrol-updates` (D-097). It runs `scripts/update.py check` at 17 minutes past every hour. No AI, and it wakes the Product Owner only when the owner has to know something.

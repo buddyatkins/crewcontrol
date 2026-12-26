@@ -1033,6 +1033,29 @@ class IdeaSteps(Case):
         self.assertEqual(self.rows(APPROVED, github(merged=[before]))["dark"]["step"], "approved")
 
 
+class OnlyTheCrewsRules(Case):
+    pull = {"number": 3, "title": "Newer block list", "head_branch": "someone/crew-rules", "merged_at": at(80),
+            "only_rules": True}
+    reviewed = [event(kind, 90, pr=3, head=A, ticket=None, **more) for kind, more in (
+        ("review_requested", {}), ("review_started", {}), ("verdict", {"verdict": "PASS"}), ("merged", {"into": "develop"}))]
+
+    def look(self, *more, **pull):
+        known = github(merged=[merged(3, base="develop", head_branch="someone/crew-rules", title="Newer block list")])
+        return self.rows([*self.reviewed, *more], known | {"into_staging": [self.pull | pull]})["dark"]
+
+    def test_merged_they_are_finished(self):
+        self.assertTrue(self.look()["finished"])
+        self.assertTrue(self.look(event("nudged", 10))["finished"])
+        held = event("hold_started", 10, hold="hold-1", project=False, tickets=[], reason="x", until=at(-600), by=PM)
+        self.assertTrue(self.look(held)["finished"])
+
+    def test_anything_else_stays_open(self):
+        self.assertFalse(self.look(only_rules=False)["finished"])
+        self.assertFalse(self.look(event("review_requested", 10, pr=4, head=B))["finished"])
+        self.assertFalse(self.look(event("g1_approved", 10))["finished"])
+        self.assertFalse(self.idea(self.reviewed)["finished"])      # GitHub didn't show it
+
+
 class Cancelling(Case):
     ask = event("cancel_requested", 60, reason="Not needed")
 

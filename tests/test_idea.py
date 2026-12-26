@@ -198,6 +198,15 @@ class IdeaTest(unittest.TestCase):
                 self.assertEqual(self.start(slug, chat, title)[0], 2)
         self.assertFalse(self.ledger.exists())
 
+    def test_a_merge_without_an_idea_isnt_shown_as_started(self):
+        self.log("review_requested", "crew-rules", pr=3, ticket=None)
+        self.assertIn("crew-rules (crew-rules): started", self.run_idea("list")[1])
+        self.log("merged", "crew-rules", pr=3, into="develop")
+        self.log("nudged", "crew-rules")
+        self.assertIn("merged, a change without an idea behind it", self.run_idea("list")[1])
+        self.log("g2_approved", "crew-rules")
+        self.assertIn("being built", self.run_idea("list")[1])
+
     def test_a_missing_ledger_has_no_ideas(self):
         self.assertEqual(self.run_idea("list")[:2], (0, ""))
 

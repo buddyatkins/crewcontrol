@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol as cc  # noqa: E402
 import projects  # noqa: E402
-from ledger import Board, failed_versions  # noqa: E402
+from ledger import HOLDS, Board, failed_versions  # noqa: E402
 
 TIMEOUT = 45                # seconds for one command
 STAGING_CONTEXT = "crewcontrol/staging-live-checks"     # set by templates/ci/deploy-staging.yml
@@ -42,6 +42,8 @@ BRANCH_KEY = re.compile(rf"(?:^|/)({ANY_CASE})(?=-|$)")
 TAKE_OUT = re.compile(r"\s*Take out (`?)([A-Za-z0-9][\w-]*)\1\s*")      # the title set in bots/release/SOUL.md
 KIND = re.compile(r'"event"\s*:\s*"([a-z0-9_]*)')
 ABOUT_AN_IDEA = re.compile(r'"design"\s*:\s*"[a-z0-9]')
+RULES_FILES = (".claude/settings.json",)      # all that CrewControl writes into an app's repository after its set-up
+REVIEW_LINES = ("review_requested", "review_started", "verdict", "retested")
 WINDOWS = ("session", "weekly", "monthly")
 READERS = re.compile(r"review-\d+-(second|correctness|tests|maintainability|design|security|judge)(-\d+)?|critic-.+-\d+",
                      re.IGNORECASE)     # workspaces of the Reviewer's own workers and of critics
@@ -217,7 +219,7 @@ LIST = """query($owner:String!,$name:String!,$staging:String!,$ref:String!,$afte
   closed:pullRequests(states:CLOSED,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){
    nodes{number title headRefName isCrossRepository}}
   staged:pullRequests(states:MERGED,baseRefName:$staging,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){
-   nodes{number title headRefName isCrossRepository mergedAt}}
+   nodes{number title headRefName isCrossRepository mergedAt changedFiles files(first:5){nodes{path changeType}}}}
   staging:object(expression:$ref){... on Commit{oid status{context(name:"%s"){state}}}}
  }}""" % STAGING_CONTEXT
 
@@ -339,6 +341,14 @@ def read_pull_requests(repository, numbers):
         raise SourceError("GitHub gave an answer that couldn't be understood") from None
 
 
+def only_rules(node):
+    """Does GitHub show that a pull request changed nothing but the crew's own rules? False when it can't be told."""
+    files = (node.get("files") or {}).get("nodes") or []
+    return len(files) == node.get("changedFiles") and bool(files) and all(
+        file and file.get("path") in RULES_FILES and file.get("changeType") in ("ADDED", "MODIFIED", "DELETED")
+        for file in files)      # a renamed file could have been the app's
+
+
 def read_github(repository, staging):
     owner, name = owner_and_name(repository)
     numbers, after, first = [], {}, None
@@ -353,7 +363,7 @@ def read_github(repository, staging):
         numbers += [node["number"] for node in first["closed"]["nodes"]]
         prs = read_pull_requests(repository, numbers)
         merged = [{"number": node["number"], "title": node["title"], "head_branch": branch_name(node),
-                   "merged_at": node["mergedAt"]} for node in first["staged"]["nodes"]]
+                   "merged_at": node["mergedAt"], "only_rules": only_rules(node)} for node in first["staged"]["nodes"]]
         tip = first["staging"] or {}
         context = (tip.get("status") or {}).get("context") or {}
     except (KeyError, TypeError, IndexError):
@@ -548,6 +558,28 @@ def take_out_of(pr, events, merged_prs, branches):
             and in_staging(events, merged_prs, slug, branches):
         return slug
     return None
+
+
+def rules_merges(events, merged_prs, branches, tickets):
+    """Pull request -> its names in the ledger, for each merge into staging that changed only the crew's rules and has no
+    feature behind it. It takes no staging slot. Pure. Anything recorded for it besides reviews and such merges, such as
+    a ticket, a plan, a card or a `staged` line, makes it ordinary work."""
+    names = {pr["number"]: set() for pr in merged_prs or () if pr.get("only_rules") is True
+             and pr["head_branch"] != branches.production and not branch_design(branches, pr["head_branch"])
+             and not TAKE_OUT.fullmatch(pr["title"] or "") and not find_ticket([pr["head_branch"]], tickets, pr["title"])}
+    ordinary = set()
+    for event in events:
+        kind, number, several = event["event"], whole(event.get("pr")), event.get("designs")
+        if kind in ("nudged", "policy_refused") or kind in HOLDS and not event.get("tickets"):
+            continue        # moves no work
+        slugs = {slug for slug in [event.get("design"), *(several if isinstance(several, list) else ())]
+                 if isinstance(slug, str)}
+        if number in names:
+            names[number] |= slugs
+        if event.get("ticket") or not (kind in REVIEW_LINES or kind == "merged" and number in names
+                                       and event.get("into") == branches.staging):
+            ordinary |= slugs | {number}
+    return {number: slugs for number, slugs in names.items() if number not in ordinary and not slugs & ordinary}
 
 
 def takes_effect(dropped, events):
@@ -841,6 +873,9 @@ def assemble(profile, readings, now):
         recorded |= {number for number, (line, slug) in merges.items() if line < staged.get(slug, -1)}
         since = [moment(e.get("ts")) for e in events if e["event"] == "released"][-1:] \
             or [moment(e.get("ts")) for e in events][:1]
+        # Without the plans or the workspaces, a feature behind it could go unseen.
+        rules = {} if None in (readings["plans"], readings["workspaces"]) else \
+            rules_merges(events, merged_prs, branches, known)
         for pr in github["into_staging"]:
             merged = moment(pr["merged_at"])
             if pr["number"] in recorded or pr["head_branch"] == branches.production \
@@ -851,6 +886,8 @@ def assemble(profile, readings, now):
             if designs.get(slug, NEW_DESIGN)["cancelled"] \
                     or designs.get(titled_take_out(pr, events, branches), NEW_DESIGN)["cancelled"]:
                 continue        # already looked at, whatever the ledger says
+            if pr["number"] in rules and pr["number"] not in linked and not rules[pr["number"]] & slugs:
+                continue        # only the crew's rules: nothing of the app is on staging
             designs.setdefault(slug, dict(NEW_DESIGN))["on_staging"] = None
             problems.append(f"Pull request #{pr['number']} went into {branches.staging}, but the ledger has no "
                             + ("`staged` line after it" if pr["number"] in merges else "`merged` and `staged` lines for it"))

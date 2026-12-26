@@ -510,6 +510,20 @@ class RollCall(ModelCase):
         self.assertEqual((picture["stale"][0]["holder"], picture["bots"]["design"]["state"]), ("design", "stale"))
 
 
+class OnlyTheCrewsRules(ModelCase):
+    def test_merged_they_are_finished_and_dont_go_stale(self):
+        lines = [ago(kind, 300, design="crew-rules", pr=3, head=A, **more) for kind, more in (
+            ("review_requested", {}), ("review_started", {}), ("verdict", {"verdict": "PASS"}), ("merged", {"into": "develop"}))]
+        for only, said, health in ((True, "Finished", None), (False, "Approved, needs its tickets", "stale")):
+            with self.subTest(only_rules=only):
+                merge = {"number": 3, "title": "Newer block list", "head_branch": "someone/crew-rules",
+                         "merged_at": lines[-1]["ts"], "only_rules": only}
+                hub = github(into_staging=[merge]) | {"merged": []}
+                feature = next(f for f in self.draw(*lines, github=hub, orca=orca(ProductOwner=[]))["features"]
+                               if f["slug"] == "crew-rules")
+                self.assertEqual((feature["say"], feature["health"]), (said, health))
+
+
 class Sources(unittest.TestCase):
     def test_reads_plans_and_design_docs(self):
         with tempfile.TemporaryDirectory() as folder:

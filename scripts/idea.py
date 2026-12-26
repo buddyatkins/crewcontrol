@@ -49,6 +49,19 @@ def chat_of(events, slug):
     return chats[-1] if chats else None
 
 
+def merged_without_an_idea(events):
+    """Names under which nothing was recorded but reviews and then a merge, such as an update of the crew's own rules."""
+    last, more = {}, set()
+    for event in events:
+        kind, slug = event.get("event"), event.get("design")
+        if not isinstance(slug, str) or kind in ("nudged", "policy_refused", *ledger.ASIDE):
+            continue
+        last[slug] = kind
+        if event.get("ticket") or kind not in (*snapshot.REVIEW_LINES, "merged"):
+            more.add(slug)
+    return {slug for slug, kind in last.items() if kind == "merged" and slug not in more}
+
+
 def ideas(events):
     """One entry per idea, newest activity first: slug, title, step, and any open card's title."""
     found, releases = {}, {}
@@ -94,6 +107,8 @@ def ideas(events):
         idea = found.get(slug)
         if idea and how == "done" and idea["step"] in ("started", "being fixed", STEPS["g2_approved"]) and (live or not idea["more"]):
             idea["step"] = STEPS["released"] if live else "finished"
+    for slug in merged_without_an_idea(events) & found.keys():
+        found[slug]["step"] = "merged, a change without an idea behind it"
     for waiting in card.open_cards(events):
         if waiting.get("design") in found:
             found[waiting["design"]]["waiting"] = waiting.get("title")

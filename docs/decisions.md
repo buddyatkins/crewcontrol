@@ -1610,6 +1610,26 @@ Limits: GitHub runs the tests on Linux only. The tests about Xcode run on the ow
 
 Affects: `scripts/release.py`, `.github/workflows/`, `scripts/update.py`, AGENTS.md, SETUP.md, runbook.md, design.md, design.html.
 
+### D-099 · An update of the crew's rules doesn't take the staging slot
+Proposed · 2026-12-26 · waiting for the owner
+
+A pull request into staging takes no slot, and is finished once it's merged, when both are true:
+
+- **GitHub shows that it changed only `.claude/settings.json`,** the block list that `install_bots.py block` writes. What a bot says about it doesn't count.
+- **Nothing shows a feature behind it:** no ticket, plan, design, card or `staged` line, and no feature, tweak or quick fix branch. A hold without tickets doesn't count, because it moves no work.
+
+If either can't be told, the merge is treated as before: unknown, so the slot counts as taken. A `staged` line keeps its meaning, so nobody writes one for such an update.
+
+Why: an app's new block list was reviewed and merged without a ticket. With no `staged` line after it, the crew couldn't tell what was on staging and would have refused the next feature. The roll call asked the Architect for tickets.
+
+Rejected: recording `staged`, because then it takes the slot and waits for a final 👍 on something the owner can't see. Recording `dropped`, because nothing was taken out. A new ledger line for it, because then a bot's word would free the slot. Counting `AGENTS.md` or documents too, because those belong to the app.
+
+The roll call and crew view show it as finished, with no line written by hand. `idea.py list` sees only the ledger, so it says "merged, a change without an idea behind it".
+
+Limits: GitHub gives the newest 50 merges into staging. After 50 later ones the roll call would show such an update as open again. Before its own merge it still waits for a free slot, like any other pull request.
+
+Affects: `scripts/snapshot.py`, `scripts/roll_call.py`, `scripts/idea.py`, docs/snapshot.md, docs/policy.md, docs/design.md, docs/runbook.md.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

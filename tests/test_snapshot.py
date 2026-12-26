@@ -277,6 +277,64 @@ class Designs(AssembleCase):
         self.take(ledger=[approved], github=github(fix | {"head_sha": B}))
         self.assertFalse(self.snapshot["designs"]["login"]["hotfix_approved"])
 
+    # Only the crew's rules changed: reviewed and merged, with no ticket, no plan and no `staged` line.
+    RULES = {"number": 3, "title": "Newer block list", "head_branch": "someone/crew-rules",
+             "merged_at": "2026-12-23T14:30:00Z", "only_rules": True}
+    REVIEWED = [event("crew_state", state="working"), *(event(kind, design="crew-rules", pr=3, head=A, ticket=None, **more)
+                for kind, more in (("review_requested", {}), ("review_started", {}), ("verdict", {"verdict": "PASS"}),
+                                   ("merged", {"into": "develop"})))]
+
+    def slot(self, *more, merged=RULES, ledger=REVIEWED, **fields):
+        """May the next feature go into staging after this merge?"""
+        feature = pr(9, base="develop", head_branch="feature/dark-mode", title="Dark mode")
+        checked = verdict(pr=9, ticket=None)
+        self.take(ledger=[*ledger, *more, checked], github=github(feature, into_staging=[merged]), **fields)
+        return self.merge(9)
+
+    def test_only_the_crews_rules_dont_take_the_slot(self):
+        self.assertTrue(self.slot().eligible, self.slot().reasons)
+        self.assertEqual(self.problems, [])
+        self.assertTrue(self.slot(event("nudged", design="crew-rules")).eligible)
+        self.assertTrue(self.slot(event("hold_started", design="crew-rules", hold="hold-1", tickets=[])).eligible)
+        # Nobody recorded anything about it.
+        self.assertTrue(self.slot(ledger=self.REVIEWED[:1]).eligible)
+        # A second one is still in review, or was closed.
+        self.assertTrue(self.slot(event("review_requested", design="crew-rules", pr=4, head=B)).eligible)
+
+    def test_rules_with_anything_of_the_app_take_the_slot(self):
+        for known in ({"only_rules": False}, {"only_rules": None}):
+            decision = self.slot(merged=self.RULES | known)
+            self.assertFalse(decision.eligible)
+            self.assertIn("crew-rules", " ".join(decision.reasons))
+            self.assertIn("#3 went into develop", self.problems[0])
+        # A second pull request of the same name brought app code.
+        self.assertFalse(self.slot(event("merged", design="crew-rules", pr=4, head=B, into="develop")).eligible)
+
+    def test_rules_with_a_feature_behind_them_take_the_slot(self):
+        for line in (event("idea_started", design="crew-rules", title="Look"), event("g1_approved", design="crew-rules"),
+                     event("tickets_created", design="crew-rules", tickets=["T-5"]),
+                     event("card_sent", design="crew-rules", card="c"), event("staged", design="crew-rules", pr=3),
+                     event("ticket_started", design="crew-rules", ticket="T-5"),
+                     event("hold_started", design="crew-rules", hold="hold-1", tickets=["T-5"]),
+                     event("review_requested", design=None, ticket="T-5", pr=3)):
+            with self.subTest(line=line["event"]):
+                self.assertFalse(self.slot(line).eligible)
+        for pull in ({"head_branch": "feature/crew-rules"}, {"head_branch": "tweak/crew-rules"}, {"title": "T-1: Rules"},
+                     {"head_branch": "someone/t-1-rules"}, {"title": "Take out `look`"}):
+            with self.subTest(pull=pull):
+                self.assertFalse(self.slot(merged=self.RULES | pull).eligible)
+        workspace = {"repoId": "r", "linkedPR": {"number": 3}, "linkedLinearIssue": "T-1"}
+        self.assertFalse(self.slot(workspaces=[workspace]).eligible)
+        self.assertFalse(self.slot(plans=({}, {"crew-rules"})).eligible)
+        self.assertFalse(self.slot(plans=None).eligible)
+        self.assertFalse(self.slot(workspaces=None).eligible)
+
+    def test_a_feature_without_a_staged_line_takes_the_slot(self):
+        look = {"number": 3, "title": "Look", "head_branch": "feature/look", "merged_at": "2026-12-23T14:30:00Z",
+                "only_rules": False}
+        merged = event("merged", design="look", pr=3, head=A, into="develop")
+        self.assertFalse(self.slot(merged, merged=look, ledger=self.REVIEWED[:1]).eligible)
+
     def test_undone_quick_fix_doesnt_take_the_slot(self):
         self.take(ledger=[event("hotfix_released", design="login", sha=B),
                           event("rolled_back", design="login", env="production", **{"from": B, "to": A})])
@@ -901,6 +959,33 @@ class Reading(unittest.TestCase):
         self.assertEqual((found["checks"], found["failed_versions"]), ("passing", 1))
         found = read(*pushed, commit(D, "CANCELLED"))      # nothing merges on it
         self.assertEqual((found["checks"], found["failed_versions"]), ("failing", 1))
+
+    def test_only_the_crews_rules(self):
+        def rules(*files, count=None):
+            return reader.only_rules({"changedFiles": len(files) if count is None else count, "files": {
+                "nodes": [{"path": path, "changeType": kind} for path, kind in files]}})
+        ours = (".claude/settings.json", "MODIFIED")
+        self.assertTrue(rules(ours))
+        self.assertTrue(rules((ours[0], "ADDED")))
+        self.assertFalse(rules(ours, ("src/app.py", "MODIFIED")))
+        self.assertFalse(rules(ours, count=2))      # GitHub didn't list them all
+        self.assertFalse(rules((ours[0], "RENAMED")))
+        self.assertFalse(rules(("app/.claude/settings.json", "MODIFIED")))
+        self.assertFalse(rules())
+        for node in ({}, {"changedFiles": 1, "files": None}, {"changedFiles": 1, "files": {"nodes": [None]}}):
+            self.assertFalse(reader.only_rules(node))
+
+    def test_github_says_which_merges_changed_only_the_rules(self):
+        def node(number, path):
+            return {"number": number, "title": "x", "headRefName": "x", "isCrossRepository": False, "mergedAt": None,
+                    "changedFiles": 1, "files": {"nodes": [{"path": path, "changeType": "MODIFIED"}]}}
+        page = {"open": {"nodes": [], "pageInfo": {"hasNextPage": False}}, "closed": {"nodes": []}, "staging": None,
+                "staged": {"nodes": [node(3, ".claude/settings.json"), node(4, "src/app.py")]}}
+        with mock.patch.object(reader, "graphql", return_value=page), \
+                mock.patch.object(reader, "read_pull_requests", return_value=[]):
+            merged = reader.read_github("someone/app", "develop")["into_staging"]
+        self.assertEqual([pr["only_rules"] for pr in merged], [True, False])
+        self.assertIn("changedFiles files(first:5){nodes{path changeType}}", reader.LIST)
 
     def test_a_forks_branch_cant_pass_for_ours(self):
         fork = {"isCrossRepository": True, "headRefName": "develop", "headRepositoryOwner": {"login": "someone"}}
