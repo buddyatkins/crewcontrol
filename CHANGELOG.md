@@ -8,6 +8,12 @@ Newest first. Each entry names the decisions it applies.
 - **It protects less than the daily approval.** Another program signed the same way would be let in too. `--back` returns to the strict way.
 - The command for the unsigned helper now really renews an approval that still counts. Before, it said it was done and had renewed nothing.
 
+## 2026-12-26 · Correctness on Codex whenever the Xcode lock allows it
+
+- While the Xcode lock is on, a reader can run on another model, and it goes back by itself when the lock is off (D-087).
+- The reader for tests runs with low effort.
+- **Do this in an existing profile with the lock:** add `[models.with_xcode_lock]`, as in `examples/profile.toml`.
+
 ## 2026-12-26 · Cheaper readers, and security where it matters
 
 - Four of the Reviewer's five readers run on Sonnet 5.6, with medium effort, or low for maintainability. Correctness runs on Codex `gpt-6.3-astra`, medium effort (D-086).

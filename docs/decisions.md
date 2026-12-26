@@ -1280,6 +1280,17 @@ Watch: the design reader found six of 39 must-fix problems that no other reader 
 
 Affects: `crewcontrol.py`, `examples/profile.toml`, the Reviewer's soul, `bots/reviewer/readers.md`, `templates/verdict.md`, design.md, design.html, SETUP.md. Changes D-073.
 
+### D-087 · Another reader stands in while the Xcode lock is on
+Accepted · 2026-12-26 · owner
+
+Correctness runs on Codex `gpt-6.3-astra` normally, and on Sonnet 5.6 with high effort while the Xcode lock is on. The section `[models.with_xcode_lock]` in the app's profile names such stand-ins, for the Reviewer's readers only. Whether the lock is on is looked up each time the profile is read, so nobody has to change anything when it goes on or off. The reader for tests goes to low effort.
+
+Why: the lock allows no Codex outside the fence (D-084), and the owner wants Codex for correctness whenever it can be. A Codex reader that still runs when the lock goes on is in the way of `switch.py on`, as before.
+
+The Reviewer takes a reader's model from what `check` prints, not from the profile. Once Codex runs inside the fence (D-083), take the section out: then Codex reads with the lock on too.
+
+Affects: `crewcontrol.py`, `xcode_turn/switch.py`, `examples/profile.toml`, the Reviewer's soul, policy.md, design.md. Changes D-084 and D-086.
+
 ### D-089 · The crew's helper is signed, so Apple's approval lasts, and the owner knows what that costs
 Accepted, built and not tried with the real key · 2026-12-26 · owner
 
@@ -1292,14 +1303,14 @@ Apple's service lets an unsigned program in for 24 hours at most. So the owner w
 - The seat, the fence, the door and the watch stay as they are. They keep the crew's agents from using Xcode by mistake or habit. Against an agent that works on getting out they never held (D-084), and now Apple's approval doesn't either.
 
 **How it's built.**
-- **One command for the owner,** `xcode_turn/sign_helper.py`. It builds and signs the helper beside the one in use, puts it in its place, allows it and the crew's copy for good, restarts Apple's service, and checks both approvals and that the project opens. It says "All done" only when Apple's service has both written down without an end.
+- **One command for the owner,** `xcode_turn/sign_helper.py`. It builds and signs the helper beside the one in use, puts it in its place, allows it and the crew's copy for good, restarts Apple's service, and checks both approvals and that the project opens. It says "All done" only when Apple's service has both written down without an end, and Apple's own activity log says "always" for exactly these two. If the words are unknown, it says that it can't tell and shows them, and the signed helper stays in use.
 - **It doesn't start while somebody has the seat or waits for it,** and nobody of the crew gets the seat until it's over.
 - **If it fails, the helper from before goes back,** with its own approval, which nothing touched. The new approval is taken away again. This can't be promised in every case: Apple's service has to take the approval back, and what it does with two approvals at once isn't documented. The command tries the old helper and says what is true. After a power cut, running it again goes on from there.
 - **Before every turn** the helper has to be exactly the one that was signed. Its fingerprint is in the crew's folder, which nobody inside the fence can write to. That finds a changed helper. It can't find another program that was signed the same way.
 - **Who signed is only on this Mac,** in `.local/`, and is never printed.
 - The helper's program itself didn't change, and neither did its limits.
 
-**The unsigned helper's own command said "All done" too early.** Apple's service asks nothing while an approval still counts, so `approve.py` renewed nothing before the old one had ended. Now it takes the older approval away first, and checks the new end. So it can be run at any time of the day. If it fails right after that, today's approval is gone too, and it says so.
+**The unsigned helper's own command said "All done" too early.** Apple's service asks nothing while an approval still counts, so `approve.py` renewed nothing before the old one had ended. Now it takes the older approval away first, and checks the new end. An approval without a named end counts as an error there, never as one that lasts. So it can be run at any time of the day. If it fails right after that, today's approval is gone too, and it says so.
 
 **What ends a signed approval.** For certain: `sudo xcrun mcp-server deny <id>`, `clear-permissions` and `reset-all`. Only expected, from what Apple's service writes down: a new version of the helper, a renewed certificate of the same team, or an update of Xcode or macOS doesn't end it. What happens when the certificate runs out isn't known.
 

@@ -13,7 +13,8 @@ What it does, in this order. Before step 3 nothing of the crew's has changed:
   2. asks for the password
   3. puts the signed one in its place, and keeps the one from before beside it
   4. allows the signed helper and the crew's own copy of the app, both for good
-  5. restarts Apple's service, and checks that both are written down as lasting and that the helper opens the project
+  5. restarts Apple's service, and checks that the helper opens the project, that no end is written down for either, and that
+     Apple's own log says "always" for both. If Apple's words are unknown, it says NOT SURE and what to look at
 
 If anything fails after step 3, it puts the helper from before back, whose approval of 24 hours wasn't touched, and takes
 the new approval away. It keeps the seat for Xcode from the start to the end, and doesn't start while somebody has it.
@@ -47,7 +48,12 @@ from helper_client import Helper, HelperError, SeatTaken  # noqa: E402
 SECURITY = ["/usr/bin/security"]
 KIND = "Apple Development"
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-FAILURES = (Stopped, HelperError, build_helper.SettingsError, seat.NotClean, OSError, ValueError, subprocess.SubprocessError)
+
+
+def in_words(error):
+    """What the owner reads. An error that nobody thought of keeps its kind, for the crew."""
+    ours = (Stopped, HelperError, build_helper.SettingsError, seat.NotClean, OSError)
+    return str(error) if isinstance(error, ours) else f"Something unforeseen happened ({type(error).__name__}: {error})."
 
 
 def say(what):
@@ -140,7 +146,8 @@ class Swap:
     def back(self):
         if self.unfinished():
             was = build_helper.record(self.copy)["was"]
-            os.replace(self.before, self.copy.helper)
+            if self.before.exists():        # not when an earlier try to put it back was cut off right after this
+                os.replace(self.before, self.copy.helper)
             if was:
                 write(self.copy.record, json.dumps(was) + "\n")
             else:
@@ -148,12 +155,19 @@ class Swap:
         self.before.unlink(missing_ok=True)     # two names of the same file stay two when one is renamed to the other
 
     def done(self, unsigned):
+        """With the record written, all of it counts. What comes after that can't fail any more."""
         if unsigned:
             write(self.copy.record, json.dumps({"helper": [build_helper.fingerprint(self.copy.helper.read_bytes())],
                                                 "unsigned": unsigned}) + "\n")
         else:
             self.copy.record.unlink(missing_ok=True)
-        self.before.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            self.before.unlink(missing_ok=True)
+
+
+def nothing_stops_it():
+    for number in SIGNALS:
+        signal.signal(number, signal.SIG_IGN)
 
 
 def ours(data, copy, team):
@@ -178,13 +192,13 @@ def put_back(copy, swap, team, folder_changed):
         # Was the one from before signed too? Then it needs that same approval.
         signed = bool((build_helper.record(copy) or {}).get("was"))
         typed = [] if signed else take_away(copy, team)
-    except FAILURES as error:
-        say(f"- The new approval couldn't be looked at: {error}")
+    except Exception as error:
+        say(f"- The new approval couldn't be looked at: {in_words(error)}")
     try:
         swap.back()
         server("stop")
-    except FAILURES as error:
-        say(f"- The helper from before couldn't be put back: {error} Tell the crew. Nobody can use Xcode until then.")
+    except Exception as error:
+        say(f"- The helper from before couldn't be put back: {in_words(error)} Tell the crew. Nobody can use Xcode until then.")
         return
     say("- The helper from before is in its place again.")
     if typed:
@@ -206,8 +220,8 @@ def put_back(copy, swap, team, folder_changed):
         say("- Its approval from before is still there. Trying it, which takes a minute or two.")
         approve.check(copy)
         server("stop")
-    except FAILURES as error:
-        say(f"- It couldn't be shown that the helper from before still works: {error} Tell the crew before they go on.")
+    except Exception as error:
+        say(f"- It couldn't be shown that the helper from before still works: {in_words(error)} Tell the crew before they go on.")
         return
     until = [end for ends in given if None not in ends for end in [max(ends)]]
     say("- It works" + (f", until {approve.clock(min(until))}" if until else "") + ". The crew can go on as before.")
@@ -280,14 +294,20 @@ def sign_it(settings, copy, undo):
         helper.close()
     works(copy, 5)
     approve.check_permissions(copy, "now", team)
-    data = status()
-    if not all(approve.good(found, True) for found in (approve.of_the_helper(data, copy, team), approve.of_the_folder(data, copy))):
-        raise Stopped("It works, but Apple's service doesn't have both approvals as lasting.")
+    unsure = approve.doubt(copy, team)
     if build_helper.problem(copy):
         raise Stopped("The helper changed meanwhile.")
+    shown = server("status")[1].replace(team, "(your own team)").rstrip() if unsure else ""
+    nothing_stops_it()      # from here on it's done, and a closed window must not take half of it back
     swap.done(mark)
     undo.clear()
-    return ("\nAll done. The signed helper is in its place, and Apple's approval for it and for the crew's own copy of the app has "
+    if unsure:
+        return 1, (f"\nNOT SURE. The signed helper is in its place, and the crew can use it now. But nobody can tell yet whether "
+                   f"Apple's approval lasts. {unsure}\nThis is what Apple's service says now:\n\n{shown}\n\nShow this to the "
+                   "crew. Tomorrow at this time, look again with: xcrun mcp-server status\nIf the helper and the crew's copy are "
+                   "still listed then and the crew can still draw pictures, it lasts. If not, --back returns to the approval for "
+                   "24 hours.")
+    return 0, ("\nAll done. The signed helper is in its place, and Apple's approval for it and for the crew's own copy of the app has "
             "no end date. You don't need to do this every day any more.")
 
 
@@ -327,9 +347,10 @@ def back_to_strict(settings, copy, undo):
     found = approve.of_the_helper(data, copy), approve.of_the_folder(data, copy)
     if not all(approve.good(one, False) and None not in map(approve.ends, one) for one in found):
         raise Stopped("It works, but Apple's service doesn't have both approvals for another 24 hours.")
+    nothing_stops_it()
     undo.clear()
     end = approve.clock(min(map(approve.ends, found[0] + found[1])))
-    return (f"\nAll done. The unsigned helper is back, and is allowed until {end}. "
+    return 0, (f"\nAll done. The unsigned helper is back, and is allowed until {end}. "
             "After that, run approve.py once for each day of pictures.")
 
 
@@ -351,11 +372,10 @@ def main(argv=None):
                 raise Stopped("The crew is using Xcode right now, or waits for it. Nothing was changed. Try again later.")
             try:
                 before = {number: signal.signal(number, stop) for number in SIGNALS}
-                done = (back_to_strict if args.back else sign_it)(args.settings, copy, undo)
-            except FAILURES as error:
-                for number in SIGNALS:      # nothing stops it from putting things back
-                    signal.signal(number, signal.SIG_IGN)
-                why = "Somebody took the seat for Xcode in between." if isinstance(error, SeatTaken) else error
+                code, done = (back_to_strict if args.back else sign_it)(args.settings, copy, undo)
+            except Exception as error:      # also one that nobody thought of, or the helper from before wouldn't come back
+                nothing_stops_it()
+                why = "Somebody took the seat for Xcode in between." if isinstance(error, SeatTaken) else in_words(error)
                 say(f"\nNOT DONE. {why}")
                 if not undo:
                     say("The helper is the same one as before.")
@@ -367,11 +387,11 @@ def main(argv=None):
                 subprocess.run([*approve.SUDO, "-k"])       # the password isn't remembered for the next command
                 for number, was in before.items():
                     signal.signal(number, was)
-    except FAILURES as error:
-        say(f"\nNOT DONE. {error}")
+    except Exception as error:
+        say(f"\nNOT DONE. {in_words(error)}")
         return 1
     say(done)
-    return 0
+    return code
 
 
 if __name__ == "__main__":

@@ -17,7 +17,9 @@ lasts for another 24 hours. Both permissions end by themselves then.
 This is for the unsigned helper. A signed one has sign_helper.py (D-089).
 """
 
+import hashlib
 import json
+import re
 import subprocess
 import sys
 import time
@@ -26,6 +28,7 @@ from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_helper  # noqa: E402
+import seat  # noqa: E402
 from helper_client import Helper, HelperError, SeatTaken  # noqa: E402
 
 SERVER = ["/usr/bin/xcrun", "mcp-server"]
@@ -35,6 +38,10 @@ ANSWER = 50             # seconds
 ASKED = 60              # seconds it gets to say how it is
 FRESH = 23 * 3600       # a permission that lasts at least this many seconds from now was just given
 APPLES_ZERO = 978307200         # Apple counts seconds from 2001, everybody else from 1970
+KNOWN = {"id", "trust", "signed", "teamIdentifier", "signingIdentifier", "subtreeRoot", "expiration"}    # in what lasts
+# In Apple's own log, for one permission: what is said when the helper gets in, and when the folder is allowed
+LETS_IN = r"agent access permitted \(([^)]*)\) \| grant: %s\b"
+ALLOWS = r"folder (?:allowed|approved) \(([^)]*)\).* \| grant: %s\b"
 XCODE = "/Applications/Xcode.app/Contents/MacOS/Xcode"
 
 
@@ -42,8 +49,9 @@ class Stopped(Exception):
     """What the owner reads when it can't go on."""
 
 
-def server(*command, sudo=False, seconds=None):
-    done = subprocess.run([*(SUDO if sudo else []), *SERVER, *command], stdout=subprocess.PIPE, text=True, timeout=seconds)
+def server(*command, sudo=False, seconds=None, stderr=None):
+    done = subprocess.run([*(SUDO if sudo else []), *SERVER, *command], stdout=subprocess.PIPE, stderr=stderr, text=True,
+                          timeout=seconds)
     return done.returncode, done.stdout
 
 
@@ -113,10 +121,14 @@ def permissions(data):
 
 
 def of_the_helper(data, copy, team=None):
-    """What Apple's service has written down for the helper that is there now: signed with a team, or not."""
+    """What Apple's service has written down for the helper that is there now: signed with a team, or not. Then it's about
+    exactly this content, so one for an older build isn't meant."""
     team = team or build_helper.team_of(copy.helper)
-    return [entry for entry in permissions(data) if isinstance(entry, dict)
-            if (is_the_signed_helper(entry, copy, team) if team else is_the_unsigned_helper(entry, copy))]
+    if team:
+        return [entry for entry in permissions(data) if is_the_signed_helper(entry, copy, team)]
+    now = hashlib.sha256(copy.helper.read_bytes()).hexdigest()
+    return [entry for entry in permissions(data) if isinstance(entry, dict) and is_the_unsigned_helper(entry, copy)
+            and set(under_name(entry, "sha256")) <= {now}]
 
 
 def of_the_folder(data, copy):
@@ -124,7 +136,7 @@ def of_the_folder(data, copy):
 
 
 def ends(entry):
-    """When a permission ends, in seconds since 1970. None when it lasts."""
+    """When a permission ends, in seconds since 1970. None when no end is named, which doesn't prove that it lasts."""
     found = [value for value in under_name(entry, "expiration") if value is not None]
     if not found:
         return None
@@ -134,8 +146,57 @@ def ends(entry):
 
 
 def good(found, lasting):
-    """Whether one of these permissions lasts, or lasts for another 24 hours."""
-    return any(end is None or not lasting and end >= time.time() + FRESH for end in map(ends, found))
+    """Whether one of these permissions has another 24 hours to go. lasting: whether one has no end that is named. Only
+    doubt() says whether that one really lasts."""
+    return any(end is None if lasting else end is not None and end >= time.time() + FRESH for end in map(ends, found))
+
+
+def has_an_end(found, what):
+    """Without one, nobody can say how long an unsigned helper is allowed."""
+    if any(ends(entry) is None for entry in found):
+        raise Stopped(f"Apple's service names no end for {what}, so this can't tell how long that counts. Nothing says that it "
+                      "lasts. Look at it with: xcrun mcp-server status")
+
+
+def apples_log():
+    """What Apple's service and its command wrote about permissions in the last 24 hours. Nothing if it can't be read."""
+    try:
+        said = server("show-logs", seconds=ASKED, stderr=subprocess.DEVNULL)[1].strip().splitlines()
+        path = Path(said[-1])
+        text = path.read_text(errors="replace")
+        if path.parent.name == "XcodeService" and path.suffix == ".log":
+            path.unlink()       # it was only made for this
+        return text
+    except (OSError, IndexError, subprocess.TimeoutExpired):
+        return ""
+
+
+def doubt(copy, team):
+    """Why nobody can be sure that both permissions last, or "". Two things of Apple's have to agree: what is written down
+    names no end and nothing unknown, and the log says "always" for exactly these two. One that plainly ends is an error."""
+    data, log = status(), apples_log()
+    for found, what, words, always in (
+            (of_the_helper(data, copy, team), "the helper", LETS_IN, "already approved, always allow"),
+            (of_the_folder(data, copy), "the crew's copy of the app", ALLOWS, "always")):
+        open_end = [entry for entry in found if ends(entry) is None]
+        if not open_end:
+            raise Stopped(f"It works, but Apple's service doesn't allow {what} for good.")
+        names = {key for entry in open_end for key in keys(entry)}
+        said = [one for entry in open_end for one in re.findall(words % re.escape(str(entry.get("id"))), log)[-1:]]
+        if any(re.search(r"\buntil\b|\bhours?\b", one) for one in said):
+            raise Stopped(f"It works, but Apple's log says that {what} is only allowed for a time: {', '.join(said)}.")
+        if names - KNOWN:
+            return f"Apple's service says something new about {what}: {', '.join(sorted(names - KNOWN))}."
+        if always not in said:
+            return f"Apple's log doesn't say \"{always}\" for {what}" + (f", but \"{said[-1]}\"." if said else ".")
+    return ""
+
+
+def keys(entry):
+    """Every name in an entry, however deep."""
+    if isinstance(entry, dict):
+        return set(entry).union(*map(keys, entry.values()))
+    return set().union(*map(keys, entry)) if isinstance(entry, list) else set()
 
 
 def clock(when):
@@ -221,6 +282,8 @@ def allow_folder(copy, lasting=False):
         found = of_the_folder(status(), copy)
         if good(found, lasting):
             return
+        if not lasting:
+            has_an_end(found, "the folder")
         deny(found, "the folder")       # the older one stood in the way
     raise Stopped("Apple's service allowed the folder, but not for the time that was asked.")
 
@@ -230,18 +293,23 @@ def renew(helper, copy, team=None):
     counts, so an older one goes first. Without that this looked done and wasn't (D-089)."""
     lasting = bool(team)
     old = of_the_helper(status(), copy, team)
+    if not lasting:
+        has_an_end(old, "the helper")
     if old and not good(old, lasting):
         deny(old, "the helper")
         server("stop")      # it may still remember the one from before
+    else:
+        old = []
     try:
-        if not good(of_the_helper(status(), copy, team), lasting):
-            approve(helper, copy, team)
+        approve(helper, copy, team)     # returns at once when it's allowed already
         found = of_the_helper(status(), copy, team)
+        if not lasting and found and not good(found, False):
+            has_an_end(found, "the helper")
         if not good(found, lasting):
             raise Stopped("The helper was let in, but Apple's service didn't write down " + (
                 "a lasting approval." if lasting else "another 24 hours for it."))
     except (Stopped, HelperError) as error:
-        if old:
+        if old and not of_the_helper(status(), copy, team):
             raise Stopped(f"{error} The approval from before is gone too, so the crew can't draw pictures until this has "
                           "worked. Run it again.") from None
         raise
@@ -296,9 +364,25 @@ def main(argv=None):
     if len(arguments) != 1:
         print(__doc__)
         return 2
+    try:
+        return with_first_place(arguments[0])
+    except (Stopped, HelperError, build_helper.SettingsError, OSError) as error:
+        print(f"\nNot done yet. {error}", file=sys.stderr)
+        return 1
+
+
+def with_first_place(settings):
+    """The owner's command, while nobody of the crew gets the seat between its steps."""
+    copy = build_helper.load(settings)
+    with seat.ahead_of_all(copy.folder) as mine:
+        if not mine:
+            raise Stopped("The crew is using Xcode right now, or waits for it. Try again later.")
+        return allow(copy)
+
+
+def allow(copy):
     helper = None
     try:
-        copy = build_helper.load(arguments[0])
         if not sys.stdin.isatty():
             raise Stopped("Run this in a terminal, because macOS asks for your password there.")
         check_files(copy)

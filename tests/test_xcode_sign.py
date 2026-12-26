@@ -60,8 +60,13 @@ def me(data):
     if sha(helper) in data["signed"] and not mode("sees-no-signature"):
         return dict(signed=dict(teamIdentifier={team!r}, signingIdentifier="crewcontrol.xcode-helper"))
     return dict(unsigned=dict(path=helper, sha256=sha(helper)))
+def tell(words, one):
+    with open(here + "/log", "a") as file:
+        file.write("x | " + words + " | grant: " + one["id"] + (" | via: y" if "folder" in words else "") + "\\n")
+def how(end):
+    return "always" if not end else "24 hours"
 def same(one, other):
-    strip = lambda trust: {{kind: {{k: v for k, v in facts.items() if k != "expiration"}} for kind, facts in trust.items()}}
+    strip = lambda trust: {{kind: {{k: v for k, v in facts.items() if k not in ("expiration", "validUntil")}} for kind, facts in trust.items()}}
     return strip(one) == strip(other)
 
 if words[0] == "codesign":
@@ -100,6 +105,13 @@ elif words[0] == "server":
         if words[0] == "stop":
             data["pending"] = []
             sys.exit()
+        if words[0] == "show-logs":
+            os.makedirs(here + "/XcodeService", exist_ok=True)
+            path = here + "/XcodeService/all.log"
+            with open(path, "w") as file:
+                file.write("" if mode("no-log") else open(here + "/log").read().replace("always", "for ever" if mode("other-words") else "always"))
+            print("collecting\\n" + path)
+            sys.exit()
         if not sudo:
             sys.exit(1)
         end = {{}} if "--always" in words else dict(expiration=now + 86400)
@@ -111,6 +123,11 @@ elif words[0] == "server":
                 sys.exit(1)
             if mode("keeps-the-older-folder") and data["folders"]:
                 sys.exit()
+            tell("folder allowed (" + how(end) + "): " + words[1], dict(id="F%d" % data["count"]))
+            if mode("renamed-end"):
+                end = dict(validUntil=now + 86400)
+            if mode("no-end"):
+                end = {{}}
             data["folders"] = [dict(id="F%d" % data["count"], subtreeRoot=words[1], **end)]
         elif words[0] == "deny":
             if mode("deny-fails"):
@@ -121,6 +138,10 @@ elif words[0] == "server":
             asked = [one for one in data["pending"] if one["id"] == words[1]]
             if not asked or mode("no-approval") or "unsigned" in asked[0]["trust"] and "--always" in words:
                 sys.exit(1)
+            if mode("renamed-end"):
+                end = dict(validUntil=now + 86400)
+            if mode("no-end"):
+                end = {{}}
             for kind, facts in asked[0]["trust"].items():
                 data["agents"].append(dict(id=words[1], trust={{kind: dict(facts, **end)}}))
             data["pending"] = []
@@ -134,7 +155,10 @@ else:       # Apple's connection, started by the helper
                 now = time.time() - 978307200
                 with known() as data:
                     mine = me(data)
-                    if any(same(one["trust"], mine) and counts(one, end_of(one)) for one in data["agents"]):
+                    allowed = [one for one in data["agents"] if same(one["trust"], mine) and counts(one, end_of(one))]
+                    if allowed:
+                        tell("agent access permitted (already approved, " + ("always allow" if end_of(allowed[-1]) is None and not
+                             mode("log-says-until") else "until 2030-01-01T00:00:00-0500") + ")", allowed[-1])
                         break
                     if not any(same(one["trust"], mine) for one in data["pending"]):
                         data["count"] += 1
@@ -184,6 +208,7 @@ class Signing(unittest.TestCase):
         self.copy.helper.chmod(0o500)
         self.secret().unlink(missing_ok=True)
         self.mode("")
+        (self.folder / "log").touch()
         self.identities(f'  1) {NAME} "{sign_helper.KIND}: A Person (X)"')
         self.left = 5 * 3600        # today's approval has some hours to go
         end = time.time() - approve.APPLES_ZERO + self.left
@@ -306,7 +331,7 @@ class Signing(unittest.TestCase):
         for word, why, first in (("key-refused", "wasn't signed", "sign"), ("wrong-certificate", "not in the way", "sign"),
                                  ("wrong-password", "password", "password"), ("no-approval", "wasn't allowed", ""),
                                  ("sees-no-signature", "doesn't see", ""), ("a-day-at-most", "lasting", ""),
-                                 ("no-lasting-folder", "folder wasn't allowed", ""), ("signed-opens-nothing", "didn't open", "")):
+                                 ("log-says-until", "only allowed for a time", ""), ("no-lasting-folder", "folder wasn't allowed", ""), ("signed-opens-nothing", "didn't open", "")):
             with self.subTest(word=word):
                 self.doCleanups()
                 self.setUp()
@@ -387,6 +412,88 @@ class Signing(unittest.TestCase):
             self.run_it()
         self.assertEqual(self.copy.helper.read_bytes(), self.unsigned)
         self.assertIsNone(build_helper.problem(self.copy))
+        self.signed()
+
+    def test_a_stop_at_the_very_end_changes_nothing_any_more(self):
+        for moment in ("before", "after"):
+            with self.subTest(moment=moment):
+                self.doCleanups()
+                self.setUp()
+                real = sign_helper.Swap.done
+
+                def done(swap, unsigned):
+                    if moment == "before":
+                        os.kill(os.getpid(), signal.SIGINT)
+                    real(swap, unsigned)
+                    os.kill(os.getpid(), signal.SIGHUP)
+                with mock.patch.object(sign_helper.Swap, "done", done):
+                    self.signed()
+                self.assertNotIn("before is in its place", self.said)
+                self.assertTrue([one for one in self.knows()["agents"] if "signed" in one["trust"]])
+                self.assertTrue(build_helper.belongs(self.copy))
+
+    def test_an_error_nobody_thought_of_puts_everything_back(self):
+        with mock.patch.object(approve, "allow_folder", mock.Mock(side_effect=KeyError("new"))):
+            self.assertEqual(self.run_it(), 1)
+        self.assertIn("unforeseen", self.said)
+        self.assertIn("The crew can go on as before", self.said)
+        self.as_before()
+
+    def test_never_done_when_apples_words_are_unknown(self):
+        for word in ("renamed-end", "other-words", "no-log"):
+            with self.subTest(word=word):
+                self.doCleanups()
+                self.setUp()
+                self.mode(word)
+                self.assertEqual(self.run_it(), 1)
+                self.assertNotIn("All done", self.said)
+                self.assertIn("NOT SURE", self.said)
+                self.assertIn("xcrun mcp-server status", self.said)
+                self.assertTrue(build_helper.belongs(self.copy))        # it works, so it stays
+                self.assertFalse("was" in build_helper.record(self.copy))
+                self.mode("")
+        self.assertFalse(list((self.folder / "XcodeService").iterdir()))
+
+    def test_a_missing_end_is_an_error_for_the_unsigned_helper(self):
+        for word in ("no-end", "renamed-end"):
+            with self.subTest(word=word):
+                self.doCleanups()
+                self.setUp()
+                self.mode(word)
+                self.assertEqual(self.run_it(command=approve), 1)
+                self.assertIn("names no end", self.said)
+                self.assertNotIn("All done", self.said)
+        self.assertEqual(self.run_it("--back"), 1)
+        self.assertNotIn("All done", self.said)
+        self.setUp()
+        data = self.knows()
+        del data["agents"][0]["trust"]["unsigned"]["expiration"]
+        self.say(**data)
+        self.assertEqual(self.run_it(command=approve), 1)
+        self.assertEqual([one["id"] for one in self.knows()["agents"]], ["A0"])     # and nothing is taken away for that
+
+    def test_an_approval_of_an_older_build_isnt_taken_for_this_ones(self):
+        data = self.knows()
+        old = data["agents"][0]["trust"]["unsigned"]
+        old["expiration"] += DAY
+        old["sha256"] = "0" * 64
+        self.say(**data)
+        self.assertEqual(self.run_it(command=approve), 0, self.said)
+        self.assertEqual([one["trust"]["unsigned"]["sha256"] for one in self.knows()["agents"]],
+                         ["0" * 64, build_helper.fingerprint(self.unsigned)])
+
+    def test_the_unsigned_command_waits_for_nobody_and_disturbs_nobody(self):
+        with seat._line(self.folder) as line:
+            place = seat.heavy_run.take(line / "2-1-1.wait")
+        with place, contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(approve.main([str(self.settings)]), 1)
+        self.assertIn("waits for it", said.getvalue())
+        self.assertEqual(self.typed(), [])
+
+    def test_putting_back_that_was_cut_off_can_be_done_again(self):
+        self.cut_off("renew")
+        swap = sign_helper.Swap(self.copy)
+        os.replace(swap.before, self.copy.helper)       # and the power goes again
         self.signed()
 
     # it doesn't start

@@ -55,7 +55,7 @@ DEFAULT_MODELS = {
     "builder": "claude sonnet medium",
     "reviewer": "claude claude-opus-5-6 high",
     "reader_correctness": "codex gpt-6.3-astra medium",
-    "reader_tests": "claude claude-sonnet-5-6 medium",
+    "reader_tests": "claude claude-sonnet-5-6 low",
     "reader_maintainability": "claude claude-sonnet-5-6 low",
     "reader_design": "claude claude-sonnet-5-6 medium",
     "reader_security": "claude claude-sonnet-5-6 medium",
@@ -67,6 +67,9 @@ DEFAULT_WORKERS = {size: "claude claude-opus-5-6 medium" for size in SIZES}
 WORKER = "builder_worker"
 # The Reviewer's read-only specialists. Each has a guide in bots/reviewer/readers/.
 READERS = tuple(role for role in DEFAULT_MODELS if role.startswith("reader_"))
+
+# There while the Xcode lock is on (xcode_turn/switch.py, D-084). A Codex outside the fence would keep the seat closed.
+XCODE_LOCK = Path.home() / ".crewcontrol" / "xcode" / "on"
 
 # Which roles each crew can start. The first one is the default for `check`.
 CREW_ROLES = {
@@ -118,7 +121,8 @@ PROFILE_KEYS = {
     "spend": {"plan_usage_cap_percent", "stale_after_seconds"},
     "limits": {"max_builders", "max_open_prs", "max_review_rounds", "max_ci_attempts",
                "max_heavy_runs", "stall_minutes"},
-    "models": set(DEFAULT_MODELS) | {"builder_workers"},
+    "models": set(DEFAULT_MODELS) | {"builder_workers", "with_xcode_lock"},
+    "models.with_xcode_lock": set(READERS),
     "models.builder_workers": set(SIZES),
     "merge": {"who_merges"},
     "branches": set(DEFAULT_BRANCHES),
@@ -320,8 +324,9 @@ def parse_model(value, where):
     return Model(agent, name, effort)
 
 
-def parse_profile(data):
-    """Validate a profile dict (from TOML) and return a Profile. Raises PolicyError."""
+def parse_profile(data, xcode_lock=False):
+    """Validate a profile dict (from TOML) and return a Profile. Raises PolicyError.
+    xcode_lock: the readers in [models.with_xcode_lock] stand in for the usual ones."""
     _table(data, "")
     for key in ("project", "paused", "crews", "spend", "limits"):
         if key not in data:
@@ -344,6 +349,11 @@ def parse_profile(data):
               for role, default in DEFAULT_MODELS.items()}
     workers = {size: parse_model(workers_in.get(size, DEFAULT_WORKERS[size]),
                                  f"models.builder_workers.{size}") for size in SIZES}
+
+    stand_ins = {role: parse_model(value, f"models.with_xcode_lock.{role}") for role, value in
+                 _table(models_in.get("with_xcode_lock", {}), "models.with_xcode_lock").items()}
+    if xcode_lock:
+        models |= stand_ins
 
     if isinstance(data["spend"], dict) and "monthly_cap_usd" in data["spend"]:
         raise PolicyError("The monthly dollar limit was dropped: delete monthly_cap_usd from [spend]")
@@ -455,7 +465,8 @@ def parse_profile(data):
     )
 
 
-def load_profile(path):
+def load_profile(path, xcode_lock=None):
+    """The profile, with the models that count now. xcode_lock: None looks whether the lock is on."""
     try:
         with open(path, "rb") as source:
             data = tomllib.load(source)
@@ -465,7 +476,7 @@ def load_profile(path):
         raise PolicyError("Profile isn't plain text (UTF-8)") from None
     except (ValueError, RecursionError) as error:       # also endless nesting
         raise PolicyError(f"Profile is not valid TOML ({error})") from None
-    return parse_profile(data)
+    return parse_profile(data, XCODE_LOCK.exists() if xcode_lock is None else xcode_lock)
 
 
 # ---------------------------------------------------------------- snapshot
