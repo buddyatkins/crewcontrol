@@ -1198,6 +1198,37 @@ Not proven yet: all of it with the real Orca and the real Codex. Tested with a s
 
 Affects: `xcode_turn/codex`, `xcode_turn/codex_agents.py`, `xcode_turn/seat.py`. Extends D-081.
 
+### D-084 · The crew's own Claude agents carry the fence and the block rules, and the app stays as it is
+Accepted, built and not switched on · 2026-12-26 · Architect
+
+The block rules for Xcode were first meant for the app's own settings. There they would count for the owner's chats in the app's folder too. Now the crew gives them, together with the fence, only to its own Claude agents. No setting of Orca changes.
+
+- **Where they are.** Claude reads `.claude/settings.local.json` in the folder it works in. The crew writes that file into each worker's own workspace and each bot's own folder: the rules of `bots/shared/xcode-rules.json`, and `xcode_turn/crew_shell` as the program that every shell command goes through. Git never sees the file. The app's main folder is refused.
+- **Before the worker starts.** `xcode_turn/workspace.py new` lets Orca make the workspace without an agent, writes the file, and prints the path. Then the worker is started there, with `--keep-open`, because otherwise a worker in a workspace that was there already closes when it's done. `--worktree new-child` does both at once, so its worker would start without the fence.
+- **Proven again at every seat.** Before each turn, and after it, the seat looks at every Claude that runs in a crew folder. While one lacks a rule or the fence, was told not to read that file, or has another program set above it, nobody gets the seat. It isn't stopped, and the message asks nobody to end it.
+- **The door asks macOS** whether its caller is inside a fence. A caller that isn't gets nothing, and neither does work that didn't come through the door. The mark `CREW_FENCED` alone isn't enough.
+- **One switch.** `crew_shell` uses the fence only while the file `on` exists. A chat that is open keeps the setting until it starts again, even after the file was taken out. So taking `on` away frees all of them at once.
+- **One command for all of it:** `xcode_turn/switch.py`, with `look`, `on`, `try` and `off`. `on` refuses while something is in the way, and takes everything back if it fails halfway. `try` proves the lock in every bot's folder and every workspace of the app, with commands that only print a version or help.
+
+**Switching it on** is step 2 of D-082. `switch.py on` makes the list of folders, the settings, the door and both files. The new souls have to be installed before.
+
+**Undoing it** is step 2 there too: `switch.py off`. The souls and the lines in `worker.md` can stay, because they go by the file `on`. Don't move or delete this folder while a chat from that time is still open: its commands go through `crew_shell`.
+
+**Until Codex has its starter (D-083)** no role in the app's profile may be on Codex, and `switch.py on` checks that. A Codex of the crew would keep the seat closed as long as it's open. So does any Codex chat of the owner's in Orca, because Orca starts those in a way that doesn't tell which folders they work in. That is safe, but Xcode work waits meanwhile.
+
+Rejected:
+- **The rules in the app's own settings.** They would bind the owner's chats too.
+- **Another command for Claude in Orca's settings,** as for Codex. It isn't needed, and it would touch every chat of the owner's.
+- **Only the rules, without the fence.** They judge the words of a command, so a script gets round them.
+
+What changes for the owner: a Claude chat of their own in one of the app's *workspaces* counts as the crew's. One in the app's main folder doesn't.
+
+And macOS may say once that a background item was added: that's the door. It's in the Mac's list of things to start at login, so that it's there after a restart. It runs nothing until a crew command asks for it.
+
+Tried with the real Claude Code 2.1.355: which of the files counts in a worktree, that the main folder isn't affected, and that an open chat follows a change within 3 seconds, and that the rules and the fence refuse Xcode's tools. Tried with the real Orca: making a workspace without an agent. Not tried: a real Orca worker in such a workspace, all of it switched on, and the door after a restart of the Mac.
+
+Affects: `xcode_turn/claude_agents.py`, `crew_shell`, `workspace.py`, `switch.py`, `seat.py`, `door.py` and `turn.py`, `xcode_mark.py`, `heavy_run.py`, `local_checks.py`, `bots/shared/xcode-rules.json`, `worker.md`, and the instructions of the Architect, Builder, Release and Reviewer. Extends D-081 to D-083.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

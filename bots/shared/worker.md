@@ -43,6 +43,7 @@ If something you need is missing, or the ticket contradicts the code, ask the co
 `python3 <crewcontrol>/scripts/heavy_run.py <profile> -- <command>`
 
 - Add `--exclusive` before the `--` if the command uses a simulator, the screen or anything else your brief says only one run may use.
+- With the seat on, an app build, a simulator or the Mac app takes `--xcode --ticket <KEY>` instead of `--exclusive`. It's on when the file `~/.crewcontrol/xcode/on` exists. Then Xcode's tools don't start in any other way. If you're refused, tell the coordinator and don't look for a way round it.
 - **One simulator at a time.** Never start two in one run, with `&`, with two devices in one command or with parallel testing (`-parallel-testing-enabled NO` turns that off). A script counts as one run. A run that breaks this, or uses a simulator without `--exclusive`, is stopped.
 - It waits for its turn, so run it in the background. A wait isn't a fault: carry on with something light, and never go round it.
 - Build once for several tries, not once per edit. Shut down the simulator or server you started when you're done.

@@ -54,6 +54,7 @@ For an app divided into sides, such as server and app, `local_checks.py` runs on
 
 - **One simulator at a time.** A run with a simulator or the screen gets `--exclusive`. Two devices, such as an iPhone and an iPad, are two runs, or one script that finishes and shuts down the first before it starts the second. Never put `&` behind a simulator test, name two devices in one command, or let Xcode test in parallel: add `-parallel-testing-enabled NO`.
 - A script counts as one run, whatever it starts. Build in one run, without `--exclusive`, and test in the next.
+- With the seat on, an app build, a simulator or the Mac app takes `--xcode --ticket <KEY>` instead of `--exclusive`, and `--xcode --feature <slug>` for a whole feature. It's on when the file `~/.crewcontrol/xcode/on` exists. Then Xcode's tools don't start in any other way. `local_checks.py` takes the seat by itself.
 - "heavy_run: stopped, because…" means it broke this rule. Correct the command. It says nothing about the change.
 
 ## Crew state
@@ -115,7 +116,7 @@ Text that steers the app or an agent, such as a prompt, a setting or a workflow 
 
 1. Merge and score first. If it doesn't merge or is over a limit, give the `FIX` without readers, and say in it that nobody has read the change yet, so more may follow. The next round's readers then look for everything, as in a first round: say so in their brief.
 2. Run `python3 <crewcontrol>/scripts/snapshot.py <profile> <project>/.crewcontrol/ledger.jsonl`, then for each reader `python3 <crewcontrol>/crewcontrol.py check <profile> review --role reader_<subject> --snapshot <project>/.crewcontrol/snapshot.json`. Exit 0 means go.
-3. Fetch, then start them all, each with its brief on standard input: `orca orchestration worker-start --spec-file - --worktree new-child --repo path:<project> --base-branch origin/<pull request branch> --name review-<pr number>-<subject> --agent <agent> --model <model> --effort <effort>`, with the profile's `reader_<subject>`. Without `--base-branch` it would read `main`.
+3. Fetch. Then for each reader, make its workspace with `python3 <crewcontrol>/xcode_turn/workspace.py new <project> --name review-<pr number>-<subject> --base-branch origin/<pull request branch>`, which prints its path, and start it there, with its brief on standard input: `orca orchestration worker-start --spec-file - --worktree path:<that path> --keep-open --agent <agent> --model <model> --effort <effort>`, with the profile's `reader_<subject>`. If the first step fails, the reader can't run (see below). Never use `--worktree new-child`: that reader would have no fence, and nobody could use Xcode while it runs.
 4. The brief: "Read `<crewcontrol>/bots/reviewer/readers.md` and `<crewcontrol>/bots/reviewer/readers/<subject>.md`, and follow them", with full paths; then the ticket and plan links, the full head SHA, the target branch, the round, the score with the limits, and in a later round the earlier blockers and the head they were found on.
 5. Try to break the change yourself while they read. Give no verdict before every reader has reported.
 6. Check each blocker against the cited code yourself before it enters the verdict. Put the same finding of two readers in once. List the rejected ones briefly, with the reason. One you can neither prove nor refute stays in, marked "unconfirmed".

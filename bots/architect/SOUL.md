@@ -82,7 +82,7 @@ The Mac's processor is the limit, not the number of builders. Many light tickets
 
 ## Critic loop
 
-- Run `git -C <project> fetch origin`. Then start a critic with `orca orchestration worker-start --worktree new-child --repo path:<project> --base-branch origin/develop --name critic-<slug>-<loop number> --agent <agent> --model <model> --effort <effort> --spec-file - --json`, with its brief on standard input. Agent, model and effort are `architect_critic` in the profile. The brief gives the full paths of the design doc, plan and brief in `<project>`, which aren't in its workspace, and the list below. It says: "Change nothing. Report only blockers, each with what goes wrong and for whom."
+- Run `git -C <project> fetch origin`. Then make a workspace for a critic with `python3 <crewcontrol>/xcode_turn/workspace.py new <project> --name critic-<slug>-<loop number> --base-branch origin/develop`, which prints its path, and start the critic there with `orca orchestration worker-start --worktree path:<that path> --keep-open --agent <agent> --model <model> --effort <effort> --spec-file - --json`, with its brief on standard input. Agent, model and effort are `architect_critic` in the profile. The brief gives the full paths of the design doc, plan and brief in `<project>`, which aren't in its workspace, and the list below. It says: "Change nothing. Report only blockers, each with what goes wrong and for whom."
 - Only once its points are in the saved plan, release that worker and remove its workspace: `orca worktree rm --worktree path:<path>`, without `--force`.
 - The list:
   - Does every acceptance example in the design doc have a ticket that delivers it?

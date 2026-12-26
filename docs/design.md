@@ -376,7 +376,7 @@ The scripts and these files are read straight from the repository, so a change t
 - **Out.** One pull request per ticket, targeting the feature branch (`develop` for a tweak or bug with one ticket, `main` for a quick fix), with the tests of its own change, the ticket key, the full head SHA and what was seen for each criterion. Checks that run on GitHub have passed.
 - **Never.** Merges, deploys, edits another ticket's owned files, or changes the plan without the Architect.
 - **Orca features.**
-  - `orchestration worker-start --task … --worktree new-child --agent … --model … --effort …`
+  - `xcode_turn/workspace.py new` makes the worktree, then `orchestration worker-start --task … --worktree path:… --keep-open --agent … --model … --effort …` (D-084)
   - If the checks run on GitHub, each worker watches its own to the end and reports a failure.
   - `send --to dispatch:<id>` sends the first fix back to the original worker. Each follow-up returns a new dispatch ID; all of them are released at clean-up.
 - **Model.** Sonnet, medium effort, as coordinator. Workers on Opus 5.6, medium effort.

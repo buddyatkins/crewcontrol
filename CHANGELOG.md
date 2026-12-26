@@ -6,6 +6,7 @@ Newest first. Each entry names the decisions it applies.
 
 - The rules for a try-out are here: the Architect marks which tickets need Xcode, only those get the seat, and the owner sees pictures of a screen early (D-082).
 - Codex agents of the crew can run inside the fence too. That takes one setting in Orca, which nobody has changed yet (D-083).
+- The crew's Claude agents get the fence and the block rules in their own workspaces. The app and the owner's own chats in its folder stay as they are, and one command switches it on, proves it and undoes it (D-084).
 - Nothing changes for the crew until both are switched on.
 
 ## 2026-12-25 · One agent at a time in Xcode, not switched on
