@@ -601,7 +601,7 @@ def main(argv=None):
         return 75
     quiet = None        # inside the fence nothing can start a simulator
     if not fenced and (args.exclusive or given or FULL_CHECK in args.command):
-        quiet = tempfile.TemporaryDirectory(prefix="crew-starts-")
+        quiet = tempfile.TemporaryDirectory(prefix="crew-starts-", ignore_cleanup_errors=True)
     try:
         code = run(args.command, stopped, loads, args.exclusive, watch,
                    not watch and (from_door or args.strict or (args.seat_dir / "on").exists()),

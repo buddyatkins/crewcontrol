@@ -227,6 +227,17 @@ class InTheQueue(Folder):
         done = subprocess.run(["xcodebuild"], env={"PATH": path}, timeout=10, capture_output=True)
         self.assertIn(done.returncode, (126, 127))
 
+    def test_without_a_word_from_the_queue_it_goes_on_in_the_end(self):
+        variables = {"PATH": f"{self.tools}:/bin", "CREW_STARTS": str(self.home), "CREW_STARTS_BY": str(os.getpid()),
+                     "CREW_STARTS_LOOKS": "3", "LASTS": "0"}
+        done = subprocess.run([str(ROOT / "xcode_turn" / "start_quietly"), "x"], env=variables, capture_output=True, timeout=10)
+        self.assertEqual(done.returncode, 127)      # under its own name it's nothing of Apple's
+        (self.home / "bin").mkdir()
+        (self.home / "bin" / "xcodebuild").symlink_to(ROOT / "xcode_turn" / "start_quietly")
+        done = subprocess.run([str(self.home / "bin" / "xcodebuild"), "test"], env=variables, capture_output=True, text=True, timeout=10)
+        self.assertEqual((done.returncode, self.done().split(" ", 1)[1]), (0, "xcodebuild test\n"))
+        self.assertIn("starts all the same", done.stderr)
+
     def done(self):
         return self.did.read_text() if self.did.exists() else ""
 
