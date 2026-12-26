@@ -36,6 +36,9 @@ STATUS = re.compile(r"\s(status|show-logs|list|help|--help|-h)(\s|$)")          
 DEVICE = re.compile(r"/CoreSimulator/Devices/([0-9A-F-]{36})/")
 
 
+STAYS_ON = "a simulator that may be the owner's stays on, because Simulator or Xcode is open"
+
+
 class NotClean(Exception):
     """Something of an earlier turn is still running, so nobody can start."""
 
@@ -174,6 +177,11 @@ def devices(table):
             if program == "launchd_sim" and (found := DEVICE.search(command))}
 
 
+def by_owner(table):
+    """Whether a simulator may be the owner's: with one of these apps open, nobody can tell who started it."""
+    return any(program in ("Simulator", "Xcode") for _, _, program, _ in table)
+
+
 def crew_folders(folder=FOLDER):
     """Where the crew's agents work: its own folder, and what the file `folders` beside the seat lists. Not all of
     Orca's workspaces, because the owner works there too. A seat somewhere else is a test's, and sees only itself."""
@@ -225,7 +233,7 @@ def noted(folder):
         return {}
 
 
-def left_over(folder, folders):
+def left_over(folder, folders, say=None):
     """(processes, whether Apple's service runs, simulators): what an ended turn left running. For whoever has the seat."""
     table = heavy_run.processes()
     if not table:
@@ -237,6 +245,10 @@ def left_over(folder, folders):
     copy = in_folders([row for row in others if row[3].startswith(XCODE)], [Path(folder) / "copy"])
     service = Path(folder) == FOLDER and any(row[2] == SERVICE and living(row[0]) for row in others)
     booted = devices(table) & set(noted(folder).get("devices", []))
+    if booted and by_owner(table):      # the owner may have opened the same one since
+        if say:
+            say(f"{STAYS_ON}: {', '.join(sorted(booted))}")
+        booted = set()
     return sorted({row[0] for row in tools + copy}), service, sorted(booted)
 
 
@@ -248,8 +260,8 @@ def xcrun(*command, seconds=60):
 def clean(folder, folders=None, say=None):
     """Stop what an earlier turn left, and be sure it's gone. Call it with the seat, before and after using it."""
     folders = crew_folders(folder) if folders is None else folders
-    for _ in range(3):
-        processes, service, booted = left_over(folder, folders)
+    for again in range(3):
+        processes, service, booted = left_over(folder, folders, None if again else say)
         if not (processes or service or booted):
             note(folder)
             return
@@ -273,10 +285,11 @@ def clean(folder, folders=None, say=None):
 class Watch:
     """Looks for a second user of Xcode while somebody has the seat. Call look() every EVERY seconds."""
 
-    def __init__(self, folder, roots, folders=None, knows=False):
+    def __init__(self, folder, roots, folders=None, knows=False, say=heavy_run.say):
         """roots: the processes whose children belong to the seat. knows: this turn says when Apple's service may
         start a simulator for it, by setting `open` until then. Any other new one is a stranger. A check can't know,
-        so there they are only written down."""
+        so there they are only written down. say: where to tell about a simulator that is left on."""
+        self.say = say
         self.folder, self.roots, self.knows, self.open = Path(folder), roots, knows, 0
         self.folders = crew_folders(folder) if folders is None else folders
         self.before = devices(heavy_run.processes())
@@ -301,17 +314,19 @@ class Watch:
         return found + self.simulators(table)
 
     def simulators(self, table):
-        """New ones are written down for the clean-up. A stranger is shut down, but never with the Simulator app
-        open: then it may be the owner's."""
+        """New ones are written down for the clean-up. A stranger is shut down. But with the Simulator app or Xcode
+        open it may be the owner's, whoever has the seat: then it stays on, and isn't written down either."""
         new = devices(table) - self.before - self.seen
-        by_owner = any(program == "Simulator" for _, _, program, _ in table)
+        unclear = by_owner(table)
         ours = not self.knows or time.monotonic() < self.open
         self.seen |= new
-        if new and (ours or not by_owner):
+        if new and not unclear:
             note(self.folder, devices=sorted(set(noted(self.folder).get("devices", [])) | new))
         if ours:
+            if new and unclear:
+                self.say(f"{STAYS_ON}: {', '.join(sorted(new))}")
             return []
         for device in new:
-            if not by_owner:
+            if not unclear:
                 xcrun("simctl", "shutdown", device, seconds=20)
-        return [(f"simulator {device}", not by_owner) for device in sorted(new)]
+        return [(f"simulator {device}", not unclear) for device in sorted(new)]

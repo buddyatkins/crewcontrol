@@ -246,18 +246,33 @@ class Watching(Programs):
         path = "launchd_sim /Users/x/Library/Developer/CoreSimulator/Devices/%s/data"
         with mock.patch.object(heavy_run, "processes", lambda: list(table)), \
                 mock.patch.object(seat, "xcrun", lambda *command, **_: ran.append(command)):
-            for knows, open_until, app, gone in ((False, 0, False, None), (True, 1e12, False, None), (True, 0, False, True),
-                                                 (True, 0, True, False)):
+            for knows, open_until, app, gone in ((False, 0, "", None), (True, 1e12, "", None), (True, 0, "", True),
+                                                 (True, 0, "Simulator", False), (False, 0, "Simulator", None),
+                                                 (False, 0, "Xcode", None), (True, 1e12, "Simulator", None)):
                 table[1:] = []
-                watch = seat.Watch(self.folder, [], knows=knows)
+                said = []
+                watch = seat.Watch(self.folder, [], knows=knows, say=said.append)
                 watch.open = open_until
                 table.append((5, 1, "launchd_sim", path % DEVICE))
-                table.extend([(6, 1, "Simulator", "Simulator")] * app)
+                table.extend([(6, 1, app, app)] * bool(app))
                 seat.note(self.folder)
                 self.assertEqual([stopped for _, stopped in watch.look()], [] if gone is None else [gone])
                 self.assertEqual(seat.noted(self.folder).get("devices"), None if app else [DEVICE])
                 self.assertEqual(watch.look(), [])
+                self.assertEqual(["stays on" in words for words in said], [True] if app and gone is None else [])
         self.assertEqual(ran, [("simctl", "shutdown", DEVICE)])
+
+    def test_the_clean_up_leaves_a_simulator_on_that_may_be_the_owners_now(self):
+        """An earlier turn was killed, and since then the owner opened the Simulator app, maybe with the same device."""
+        self.folder.mkdir()
+        seat.note(self.folder, devices=[DEVICE])
+        table, ran, said = [(1, 0, "launchd", "launchd"), (6, 1, "Simulator", "Simulator"), (
+            5, 1, "launchd_sim", f"launchd_sim /Users/x/Library/Developer/CoreSimulator/Devices/{DEVICE}/data")], [], []
+        with mock.patch.object(heavy_run, "processes", lambda: table), \
+                mock.patch.object(seat, "xcrun", lambda *command, **_: ran.append(command)):
+            seat.clean(self.folder, folders=[self.folder], say=said.append)
+        self.assertEqual(ran, [])
+        self.assertIn("stays on", said[0])
 
 
 class HeavyRunWithXcode(Programs):
