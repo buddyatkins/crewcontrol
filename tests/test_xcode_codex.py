@@ -105,6 +105,34 @@ class Starter(WithCodex):
                                      stderr=subprocess.DEVNULL, text=True)
             self.assertIn(f"pid={child.pid}\n", child.communicate(timeout=60)[0])
 
+    def test_a_crew_folder_named_as_the_working_folder_counts_wherever_it_starts(self):
+        self.codex()
+        crew = str(self.crew)
+        link = self.home / "link"
+        link.symlink_to(self.crew)
+        for words in (["-C", crew], [f"-C{crew}"], [f"-C={crew}"], ["--cd", crew], [f"--cd={crew}/deep"], ["exec", "-C", "../../crew work", "x"],
+                      ["--add-dir", crew], [f"--add-dir={crew}"], ["-C", str(link)], ["-C", str(self.own), "--add-dir", crew]):
+            with self.subTest(words=words):
+                done = self.start(STARTER, self.own, *words)
+                self.assertIn("fenced=1\nlaunchctl=refused", done.stdout)
+                self.assertIn("".join(f"arg={word}\n" for word in words), done.stdout)
+        for words in (["-C", str(self.own)], ["-C"], ["-C", "/not/there"], ["exec", "--", "-C", crew], ["look at", crew],
+                      ["-c", f'projects."{crew}".trust_level="trusted"']):
+            with self.subTest(words=words):
+                self.assertIn("fenced=no\nlaunchctl=works", self.start(STARTER, self.own, *words).stdout)
+
+    def test_a_word_in_the_surroundings_doesnt_loosen_the_fence(self):
+        self.codex()
+        self.assertIn("open=refused", self.start(STARTER, self.crew, CREW_MAY_OPEN="yes").stdout)
+
+    def test_the_owners_variables_keep_their_values_whatever_their_names(self):
+        self.codex(SCRIPT.replace('echo "pid=$$";', "env;"))
+        names = ("here", "real", "place", "folders", "list", "number", "one", "crew", "at", "folder", "named", "word", "CREW_MAY_OPEN")
+        self.variables.update({name: f"my {name}" for name in names})
+        said = self.start(STARTER, self.own, "-C", str(self.own)).stdout
+        for name in names:
+            self.assertIn(f"\n{name}=my {name}\n", said)
+
     def test_the_list_decides_and_an_empty_or_missing_one_leaves_only_the_crews_own_folder(self):
         self.codex()
         self.list([str(self.own)])
@@ -171,12 +199,40 @@ class Look(WithCodex):
 
     def test_one_outside_keeps_the_seat_closed_until_it_is_gone(self):
         child = self.running(self.real, self.crew / "deep", "app-server")
-        with self.assertRaisesRegex(seat.NotClean, f"process {child.pid} in {self.crew / 'deep'}.*Command setting"):
+        with self.assertRaisesRegex(seat.NotClean, f"process {child.pid} in {self.crew / 'deep'}.*Command setting") as said:
             seat.clean(self.folder)
+        self.never_ends_one(said.exception)
         self.assertIsNone(child.poll())     # its work isn't lost
         child.kill()
         child.wait()
         seat.clean(self.folder)
+
+    def never_ends_one(self, said):
+        """It may be the owner's, even in a crew folder, and a bot does what a message says."""
+        self.assertIn("Don't end", str(said))
+        self.assertIn("may be the owner's", str(said))
+        self.assertIn("Product Owner", str(said))
+        self.assertNotIn("has to end", str(said))
+
+    def test_one_told_to_work_in_a_crew_folder_counts_wherever_it_runs(self):
+        crew = str(self.crew)
+        for words in (["-C", crew], [f"-C{crew}"], [f"--cd={crew}", "a", "prompt"], ["exec", "--cd", "../../crew work/app"], ["--add-dir", crew]):
+            with self.subTest(words=words):
+                child = self.running(self.real, self.own, *words)
+                with self.assertRaisesRegex(seat.NotClean, f"process {child.pid} "):
+                    seat.clean(self.folder)
+                child.kill()
+                child.wait()
+        self.running(self.real, self.own, "-C", str(self.own), "-c", f'projects."{crew}".trust_level="trusted"')
+        self.running(STARTER, self.own, "-C", crew)
+        seat.clean(self.folder)
+
+    def test_one_that_may_open_programs_counts_as_outside(self):
+        fence = str(ROOT / "xcode_turn" / "fence")
+        self.variables["CREW_MAY_OPEN"] = "yes"
+        child = self.running(fence, self.crew, self.real, "app-server")
+        with self.assertRaisesRegex(seat.NotClean, f"process {child.pid} "):
+            seat.clean(self.folder)
 
     def test_the_queue_doesnt_run_anything_then(self):
         child = self.running(self.real, self.crew, "app-server")
@@ -201,8 +257,9 @@ class Look(WithCodex):
 
     def test_one_that_serves_several_chats_counts_wherever_it_runs(self):
         self.running(self.real, self.home, "-c", "thread_unload_delay_secs=0", "app-server")
-        with self.assertRaisesRegex(seat.NotClean, "several chats"):
+        with self.assertRaisesRegex(seat.NotClean, "several chats") as said:
             seat.clean(self.folder)
+        self.never_ends_one(said.exception)
 
     def test_a_script_and_an_unknown_folder_count_too(self):
         script = self.codex("#!/bin/bash\nsleep 60\n", at=self.own)
@@ -212,7 +269,15 @@ class Look(WithCodex):
         with self.assertRaisesRegex(seat.NotClean, f"process {child.pid} in"):
             seat.clean(self.folder)
         table = [row for row in heavy_run.processes() if row[0] == child.pid]
-        self.assertIn("doesn't tell", codex_agents.problem(self.folder, table, [], lambda rows: {}, seat.living))
+        said = codex_agents.problem(self.folder, table, [], lambda rows: {}, seat.living)
+        self.never_ends_one(said)
+        self.assertIn("in which folder", said)
+        self.assertIn("Try again", said)
+        self.assertNotIn(str(child.pid), said)      # nothing is known about it, so nobody is pointed at it
+        two = [*table, (os.getpid(), 1, "codex", "codex app-server")]
+        said = codex_agents.problem(self.folder, two, [self.own], lambda rows: {child.pid: str(self.own)}, seat.living)
+        self.never_ends_one(said)
+        self.assertIn(f"process {os.getpid()} in a folder that this Mac doesn't tell", said)
         self.assertIn("doesn't say", codex_agents.problem(self.folder, [], [], seat.works_in, seat.living))
 
     def test_a_broken_list_closes_the_seat_because_the_starter_cant_read_it_either(self):

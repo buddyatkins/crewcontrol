@@ -1089,7 +1089,7 @@ Only one agent on this Mac may use Xcode at a time, whatever the app or the crew
 - **The helper.** A small compiled program, and the only one Apple's service gets an approval for. It takes the seat itself, starts nothing but Apple's connection, and lets through only a list of tools for one fixed copy of the app. That copy has a name and a server address of its own, compiled into the helper, so a picture never comes from the owner's app or its server.
 - **The fence.** A macOS rule around an agent's shell commands. Xcode's tools can't be started inside it, not from a script either. Nor can `open`, `launchctl` and `osascript`, which would start something outside it.
 - **The door.** Allowed work is handed to a small program outside the fence, which runs it through the queue.
-- **The watch.** While somebody has the seat, app builds and simulators in the crew's folders that don't belong to it are stopped and reported. With the Simulator app or Xcode open, a new simulator may be the owner's. Then it stays on, and the watch says so, even if it was the crew's own.
+- **The watch.** While somebody has the seat, app builds and simulators in the crew's folders that don't belong to it are stopped and reported. With the Simulator app or Xcode open, a new simulator may be the owner's. Then it stays on, and the watch says so. If it was the crew's own after all, it stays on for good and takes memory. One that was surely the crew's stays in the list, and is shut down once both apps are closed.
 - **The order of the locks is fixed:** the seat, then the app's turn, then a place in the queue. So no two runs wait for each other.
 
 What it can't do, and the owner accepted: something started outside the fence, through a new Orca terminal, can run for up to 5 seconds before the watch stops it. An agent that goes round it on purpose isn't stopped by this either.
@@ -1120,12 +1120,17 @@ Hidden parts used to be built first and the screen last, so the owner waited hou
 The price: a contract or shared-code change that breaks the app shows up in the next ticket with Xcode, or on the whole feature.
 
 **Switching it on,** in this order, at a quiet moment:
-1. The strict rule of D-081, with the file `on` beside the seat, and the file `marks` beside it in the same step.
-2. In `worker.md`: "With the seat on, an app build, a simulator or the Mac app takes `--xcode --ticket <KEY>` instead of `--exclusive`." Without this line, work outside the trial is stopped.
-3. The app's facts with the new words. From then on its checks take the seat.
-4. The line in the app's project facts that names the rules.
+1. The app's facts with the new words. From then on its checks take the seat.
+2. The strict rule of D-081, all in one step: the files `on` and `marks` beside the seat, and this line in `worker.md` and in the Reviewer's instructions, which still say `--exclusive` for a simulator: "With the seat on, an app build, a simulator or the Mac app takes `--xcode --ticket <KEY>` instead of `--exclusive`." Without the facts from step 1, every check that builds the app is stopped. Without the line, so is work outside the trial.
+3. The line in the app's project facts that names the rules.
 
-**Undoing it,** in this order: the line in the project facts, then the file `marks`, or everybody stays refused who gives no ticket. Then the old facts, and only after them an older `local_checks.py`, which refuses the new words. Then `on`, together with the line in `worker.md`. `ledger.ASIDE` and what reads it stay for good, in `ledger.py`, `roll_call.py` and crew view: older code takes the lines `ticket_marked` and `early_look` for progress, so a stalled idea looks busy and an answer of the owner that nobody acted on disappears.
+**Undoing it,** in this order:
+1. The line in the project facts.
+2. The files `marks` and `on`, together with the line in `worker.md` and the Reviewer's instructions.
+3. The old facts. With `on` still there, the app's checks would be stopped and "couldn't run".
+4. Only then an older `local_checks.py`, which refuses the new words.
+
+`ledger.ASIDE` and what reads it stay for good, in `ledger.py`, `roll_call.py` and crew view: older code takes the lines `ticket_marked` and `early_look` for progress, so a stalled idea looks busy and an answer of the owner that nobody acted on disappears.
 
 Rejected:
 - **An early look as a card.** An open card says that the owner has something to do.
@@ -1141,10 +1146,11 @@ Accepted, built and not switched on · 2026-12-25 · owner
 
 Some of the crew's readers run on Codex, with full access. The fence of D-081 wraps only the commands of Claude's agents. The owner agreed to change how Orca starts Codex, once the short test of D-081 has passed, on two promises: their own Codex chats keep working as they do now, and it can be undone.
 
-- **The starter,** `xcode_turn/codex`. Orca's Command setting for Codex names it. In a crew folder it starts the whole of Codex inside the fence. Anywhere else it becomes the real Codex: same process, words, surroundings and result.
+- **The starter,** `xcode_turn/codex`. Orca's Command setting for Codex names it. In a crew folder, or with `-C`, `--cd` or `--add-dir` naming one, it starts the whole of Codex inside the fence, and `CREW_MAY_OPEN` changes nothing there. Anywhere else it becomes the real Codex: same process, words, surroundings and result.
 - **The crew's folders** are the ones the watch uses: `~/.crewcontrol`, and the list in `~/.crewcontrol/xcode/folders`.
-- **The seat looks before every turn,** and after it. While a Codex agent works in a crew folder without the fence, nobody gets the seat, and the message says which one it is. It isn't stopped, because its work would be lost. macOS itself is asked whether a process is fenced, not a mark that could be copied.
+- **The seat looks before every turn,** and after it. While a Codex agent works in a crew folder without the fence, or was told to by one of those options, nobody gets the seat, and the message says which one it is. It isn't stopped, and the message asks nobody to end it: nothing can tell for sure that it isn't the owner's. The Project Manager brings it to the Product Owner, who asks the owner. macOS itself is asked whether a process is fenced, not a mark that could be copied.
 - **It fails to the safe side.** An update of Orca may drop the setting, the list may be broken, or one Codex may serve several chats at once from the home folder: each keeps the seat closed.
+- **Where it doesn't.** A Codex for several chats is known only by one word that Orca gives it, `thread_unload_delay_secs`. If an update of Orca changes that word, it isn't seen, so look after every update. An agent in a folder that isn't on the crew's list, such as an Orca worker's, stays outside the fence and unseen. So does a session that is resumed from another folder, or a Codex that is told its folder only after it started.
 - **It looks only when the strict rule is on** (the file `on` beside the seat).
 
 **Switching it on,** after the crew's folders are listed and before `on` is made:
@@ -1152,9 +1158,11 @@ Some of the crew's readers run on Codex, with full access. The fence of D-081 wr
 2. Quit Orca and open it again at a quiet moment. A chat that was already running keeps its old Codex until then.
 3. Check it: one Codex chat in a crew folder can't run `launchctl version` ("Operation not permitted"), and one in a folder of the owner can.
 
-**Undoing it:** take `on` away, put back what was in the Command setting, and open Orca again. Only then delete or move the starter: while the setting names a file that isn't there, no Codex chat starts, the owner's included.
+**Undoing it:** take `marks` and `on` away, put back what was in the Command setting, and open Orca again. Only then delete or move the starter: while the setting names a file that isn't there, no Codex chat starts, the owner's included.
 
-What changes for the owner's chats: Orca can let several Codex chats share one program. With any command of one's own it doesn't, so each chat has its own, which takes a little more memory. That was read in Orca 1.4.316, not tried.
+What changes for the owner's chats: Orca can let several Codex chats share one program. With any command of one's own it doesn't, so each chat has its own, which takes a little more memory. That was read in Orca 1.4.316, not tried. Two more things to tell the owner before it's switched on:
+- A chat of their own in a folder on the crew's list, or told to work in one, is fenced too. It can't open Xcode or other programs there.
+- If Codex is ever installed where neither the path nor `/opt/homebrew/bin`, `/usr/local/bin` or `~/.local/bin` has it, no Codex chat starts.
 
 Rejected:
 - **Codex's own limits.** Orca starts the crew's agents with full access, which overrules them.

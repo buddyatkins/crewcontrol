@@ -1,51 +1,75 @@
 #!/bin/bash
-# Starts Codex (D-083): in a crew folder inside the fence, anywhere else exactly as always.
+# Starts Codex (D-083): for a crew folder inside the fence, for any other exactly as always.
 #
 # Orca's Command setting for Codex names this file. It has to be called "codex", because Orca knows the agent by
 # that name. The crew's folders are the ones that seat.crew_folders() gives. codex_agents.py, which looks for Codex
 # agents that weren't started through here, uses the same rule.
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+#
+# Every variable here begins with _crew_. One of the owner's with the same name would reach their Codex changed.
+_crew_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 # The real Codex: the first one on the path that isn't this file, or in one of the usual places.
-real=""
+_crew_real=""
 set -f
 IFS=:
-for place in $PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin; do
-  if [ -n "$place" ] && [ -f "$place/codex" ] && [ -x "$place/codex" ] && ! [ "$place/codex" -ef "${BASH_SOURCE[0]}" ]; then
-    real="$place/codex"
+for _crew_one in $PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin; do
+  if [ -n "$_crew_one" ] && [ -f "$_crew_one/codex" ] && [ -x "$_crew_one/codex" ] \
+      && ! [ "$_crew_one/codex" -ef "${BASH_SOURCE[0]}" ]; then
+    _crew_real="$_crew_one/codex"
     break
   fi
 done
 unset IFS
 set +f
-[ -n "$real" ] || { echo "codex: Codex isn't installed where this Mac looks for programs" >&2; exit 127; }
+[ -n "$_crew_real" ] || { echo "codex: Codex isn't installed where this Mac looks for programs" >&2; exit 127; }
 
-folders=("$HOME/.crewcontrol")
-list="$HOME/.crewcontrol/xcode/folders"
-if [ -f "$list" ]; then
-  number=0
-  while one="$(/usr/bin/plutil -extract "$number" raw -o - "$list" 2>/dev/null)"; do
-    case "$one" in "~") one="$HOME" ;; "~/"*) one="$HOME/${one#"~/"}" ;; esac
-    folders+=("$one")
-    number=$((number + 1))
+_crew_folders=("$HOME/.crewcontrol")
+_crew_list="$HOME/.crewcontrol/xcode/folders"
+if [ -f "$_crew_list" ]; then
+  _crew_number=0
+  while _crew_one="$(/usr/bin/plutil -extract "$_crew_number" raw -o - "$_crew_list" 2>/dev/null)"; do
+    case "$_crew_one" in "~") _crew_one="$HOME" ;; "~/"*) _crew_one="$HOME/${_crew_one#"~/"}" ;; esac
+    _crew_folders+=("$_crew_one")
+    _crew_number=$((_crew_number + 1))
   done
 fi
 
-# Whether this folder, or one it is in, is the crew's. -ef compares the folders themselves, so another spelling
-# or a link makes no difference.
-crew=""
-at="$(pwd -P)"
-while [ -n "$at" ] && [ -z "$crew" ]; do
-  for folder in "${folders[@]}"; do
-    [ "$at" -ef "$folder" ] && crew=yes
-  done
-  at="${at%/*}"
+# Where it will work: here, and in the folders that Codex's own options name.
+_crew_places=("$(pwd -P)")
+_crew_next=""
+for _crew_one in "$@"; do
+  _crew_named=""
+  if [ -n "$_crew_next" ]; then
+    _crew_named="$_crew_one"
+    _crew_next=""
+  else
+    case "$_crew_one" in
+      --) break ;;      # the rest is no option
+      -C | --cd | --add-dir) _crew_next=yes ;;
+      --cd=* | --add-dir=* | -C=*) _crew_named="${_crew_one#*=}" ;;
+      -C*) _crew_named="${_crew_one#-C}" ;;
+    esac
+  fi
+  [ -z "$_crew_named" ] || _crew_places+=("$(CDPATH="" cd -P -- "$_crew_named" 2>/dev/null && pwd -P)")
 done
-[ -n "$crew" ] || exec "$real" "$@"
 
+# Whether one of them, or a folder it is in, is the crew's. -ef compares the folders themselves, so another spelling
+# or a link makes no difference.
+_crew_is=""
+for _crew_at in "${_crew_places[@]}"; do
+  while [ -n "$_crew_at" ] && [ -z "$_crew_is" ]; do
+    for _crew_one in "${_crew_folders[@]}"; do
+      [ "$_crew_at" -ef "$_crew_one" ] && _crew_is=yes
+    done
+    _crew_at="${_crew_at%/*}"
+  done
+done
+[ -n "$_crew_is" ] || exec "$_crew_real" "$@"
+
+unset CREW_MAY_OPEN     # it opens a gap in the fence, and no Codex needs that
 # macOS refuses a fence inside a fence, and one is enough. Only a real one counts, not its mark alone.
 if [ -n "$CREW_FENCED" ] && ! /bin/launchctl version >/dev/null 2>&1; then
-  exec "$real" "$@"
+  exec "$_crew_real" "$@"
 fi
 # env, because the fence takes a single word for a whole command line. Without a fence, Codex doesn't start here.
-exec "$here/fence" /usr/bin/env "$real" "$@"
+exec "$_crew_here/fence" /usr/bin/env "$_crew_real" "$@"

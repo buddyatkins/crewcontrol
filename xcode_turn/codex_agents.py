@@ -15,7 +15,10 @@ STARTER = Path(__file__).resolve().parent / "codex"
 CODEX = re.compile(r"codex(-.+|\.js)?$")
 RUNS_SCRIPTS = re.compile(r"(node|bun|deno|(ba|z|da)?sh|[Pp]ython[\d.]*)$")
 # Orca gives this only to a Codex that serves several chats. It runs in the home folder, whatever folders they are in.
+# The word is Orca's, so an update can change it.
 FOR_SEVERAL_CHATS = "thread_unload_delay_secs"
+NAMES_A_FOLDER = re.compile(r"\s(?:-C|--cd|--add-dir)[ =]?(?=\S)")
+LONGEST = 1024      # letters in a path
 
 
 def is_codex(row):
@@ -31,8 +34,8 @@ def is_codex(row):
 
 
 def fenced(process):
-    """Whether macOS keeps this process from starting launchctl, but not everything. A mark in its surroundings
-    could be forgotten or copied, so macOS itself is asked."""
+    """Whether macOS keeps this process from starting launchctl and open, but not everything. A mark in its
+    surroundings could be forgotten or copied, so macOS itself is asked."""
     try:
         check = ctypes.CDLL("/usr/lib/libsandbox.1.dylib").sandbox_check
     except (OSError, AttributeError):
@@ -41,7 +44,8 @@ def fenced(process):
 
     def refused(program):
         return check(process, b"process-exec*", 1, ctypes.c_char_p(program)) == 1      # 1: the next word is a path
-    return refused(b"/bin/launchctl") and not refused(b"/bin/ls")       # one that is gone is refused everything
+    # One that is gone is refused everything, ls too.
+    return refused(b"/bin/launchctl") and refused(b"/usr/bin/open") and not refused(b"/bin/ls")
 
 
 def inside(path, folders):
@@ -65,19 +69,47 @@ def list_is_broken(folder):
     return not (isinstance(found, list) and all(isinstance(one, str) for one in found))
 
 
+def told_to_work_in(command, at, folders):
+    """The crew's folder that Codex's own options name, or None. The command comes without its quotes, so where a name
+    with spaces ends isn't known: every length is tried."""
+    for option in NAMES_A_FOLDER.finditer(command):
+        rest = command[option.end():option.end() + LONGEST]
+        for end in [space.start() for space in re.finditer(" ", rest)] + [len(rest)]:
+            named = os.path.join(at or "/", rest[:end])
+            if os.path.isdir(named) and inside(os.path.realpath(named), folders):
+                return named
+    return None
+
+
 def outside(table, folders, works_in, living):
-    """[what to say about it] for each Codex agent that has to be inside the fence and isn't."""
+    """[what to say about it] for each Codex agent that has to be inside the fence and isn't. None when this Mac
+    tells of no single one where it works."""
     found = []
     rows = [row for row in table if is_codex(row) and not fenced(row[0])]
     at = works_in(rows)
-    for row in rows:
-        shared = FOR_SEVERAL_CHATS in row[3]
-        where = at.get(row[0])
-        if not (shared or where is None or inside(where, folders)) or not living(row[0]):
+    rows = [row for row in rows if living(row[0])]
+    if rows and not at:
+        return None
+    for process, _, _, command in rows:
+        where = at.get(process)
+        if FOR_SEVERAL_CHATS in command:
+            what = "serves several chats at once"
+        elif where is None:
+            what = "in a folder that this Mac doesn't tell"
+        elif inside(where, folders):
+            what = f"in {where}"
+        elif named := told_to_work_in(command, where, folders):
+            what = f"told to work in {named}"
+        else:
             continue
-        found.append(f"process {row[0]} " + ("serves several chats at once" if shared else
-                                             f"in {where}" if where else "in a folder that this Mac doesn't tell"))
+        found.append(f"process {process} {what}")
     return found
+
+
+# Nothing here can tell the owner's Codex from the crew's for sure: the owner may work in a crew folder too. A bot does
+# what a message says, so no message may ask for an end.
+WHOSE = ("Don't end any Codex: it may be the owner's. The Project Manager brings this to the Product Owner, who asks the "
+         "owner")
 
 
 def problem(folder, table, folders, works_in, living):
@@ -87,7 +119,10 @@ def problem(folder, table, folders, works_in, living):
     if list_is_broken(folder):
         return f"the list of the crew's folders can't be read ({Path(folder) / 'folders'})"
     found = outside(table, folders, works_in, living)
+    if found is None:
+        return ("Codex runs without the fence, and this Mac doesn't say in which folder, so nobody knows whether it's the "
+                f"crew's. Try again. If it stays like this: {WHOSE}")
     if found:
-        return (f"Codex runs without the fence: {', '.join(found)}. The Project Manager has to end it, and check "
-                f"that Orca's Command setting for Codex is still {STARTER}")
+        return (f"Codex runs without the fence: {', '.join(found)}. {WHOSE} to close it if it's theirs, and checks that "
+                f"Orca's Command setting for Codex is still {STARTER}")
     return ""
