@@ -10,6 +10,11 @@ Newest first. Each entry names the decisions it applies.
 - The block list refuses more ways to push to a shared branch, to merge and to change a GitHub project, and the programs of Windows. It still catches slips only.
 - **Do this, also on a Mac:** run `./setup --yes` for the new block list, and `python3 scripts/install_bots.py block <project folder>` for each app. Commit the file that writes.
 
+## 2026-12-26 · A simulator that starts has the queue to itself
+
+- A start waits until other heavy runs have ended, and none begins until the simulator has settled. Both waits have a limit, and whoever reaches it goes on and says so (D-092).
+- Trying the app several times in a row works again. Apple's service refused the later tries, because they all had the same session name.
+
 ## 2026-12-26 · Signing the crew's helper waits for Apple's question at the right moment
 
 - The first real signing put everything back, because Apple's service asks when the helper opens a project, not when it connects. Both commands for the approval now do that (D-089).
