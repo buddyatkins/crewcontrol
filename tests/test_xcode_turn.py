@@ -64,6 +64,8 @@ for line in sys.stdin:
                 print(json.dumps(dict(jsonrpc="2.0", id=message["id"], result=dict(isError=True, content=[dict(
                     type="text", text=text)]))), flush=True)
                 continue
+        elif tool == "BuildProject":
+            said = dict(buildResult="The project built successfully.")
         elif tool == "GetBuildLog":
             open(here + "/whole-log", "w").write("fine\\nPage.swift:1: error: no such thing\\n")
             said = dict(buildLogEntries=[dict(emittedIssues=[dict(severity="error", message="the plug-in must be enabled")])],
@@ -455,7 +457,7 @@ class FirstBuild(unittest.TestCase):
             self.addCleanup(patch.stop)
         (self.home / "x.png").write_text("x")
 
-    def one(self, answers, build=lambda: {}):
+    def one(self, answers, build=lambda: {"buildResult": "The project built successfully."}):
         """A turn whose service answers each picture with the next of these: a refusal, or None for a picture."""
         one = turn.Turn(build_helper.Copy(self.home, "app/X.xcodeproj", "b", "c", (), ()), {"devices": {
             "iphone": {"deviceModelName": "Phone"}, "mac": {}}})
@@ -523,11 +525,13 @@ class FirstBuild(unittest.TestCase):
     def test_a_failed_build_beforehand_is_the_first_try(self):
         def refused():
             raise turn.HelperError("BuildProject: no")
-        for build in (refused, lambda: {"errors": [{"message": "no"}]}, lambda: {"buildResult": "The project build failed"}):
+        for build in (refused, lambda: {"errors": [{"message": "no"}]}, lambda: {"buildResult": "The project build failed"},
+                      lambda: {"something": "new"}):
             one = self.one([self.FAILED], build)
             said = self.picture(one, "iphone")
             self.assertEqual((said["build_failed"], self.asked.count("RenderPreview")), (True, 1))
             self.assertIn("second_try", self.picture(self.one([None], build), "iphone"))
+        self.assertIn("not certain", self.picture(self.one([None], build), "iphone")["second_try"])     # the last one
 
     def test_waits_until_every_package_the_project_names_is_there(self):
         project = self.home / "copy/app/X.xcodeproj"

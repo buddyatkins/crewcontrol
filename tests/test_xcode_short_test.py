@@ -88,6 +88,7 @@ for line in sys.stdin:
         elif tool == "BuildProject":
             build()
             first = False
+            said = dict(buildResult="The project built successfully.")
         elif scheme != "Example":
             print(json.dumps(dict(jsonrpc="2.0", id=message["id"], error=dict(code=1, message="the wrong scheme"))), flush=True)
             continue

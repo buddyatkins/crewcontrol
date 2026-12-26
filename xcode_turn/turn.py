@@ -465,7 +465,8 @@ class Turn:
 
     def get_ready(self, wanted):
         """Before the turn's first build: Apple's service has to be ready. When nothing is built yet, the app is built before
-        a simulator starts, because both at once are the heaviest there is. Says why that build failed, if it did."""
+        a simulator starts, because both at once are the heaviest there is. Says why that build failed, if it did, or that
+        it isn't certain."""
         if self.builds:
             return None
         self.until_ready("before the first build of a turn")
@@ -483,8 +484,11 @@ class Turn:
         try:
             said, seconds = self.heavy(build)
             self.log("built from nothing, before the simulator", seconds=seconds, said=said)
-            if said.get("errors") or "fail" in str(said.get("buildResult")).lower():
+            result = str(said.get("buildResult")).lower()
+            if said.get("errors") or "fail" in result:
                 why = json.dumps(said)[:1000]
+            elif "built successfully" not in result:
+                why = f"not certain whether it worked: {json.dumps(said)[:1000]}"
         except HelperError as error:
             if GONE.match(str(error)):
                 raise

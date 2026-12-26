@@ -1102,6 +1102,8 @@ What it can't do, and the owner accepted: something started outside the fence, t
 
 **A turn chooses the app's scheme, and reads back that it's chosen.** The fixed copy has no saved choice, so Apple's service picks one by itself. In the test of 2026-12-26 it picked a wrong one, very likely a package's, and no page of that turn could be drawn. When the scheme can't be chosen or read back, the turn doesn't begin, and it says why. A page that is refused because of the scheme says so in the test's report.
 
+**A build that isn't certain counts as a second try.** When Apple's service gives an answer about the build that isn't a known success or failure, the turn goes on, and the answer and the report name it.
+
 **Two programs never fetch the app's packages at once.** The question for the build settings fetches them, and so does Apple's service while it reads the project. In the same test they broke each other's. So a turn asks for the build settings only when the service is ready. When it isn't after a minute, nothing is drawn, and the agent asks again.
 
 **Two simulators never start at once, and each start waits for a calm Mac.** The previews' iPhone and iPad may stay on together. The simulator that the app is tried in runs without the others: the turn first switches off those it started itself, and never anybody else's, nor one that was on before the turn. The reason is the test of 2026-12-26. With the two of the previews on, the load was about 8 to 13, but starting a third one beside them took it to 108. Strictly one at a time was the other choice. Then every change between iPhone and iPad pictures would have cost an estimated 60 to 90 seconds.
