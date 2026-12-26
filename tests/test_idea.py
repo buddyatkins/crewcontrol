@@ -89,6 +89,29 @@ class IdeaTest(unittest.TestCase):
                 self.log("staged", pr=8)
                 self.assertIn(": ready for your final OK", self.run_idea("list")[1])
 
+    def test_what_is_missing_keeps_it_from_being_finished(self):
+        for events, words in (((("next_milestone", {}), ("g2_approved", {})), ": being built"),
+                              ((("ticket_cancelled", {"ticket": "T-2", "reason": "No"}),), ": being built")):
+            with self.subTest(words):
+                self.ledger.unlink(missing_ok=True)
+                self.start()
+                self.log("tickets_created", tickets=["T-1", "T-2"], setup=["T-1"] if len(events) == 1 else ["T-1", "T-2"])
+                self.log("g2_approved")
+                self.log("ticket_done", ticket="T-1")
+                self.log("ticket_done", ticket="T-2")       # refused for a ticket that builds something, and ignored here
+                for event, fields in events:
+                    self.log(event, **fields)
+                self.assertIn(words, self.run_idea("list")[1])
+
+    def test_a_live_idea_is_live_again_after_set_up_work(self):
+        self.start()
+        self.log("released", designs=["dark-mode"], sha="a" * 40, pr=9)
+        self.log("bug_accepted")
+        self.log("tickets_created", tickets=["T-1"], setup=["T-1"])
+        self.assertIn(": being fixed", self.run_idea("list")[1])
+        self.log("ticket_done", ticket="T-1")
+        self.assertIn(": live", self.run_idea("list")[1])
+
     def test_a_finished_first_part_of_set_up_work_isnt_the_end(self):
         self.start()
         self.log("g2_approved", milestone="M1")

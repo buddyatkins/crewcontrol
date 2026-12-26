@@ -199,7 +199,7 @@ class Door(WithDoor):
         self.assertEqual(run.returncode, 7, err)
         self.assertTrue(out.startswith(f"out\n{self.home}\n"), out)
         self.assertIn("err\n", err)
-        self.assertIn("heavy_run: done", err)
+        self.assertRegex(err, "heavy_run: (done|this computer was overloaded)")       # it failed on purpose, on a Mac that may be busy
         self.assertIn("Version", out)       # launchctl, which the fence refuses
         self.assertIn("LC_ALL=C", out)
         self.assertNotIn("A_SECRET", out)

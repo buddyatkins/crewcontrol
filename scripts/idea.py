@@ -90,9 +90,10 @@ def ideas(events):
                 idea["step"] = STEPS["g2_approved"] if closing and not idea["bug"] else "being fixed"
             elif step:
                 idea["step"] = step
-    for slug in ledger.only_set_up(events) & set(found):        # nothing of it goes to staging, so this is the end
-        if found[slug]["step"] in ("started", "being fixed", STEPS["g2_approved"]) and not found[slug]["more"]:
-            found[slug]["step"] = "finished"
+    for slug, (how, live) in ledger.set_up_only(events).items():        # nothing of it goes to staging, so this is the end
+        idea = found.get(slug)
+        if idea and how == "done" and idea["step"] in ("started", "being fixed", STEPS["g2_approved"]) and (live or not idea["more"]):
+            idea["step"] = STEPS["released"] if live else "finished"
     for waiting in card.open_cards(events):
         if waiting.get("design") in found:
             found[waiting["design"]]["waiting"] = waiting.get("title")

@@ -470,20 +470,53 @@ class Board:
         return [(key, state)]
 
 
-def only_set_up(events):
-    """The ideas that were nothing but set-up work, all of it done. No pull request is recorded for them, so nothing of
-    them can go to staging. A cancelled ticket doesn't count, and a new one ends it."""
-    board, tickets, shipped = Board(events), {}, set()
-    for ticket in board.tickets.values():
-        if ticket["state"] != "cancelled":
-            tickets.setdefault(ticket["design"], []).append(ticket)
-    for event in events:
-        if event["event"] not in ASIDE and (whole(event.get("pr")) or event["event"] in ("staged", "released", "hotfix_released")):
-            several = event.get("designs")
-            shipped |= {slug for slug in (event.get("design"), *(several if isinstance(several, list) else ()))
-                        if isinstance(slug, str)}
-    return {slug for slug, mine in tickets.items() if slug and slug not in shipped
-            and all(t["setup"] and t["state"] == "merged" and not t["pr"] for t in mine)}
+def set_up_only(events):
+    """Idea -> (how it stands, was it live before?), for each idea whose work is over and was nothing but set-up tickets
+    since it was last live. Nothing of it can go to staging, because no pull request is recorded for it. How it stands:
+    "done"; "no_tickets", when a newer plan is approved and has none; or "cancelled", when a ticket that would have built
+    something was cancelled and nothing took its place."""
+    board, settled, reasons, last, shown, undone = Board(), {}, {}, {}, [], -1
+    for line, event in enumerate(events):
+        kind, number, several = event["event"], whole(event.get("pr")), event.get("designs")
+        if kind in ASIDE:
+            continue
+        settled |= {key: line for key, _ in board.apply(event)}
+        undone = line if kind == "rolled_back" and event.get("env") == "production" else undone
+        if kind == "ticket_cancelled" and isinstance(event.get("ticket"), str):
+            reasons[event["ticket"]] = str(event.get("reason"))
+        for slug in kind == "released" and isinstance(several, list) and several or [event.get("design")]:
+            if not isinstance(slug, str) or kind == "tickets_created" and event.get("quick_fix") is True:
+                continue
+            last[kind, slug] = line
+            if kind != "released" and (number or kind in ("staged", "hotfix_released")):
+                shown.append((slug, line, kind, board.owner.get(number)))
+    return {slug: (how, ("released", slug) in last) for slug in {t["design"] for t in board.tickets.values()} if slug
+            and (how := _set_up_state(slug, board, settled, reasons, last, shown, undone))}
+
+
+def _set_up_state(slug, board, settled, reasons, last, shown, undone):
+    """See set_up_only. None when the idea is judged like any other."""
+    def at(kind):
+        return last.get((kind, slug), -1)
+    live, tickets = at("released"), board.tickets
+    mine = {key: t for key, t in tickets.items() if t["design"] == slug and (t["state"] not in CLOSED or settled[key] > live)}
+    done = [t for t in mine.values() if t["state"] != "cancelled"]
+    if undone > live >= 0 or not done or not all(t["setup"] and t["state"] == "merged" and not t["pr"] for t in done):
+        return None
+    for name, line, kind, owner in shown:       # also what was merged too late for the version that went live
+        if name == slug and (line > live or kind == "merged" and owner and line > at("staged")) \
+                and (kind == "merged" or tickets.get(owner, {}).get("state") != "cancelled"):
+            return None
+    created, approved = at("tickets_created"), at("g2_approved")
+    if approved > max(created, at("ticket_done")) or approved > at("next_milestone") > created:
+        return "no_tickets"
+
+    def replaced(key):
+        """By a ticket its cancellation names, or by what was written afterwards."""
+        return created > settled[key] or any(
+            other != key and t["design"] == slug and t["state"] != "cancelled"
+            and re.search(rf"(?<![\w-]){re.escape(other)}(?!\w)", reasons.get(key, "")) for other, t in tickets.items())
+    return "done" if all(replaced(key) for key, t in mine.items() if t["state"] == "cancelled" and not t["setup"]) else "cancelled"
 
 
 def marks(events):

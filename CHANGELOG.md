@@ -6,6 +6,8 @@ Newest first. Each entry names the decisions it applies.
 
 - When all of an idea's tickets are set-up tickets, all done and without a pull request, the roll call, the idea list and crew view show it as finished. Before, it stayed "ready for staging" with nothing to put there, and bots were woken for it again and again.
 - A card of it that waits for the owner, or an answer nobody acted on, still shows. A new ticket opens it again.
+- It isn't finished while a newly approved plan has no tickets, or when a piece that would have built something was cancelled and nothing took its place. Then the Project Manager asks about it.
+- An idea that was live before and then gets only set-up work is live again afterwards.
 
 ## 2026-12-26 · The security rule counts in the Screens first trial too
 
