@@ -1,8 +1,9 @@
 """Who may have the seat for Xcode: the seat asks the ledger (D-081). Uses no AI.
 
-For heavy_run.py --xcode and turn.py. The Architect marks every ticket with `ticket_marked`: "yes" when something has
-to be seen or touched on a screen, "no" when tests and calling the code prove it. A ticket without a mark counts as
-"no", for whoever builds it and whoever reviews it. The full check doesn't ask: it goes by the changed files.
+For heavy_run.py --xcode and turn.py. Where an idea works by the rules of D-082, the Architect marks every ticket with
+`ticket_marked`: "yes" when something has to be seen or touched on a screen, "no" when tests and calling the code prove
+it. There, a ticket without a mark counts as "no", for whoever builds it and whoever reviews it. An idea without any
+mark works as before: its tickets get the seat, one at a time. The full check doesn't ask: it goes by the changed files.
 """
 
 import sys
@@ -13,7 +14,9 @@ import crewcontrol as cc  # noqa: E402
 import ledger  # noqa: E402
 import projects  # noqa: E402
 
-SWITCH = "marks"        # this file beside the seat means: nobody gets in without saying for what
+# This file beside the seat means: nobody gets in without saying for what. It's made together with `on` (D-082). The
+# short test needs `on` alone, because it has no ledger.
+SWITCH = "marks"
 
 
 def refusal(profile, ticket, feature, seat_dir):
@@ -32,6 +35,10 @@ def refusal(profile, ticket, feature, seat_dir):
     return ticket_refusal(ticket, events) if ticket else feature_refusal(feature, events)
 
 
+def marked_ideas(events):
+    return {event.get("design") for event in events if event["event"] == "ticket_marked"}
+
+
 def ticket_refusal(ticket, events):
     mark = ledger.marks(events).get(ticket)
     if mark == "yes":
@@ -39,11 +46,20 @@ def ticket_refusal(ticket, events):
     if mark == "no":
         return (f"{ticket} is marked \"Xcode: no\". Its building and its review use no app build, simulator or screen. If it "
                 "can't be proven without, the ticket is wrong: it goes back to the Architect")
-    return f"{ticket} has no mark for Xcode in the ledger. Ask the Architect to record `ticket_marked`"
+    known = ledger.Board(events).tickets.get(ticket)
+    if not known:
+        return f"the ledger doesn't know {ticket}. Give the key of the ticket you work on"
+    if known["design"] in marked_ideas(events):
+        return f"{ticket} has no mark for Xcode in the ledger. Ask the Architect to record `ticket_marked`"
+    return None
 
 
 def feature_refusal(slug, events):
     """A whole feature is looked at once, in its own review. That one names no ticket."""
+    if all(event.get("design") != slug for event in events):
+        return f"the ledger doesn't know {slug}"
+    if slug not in marked_ideas(events):
+        return None
     merged = {event.get("pr") for event in events if event["event"] == "merged"}
     asked = any(event["event"] == "review_requested" and event.get("design") == slug and event.get("integration") is True
                 and event.get("ticket") is None and event.get("pr") not in merged for event in events)

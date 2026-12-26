@@ -40,7 +40,21 @@ class Marks(unittest.TestCase):
             self.assertIsNone(self.asks("T-2"))
             self.assertIn("goes back to the Architect", self.asks("T-1"))
             self.assertIn("no mark", self.asks("T-3"))
-            self.assertIn("no mark", self.asks("T-99"))
+            self.assertIn("doesn't know", self.asks("T-99"))
+
+    def test_an_idea_without_marks_stays_as_it_is_and_one_with_a_mark_needs_them_all(self):
+        """Its Architect was never told to mark tickets. With a mark, a missing one is a mistake."""
+        other = {"design": "y", "by": "architect"}
+        self.write(line("tickets_created", **other, tickets=["T-7", "T-8"]))
+        (self.seat / xcode_mark.SWITCH).touch()
+        self.assertIsNone(self.asks("T-7"))
+        self.assertIsNone(self.asks(feature="y"))
+        self.assertIn("--ticket", self.asks())          # but it says what it's for
+        self.write(self.mark("T-7", "no", design="y"))
+        self.assertIn("no mark", self.asks("T-8"))
+        self.assertIn("goes back to the Architect", self.asks("T-7"))
+        self.assertIsNotNone(self.asks(feature="y"))
+        self.assertIsNone(self.asks("T-2"))
 
     def test_the_latest_mark_counts(self):
         self.write(self.mark("T-1", "yes", **{"for": "the menu"}), self.mark("T-2", "no"))
@@ -53,7 +67,7 @@ class Marks(unittest.TestCase):
         self.assertIsNotNone(self.asks(feature="x"))
         self.write(line("review_requested", ticket=None, pr=9, integration=True))
         self.assertIsNone(self.asks(feature="x"))
-        self.assertIsNotNone(self.asks(feature="y"))
+        self.assertIn("doesn't know", self.asks(feature="y"))
         self.write(line("merged", pr=9))
         self.assertIsNotNone(self.asks(feature="x"))
 
