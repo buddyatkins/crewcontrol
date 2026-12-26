@@ -1,0 +1,28 @@
+; The fence around a crew agent's shell commands (D-081). Everything is allowed, except starting Xcode's tools
+; and what would start something outside the fence. Whatever a command starts stays inside, scripts included.
+(version 1)
+(allow default)
+
+(define (xcode path) (regex (string-append "^/Applications/Xcode[^/]*\\.app/Contents/" path "$")))
+(deny process-exec*
+  (xcode "MacOS/Xcode")
+  (xcode "Developer/usr/bin/(xcodebuild|simctl|mcpbridge|mcp-server|devicectl)")
+  (xcode "Developer/Library/Xcode/Agents/Xcode Service\\.app/Contents/MacOS/.*")
+  (regex "/Simulator\\.app/Contents/MacOS/Simulator$")
+  (literal "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/bin/simctl")
+  (literal "/bin/launchctl")
+  (literal "/usr/bin/shortcuts") (literal "/usr/bin/automator"))        ; their work is done by a service outside
+
+; The Product Owner's bot opens crew view with these two. It builds nothing. Any program can also ask macOS itself to open
+; something, or tell another app what to do, without starting either of them. So those two ways are closed as well.
+(if (not (equal? (param "MAY_OPEN") "yes"))
+  (begin (deny process-exec* (literal "/usr/bin/open") (literal "/usr/bin/osascript"))
+         (deny lsopen) (deny appleevent-send)))
+
+; The seat, the helper and the fixed copy are only changed from outside, through the door.
+(deny file-write* (subpath (param "XCODE_FOLDER")))
+; Nor the settings that put Claude's commands in here. Only taking a whole workspace away still works.
+(deny file-write-create file-write-data (regex "/\\.claude/settings\\.local\\.json$"))
+
+; The queue looks at what runs. ps belongs to the system's owner, and macOS refuses that inside any fence.
+(allow process-exec (literal "/bin/ps") (with no-sandbox))

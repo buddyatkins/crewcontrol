@@ -191,7 +191,7 @@ def replay(events, production):
     ideas, board, releases, incidents, shipped = {}, ledger.Board(), {}, {}, -1
     for line, event in enumerate(events):
         kind, slug = event["event"], event.get("design")
-        if kind in hold.LINES:      # says nothing about how far the work is
+        if kind in ledger.ASIDE:
             continue
         settled = board.apply(event)
         undone = reader.record_release(event, releases)
@@ -399,7 +399,7 @@ class RollCall:
         return found
 
     def lines(self, wanted):
-        return [(i, e) for i, e in enumerate(self.events) if e["event"] not in hold.LINES and wanted(e)]
+        return [(i, e) for i, e in enumerate(self.events) if e["event"] not in ledger.ASIDE and wanted(e)]
 
     def ticket_lines(self, key):
         """The ticket's own lines since it was last cancelled, if it was brought back."""

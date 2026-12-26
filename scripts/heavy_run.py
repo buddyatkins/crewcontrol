@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a heavy command (a full check, an app build, a simulator) when this computer has room.
 
-    python3 scripts/heavy_run.py <profile> [--exclusive] [--alone] -- <command> [args...]
+    python3 scripts/heavy_run.py <profile> [--exclusive] [--xcode] [--alone] -- <command> [args...]
 
 At most [limits] max_heavy_runs of these run at once on this computer, across
 every crew and project. The rest wait their turn. The slot is freed when the
@@ -13,6 +13,10 @@ simulator or the screen. It also waits for the app's full check, and holds that 
 A command that runs tests in a simulator without --exclusive is stopped, and so is one
 that uses two simulators at once, also when a script of its own starts them. That can only
 be seen for Xcode's own tests. The app's full check in local_checks.py arranges its own.
+--xcode is for an app build, a simulator or the Mac app. It takes the seat, the one place for Xcode on
+this whole Mac, and everything --exclusive does. --line says who goes first when several wait: check
+for one that a merge waits for, fix for a fix, and screen for the rest. Not in use yet (D-081).
+--ticket or --feature says what it is for: the seat asks the ledger whether that work needs Xcode.
 --alone waits until no other heavy run is left and the computer has calmed down,
 for up to 10 minutes. The last line says how busy the computer was, because a
 test that fails on an overloaded one says little about the code.
@@ -20,6 +24,7 @@ test that fails on an overloaded one says little about the code.
 
 import argparse
 import fcntl
+import json
 import os
 import re
 import signal
@@ -31,15 +36,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import crewcontrol  # noqa: E402
+import mac_processes  # noqa: E402
 
 SLOTS_DIR = Path.home() / ".crewcontrol" / "heavy"
+SEAT_DIR = Path.home() / ".crewcontrol" / "xcode"
 STOP = (signal.SIGTERM, signal.SIGHUP)
 CORES = os.cpu_count() or 1
+WITHOUT_SEAT = "without the seat"       # local_checks.py looks for it
 BUSY = 8 * CORES        # load average from which a failed test may be the computer's fault
 CALM = 2 * CORES        # what --alone waits for
 SETTLE = 600            # seconds, at most
 FULL_CHECK = "--limited"     # how local_checks.py starts the app's own check. It holds the app's lock already
 DEVICE = re.compile(r"(?<!generic/)platform=\w+ Simulator\b")
+XCODE_TOOLS = {"xcodebuild", "simctl", "mcpbridge", "mcp-server"}
 OVERLOADED = "heavy_run: this computer was overloaded"      # local_checks.py looks for it
 
 
@@ -79,10 +88,60 @@ def wait_for(ready, why, stopped, seconds=None):
     return None
 
 
+def seat_module():
+    """The seat for Xcode. Loaded only when it's needed, because it uses this file itself."""
+    sys.path.insert(0, str(ROOT / "xcode_turn"))
+    import seat
+    return seat
+
+
+def say(what):
+    print(what, file=sys.stderr, flush=True)
+
+
+def given_seat(args):
+    """The seat that the caller holds and hands on, None without one, and False when the caller doesn't hold it.
+    It counts only when the seat is taken, and taken through this very descriptor: a file that somebody else opened
+    can't be locked a second time, and one that nobody locked never waited in the line. And whoever took it has to have
+    started this run: the holder could let go while this looks, and then anybody's file could be locked."""
+    if args.seat_fd is None:
+        return None
+    try:
+        file = os.fdopen(args.seat_fd, "a")
+        if not seat_module().is_the_seat(file, args.seat_dir):
+            return False
+        free = take(args.seat_dir / "seat.lock")
+        if free:
+            free.close()
+            return False
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        holder = json.loads((args.seat_dir / "seat.lock").read_text())["pid"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return file if holder in callers() else False
+
+
+def callers():
+    """The processes that this one was started by, without the first one of the Mac, which started them all."""
+    parents, found, one = {row[0]: row[1] for row in processes()}, set(), os.getpid()
+    while (one := parents.get(one, 0)) > 1 and one not in found:
+        found.add(one)
+    return found
+
+
 def take_turn(args, profile, stopped):
-    """Every lock this run needs, or None when stopped. The app's lock always comes first and the slots
-    in order, so two runs can't wait for each other."""
+    """Every lock this run needs, or None when stopped. The seat always comes first, then the app's lock and
+    the slots in order, so two runs can't wait for each other."""
     held, count = [], profile.max_heavy_runs
+    if args.xcode:
+        seat, asked = seat_module(), time.monotonic()
+        held.append(seat.wait_for(args.seat_dir, args.line, lambda: seat.take(args.seat_dir, "a run in the queue"),
+                                  stopped, say))
+        if held[-1] is None:
+            return None
+        seat.record(args.seat_dir, "queue", "started", ticket=args.ticket, feature=args.feature,
+                    seconds=round(time.monotonic() - asked, 1))
+        seat.clean(args.seat_dir, say=lambda what: say(f"heavy_run: {what}"))
     wanted = [(lambda: take_slot(args.slots_dir, count), f"{count} heavy runs are already going on this computer")]
     if args.alone:
         wanted = [(lambda number=number: take(args.slots_dir / f"slot-{number}.lock"),
@@ -98,15 +157,31 @@ def take_turn(args, profile, stopped):
     return held
 
 
-def processes():
-    """[(process, its parent, program, whole command)] for everything on this computer, or nothing if it can't be read."""
+def processes(whole=None):
+    """[(process, its parent, program, whole command)] for everything on this computer, or nothing if it can't be read.
+    whole: for whoever is in a hurry. It says for (program, where it is) whether the whole command is needed."""
+    try:
+        found = mac_processes.processes(whole)
+    except (AttributeError, OSError):       # it isn't a Mac
+        found = []
+    return found or by_ps()
+
+
+def by_ps():
+    """The same from the program `ps`, which can take many seconds on a busy Mac. Only when macOS doesn't say it directly."""
     try:
         done = subprocess.run(["ps", "-Aww", "-o", "pid=,ppid=,ucomm=,command="], capture_output=True, text=True,
                               errors="replace", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return []
-    lines = [line.split(None, 3) for line in done.stdout.splitlines()]
-    return [(int(line[0]), int(line[1]), line[2], line[3]) for line in lines if len(line) == 4]
+    # The program's name has 16 columns, because it can have spaces in it, as "Xcode Service" does.
+    lines = [re.match(r"\s*(\d+)\s+(\d+) (.{16}) (.+)", line) for line in done.stdout.splitlines()]
+    return [(int(line[1]), int(line[2]), line[3].strip(), line[4]) for line in lines if line]
+
+
+def needed(program, _path):
+    """Whose whole command says whether Xcode is used, and by whom."""
+    return program in XCODE_TOOLS or program == "launchd_sim"
 
 
 def started_by(root, table):
@@ -137,10 +212,39 @@ def not_allowed(rows, exclusive):
     return "it uses a simulator. Start it again with --exclusive" if count and not exclusive else None
 
 
-def run(command, stopped, loads, exclusive=False):
-    """Run it, and pass on a signal to stop. stopped: the signals so far. loads: how busy it was, for the caller."""
+def without_seat(rows):
+    """Why a run that didn't ask for the seat has to stop, or None."""
+    found = next((row for row in rows if seat_module().uses_xcode(row)), None)
+    return f"it uses Xcode ({found[2]}) {WITHOUT_SEAT}. Start it again with --xcode" if found else None
+
+
+def left_behind(family, folder):
+    """Who of a run that is over still uses Xcode, also when it left the run for the background. Not one that has the
+    seat by now: a script in the background may have asked the queue for it. folder: the seat's."""
+    try:
+        holder = json.loads((Path(folder) / "seat.lock").read_text())["pid"]
+    except (OSError, ValueError, KeyError, TypeError):
+        holder = None
+    there, table = family.look(), processes(needed)
+    spared = {row[0] for row in started_by(holder, table)}
+    return [row for row in table if row[0] in there - spared and seat_module().uses_xcode(row)]
+
+
+def stop_all(rows):
+    """End these with what they started, such as compilers. Whether all of them are gone."""
+    table = processes(needed)
+    return not seat_module().stop(list({one[0] for row in rows for one in started_by(row[0], table)}))
+
+
+def run(command, stopped, loads, exclusive=False, watch=None, strict=False, door=None, folder=SEAT_DIR):
+    """Run it, and pass on a signal to stop. stopped: the signals so far. loads: how busy it was, for the caller.
+    watch: looks for a second user of Xcode, for a run with the seat. strict: nothing uses Xcode without it, nor does
+    anything it left in the background. door: the process that macOS started for this run. folder: the seat's."""
     child = subprocess.Popen(command)
+    family = mac_processes.Family(child.pid, door) if strict else None
     watched = FULL_CHECK not in command
+    if watch:
+        watch.roots.append(child.pid)
 
     def pass_on(number, _frame):
         stopped.append(number)
@@ -154,12 +258,26 @@ def run(command, stopped, loads, exclusive=False):
         code = None
         while code is None:
             try:
-                code = child.wait(timeout=5)
+                code = child.wait(timeout=2 if watch or strict else 5)
             except subprocess.TimeoutExpired:
                 pass
             loads.append(os.getloadavg()[0])
-            rows = started_by(child.pid, processes()) if watched and code is None else []
-            why = not_allowed(rows, exclusive)
+            try:
+                looked = watch.look() if watch and code is None else []
+            except LookupError as error:        # that's not the same as a quiet Mac
+                looked = []
+                say(f"heavy_run: couldn't look for a second user of Xcode: {error}")
+            for what, gone in looked:
+                seat_module().record(watch.folder, "queue", "somebody else used Xcode", who=what, stopped=gone)
+                say(f"heavy_run: somebody else used Xcode: {what}. {'Stopped' if gone else 'Only reported'}")
+            rows = []
+            if strict and code is None:
+                there = family.look()
+                rows = [row for row in processes(needed) if row[0] in there]
+            elif watched and code is None:
+                rows = started_by(child.pid, processes(needed))
+            no_seat = without_seat(rows) if strict else None
+            why = (not_allowed(rows, exclusive) if watched else None) or no_seat
             if why:
                 print(f"heavy_run: stopped, because {why}. Shut down the simulators it left on",
                       file=sys.stderr, flush=True)
@@ -169,44 +287,118 @@ def run(command, stopped, loads, exclusive=False):
                     except OSError:
                         pass
                 child.wait()
-                return 2
+                return 75 if no_seat else 2     # 75: local_checks.py takes it for "couldn't run", not for broken code
     except KeyboardInterrupt:       # Ctrl-C reaches the command by itself
         child.terminate()
         child.wait()
         return 128 + signal.SIGINT
+    left = left_behind(family, folder) if strict else []
+    if left:
+        stop_all(left)
+        say(f"heavy_run: stopped what the command left in the background, because {without_seat(left)}")
+        return 75
     return code if code >= 0 else 128 - code
 
 
+def not_named(args, from_door):
+    """Why this command can't run with the seat, once the crew works this way (D-084)."""
+    sys.path.insert(0, str(ROOT / "xcode_turn"))
+    import allowed
+    return allowed.refusal(args.profile, args.command) if allowed.counts(args.seat_dir, from_door) else None
+
+
 def main(argv=None):
+    from_door = False
+    if "CREW_FENCED" in os.environ or "CREW_FROM_DOOR" in os.environ:       # not switched on yet (D-081)
+        sys.path.insert(0, str(ROOT / "xcode_turn"))
+        import door
+        if door.fenced():
+            return door.ask("heavy_run.py", sys.argv[1:] if argv is None else argv)
+        from_door = door.follow_the_door()
+    callers_path = os.environ.pop("CREW_CALLERS_PATH", None)
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("profile")
     parser.add_argument("--exclusive", action="store_true", help="it uses a simulator, the screen or the like")
     parser.add_argument("--alone", action="store_true", help="wait until nothing else heavy runs")
+    parser.add_argument("--xcode", action="store_true", help="it builds the app, or uses a simulator or the Mac app")
+    parser.add_argument("--line", choices=("check", "fix", "screen"), default="screen", help="who goes first for Xcode")
+    parser.add_argument("--ticket", help="the ticket that needs Xcode")
+    parser.add_argument("--feature", help="or the whole feature that is reviewed")
+    parser.add_argument("--seat-dir", type=Path, default=SEAT_DIR, help=argparse.SUPPRESS)
+    parser.add_argument("--seat-fd", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--strict", action="store_true", help=argparse.SUPPRESS)       # from the door, see below
     parser.add_argument("--slots-dir", type=Path, default=SLOTS_DIR, help=argparse.SUPPRESS)
     parser.add_argument("--busy", type=float, default=BUSY, help=argparse.SUPPRESS)
     parser.add_argument("--settle", type=float, default=SETTLE, help=argparse.SUPPRESS)
     parser.add_argument("command", nargs="+", help="put -- before the command")
     args = parser.parse_args(argv)
+    if args.xcode and args.seat_fd is not None:
+        parser.error("--xcode asks for the seat, and --seat-fd brings it")      # it would wait for itself
+    args.exclusive = args.exclusive or args.xcode
     try:
         profile = crewcontrol.load_profile(args.profile)
         if args.exclusive and not profile.repository:
-            raise crewcontrol.PolicyError("--exclusive needs the repository in the profile")
+            raise crewcontrol.PolicyError("--exclusive and --xcode need the repository in the profile")
     except crewcontrol.PolicyError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
+    if args.xcode and (args.ticket or args.feature or (args.seat_dir / "marks").exists()):
+        import xcode_mark
+        why = xcode_mark.outside(args.seat_dir, from_door) \
+            or xcode_mark.refusal(args.profile, args.ticket, args.feature, args.seat_dir) \
+            or not_named(args, from_door)
+        if why:
+            print(f"error: no seat for Xcode: {why}", file=sys.stderr)
+            return 2
+    given = given_seat(args)
+    if given is False:
+        print("error: that isn't the seat for Xcode", file=sys.stderr)
+        return 75
     stopped = []
     for number in STOP:
         signal.signal(number, lambda number, _frame: stopped.append(number))
-    held = take_turn(args, profile, stopped)    # kept until this ends
+    try:
+        held = take_turn(args, profile, stopped)    # kept until this ends
+    except Exception as error:
+        if type(error).__name__ != "NotClean":
+            raise
+        say(f"heavy_run: not started, because {error}")
+        return 75
     if held is None or stopped:
         return 128 + stopped[0]
     loads = []
+    fenced = not args.xcode and not given and (args.seat_dir / "marks").exists()
+    if fenced:      # env, because the fence takes a single word for a whole command line
+        args.command = [str(ROOT / "xcode_turn" / "fence"), "/usr/bin/env", *([f"PATH={callers_path}"] if callers_path else []),
+                        *args.command]
+    seat = seat_module() if args.xcode else None
     try:
-        code = run(args.command, stopped, loads, args.exclusive)
+        watch = seat_module().Watch(args.seat_dir, []) if seat or given else None
+    except seat_module().NotClean as error:
+        say(f"heavy_run: not started, because {error}")
+        return 75
+    try:
+        code = run(args.command, stopped, loads, args.exclusive, watch,
+                   not watch and (from_door or args.strict or (args.seat_dir / "on").exists()),
+                   os.getppid() if from_door else None, args.seat_dir)
     except OSError as error:
         print(f"error: can't run {args.command[0]} ({error.strerror})", file=sys.stderr)
         return 127
+    finally:
+        if watch:
+            watch.last_look()
+        if seat:
+            try:
+                watch.note_previews()
+                watch.note_started()
+                seat.clean(args.seat_dir, say=lambda what: say(f"heavy_run: {what}"))
+            except seat.NotClean as error:      # the next one looks again, and isn't let in before it's gone
+                say(f"heavy_run: {error}")
+            seat.record(args.seat_dir, "queue", "over", ticket=args.ticket, feature=args.feature)
+    if fenced and code:
+        say("heavy_run: this ran inside the crew's fence, because it didn't ask for the seat. After \"sandbox_apply: Operation "
+            "not permitted\", give Swift --disable-sandbox. What needs Xcode asks with --xcode --ticket <KEY>")
     most = max(loads, default=0)
     said = OVERLOADED if code and most >= args.busy else "heavy_run: done"
     print(f"{said} (highest load {most:.0f}, {CORES} cores)", file=sys.stderr, flush=True)

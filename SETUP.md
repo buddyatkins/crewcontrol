@@ -10,7 +10,7 @@ From a blank Mac to eight working bots. You do the few things only you can. An A
 | [Orca](https://orca.dev) | The app the crew lives in. |
 | A Claude Max plan, or a Team premium seat | Claude does most of the work, and it uses a lot of your plan. The free plan isn't enough. |
 | A GitHub account | Your apps are kept there, in private. |
-| Codex (optional) | Checks the plans, and does two of the five readings of every change. Without it, another Claude does that. |
+| Codex (optional) | Checks the plans, and does one of the five readings of every change. Without it, another Claude does that. |
 | Linear (optional) | A board where you can follow the work. |
 | The crew's GitHub address | On the crew's page on GitHub, press the green **Code** button and copy the HTTPS address. Updates come through it, so a loose folder isn't enough. |
 

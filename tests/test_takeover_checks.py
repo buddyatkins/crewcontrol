@@ -1,12 +1,14 @@
 import json
 import os
 import signal
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "takeover")]
@@ -511,6 +513,228 @@ class LocalChecksTest(unittest.TestCase):
         self.facts("true", sides={})
         code, out = self.run_checks()
         self.assertEqual((code, self.posts()), (2, []), out)
+
+    # an app built with Xcode (D-081)
+
+    XCODE = {"always": "echo ran-always", "contract": ["app/Kit/Sources/API/openapi.json"], "everything": ["Makefile"],
+             "without_xcode": "echo ran-without", "parts": {
+                 "server": {"paths": ["server/"], "check": "echo ran-server", "xcode": False},
+                 "kit": {"paths": ["app/Kit/Sources/Core/", "app/Kit/Sources/API/", "app/Kit/Tests/"],
+                         "check": "echo ran-kit", "xcode": False},
+                 "app": {"paths": ["app/Main/", "app/Kit/Sources/Device/", "app/Kit/Package.swift"],
+                         "check": "echo ran-app", "includes": ["kit"]},
+                 "documents": {"paths": ["docs/"], "check": None, "xcode": False}}}
+
+    def picked(self, *changed, partly=True, sides=None, xcode=True):
+        covers, commands, seat = local_checks.what_to_run({"install": "i", "check": "c"}, sides or self.XCODE, partly, changed,
+                                                          xcode)
+        return covers, [name for name in commands if name != "install"], seat
+
+    def test_what_runs_for_each_kind_of_ticket(self):
+        self.assertIsNone(local_checks.sides_problem(self.XCODE, True))
+        core, contract, rest = "app/Kit/Sources/Core/a.swift", "app/Kit/Sources/API/openapi.json", local_checks.NO_SCREENS
+        everything, without = ("everything", ["check"], True), (rest, ["always", "without_xcode"], False)
+        for changed, expected in (
+                ([core], ("kit", ["always", "kit"], False)), (["server/a"], ("server", ["always", "server"], False)),
+                (["app/Kit/Tests/a.swift", "docs/a"], ("kit", ["always", "kit"], False)),
+                (["docs/a"], ("documents", ["always"], False)),
+                ([core, "server/a"], without), ([contract], without), ([contract, "server/a"], without), ([contract, core], without),
+                (["app/Main/a"], ("app", ["always", "app"], True)), (["app/Main/a", core], ("app", ["always", "app"], True)),
+                (["app/Kit/Sources/Device/a"], ("app", ["always", "app"], True)),
+                (["app/Kit/Package.swift", core], ("app", ["always", "app"], True)),
+                (["app/Main/a", "server/a"], everything), (["app/Main/a", contract], everything),
+                (["app/Main/a", core, "server/a"], everything), (["Makefile"], everything), (["Makefile", core], everything),
+                (["scripts/a"], everything), (["app/Kit/Sources/New/a"], everything), ([".claude/a"], everything), ([], everything)):
+            with self.subTest(changed):
+                self.assertEqual(self.picked(*changed), expected)
+                self.assertEqual(self.picked(*changed, partly=False), everything)
+
+    def test_a_file_that_two_sides_name_runs_everything_even_if_one_includes_the_other(self):
+        parts = self.XCODE["parts"]
+        wide = self.XCODE | {"parts": parts | {"kit": parts["kit"] | {"paths": ["app/Kit/"]}}}
+        self.assertIsNone(local_checks.sides_problem(wide, True))
+        self.assertEqual(self.picked("app/Kit/Package.swift", sides=wide)[0], "everything")
+        self.assertEqual(self.picked("app/Kit/Other/a", sides=wide)[0], "kit")
+
+    def test_a_forgotten_word_means_it_needs_xcode(self):
+        parts = {name: {key: value for key, value in part.items() if key != "xcode"}
+                 for name, part in self.XCODE["parts"].items()}
+        sides = self.XCODE | {"parts": parts}
+        self.assertIsNone(local_checks.sides_problem(sides, True))
+        self.assertEqual(self.picked("server/a", sides=sides), ("server", ["always", "server"], True))
+        self.assertEqual(self.picked("docs/a", sides=sides)[2], True)
+        self.assertEqual(self.picked("server/a", "app/Kit/Tests/a", sides=sides)[0], "everything")
+
+    def test_todays_facts_never_need_the_seat(self):
+        for changed, covers in ((["server/a"], "server"), (["app/a", "docs/a"], "app"), (["server/a", "app/a"], "everything")):
+            self.assertEqual(self.picked(*changed, sides=self.SIDES, xcode=False)[::2], (covers, False))
+        self.sided({"server/a.py": "a = 1\n"})
+        self.assertEqual(self.run_checks()[0], 0)
+        self.assertFalse((self.home / ".crewcontrol" / "xcode").exists())
+
+    def test_new_words_that_cant_be_trusted_are_refused(self):
+        parts, good = self.XCODE["parts"], self.XCODE
+
+        def with_part(name, **change):
+            return good | {"parts": parts | {name: parts[name] | change}}
+        for wrong in (good | {"without_xcode": ""}, good | {"contract": []}, good | {"other": "x"},
+                      {key: value for key, value in good.items() if key != "without_xcode"},
+                      with_part("app", includes=[]), with_part("app", includes=["app"]), with_part("app", includes=["nobody"]),
+                      with_part("app", includes="kit"), with_part("app", includes=["documents"]), with_part("kit", includes=["app"]),
+                      with_part("documents", includes=["kit"]), with_part("app", xcode="no"), with_part("app", other=1),
+                      good | {"parts": parts | {"app": parts["app"] | {"xcode": False}, "kit": parts["kit"] | {"xcode": True}}}):
+            self.assertIsNotNone(local_checks.sides_problem(wrong, True), wrong)
+        self.assertIn("checks.xcode", local_checks.sides_problem(good, False))
+        self.assertIn("checks.xcode", local_checks.sides_problem(self.SIDES | {"parts": self.SIDES["parts"] | {
+            "app": {"paths": ["app/"], "check": "x", "xcode": True}}}, False))
+        self.facts("true", xcode="yes")
+        self.assertEqual(self.run_checks()[0], 2)
+
+    def test_the_parts_without_screens_never_count_as_everything(self):
+        self.sided({"server/a.py": "a = 1\n", "app/Kit/Tests/a.txt": "1"})
+        self.facts("echo ran-everything", sides=self.XCODE, xcode=True)
+        code, out = self.run_checks(*self.seat())
+        self.assertEqual((code, self.ran()), (0, ["always", "without"]), out)
+        self.assertEqual(self.crew_reads_cover(self.posts()[-1]), "part")
+        self.assertFalse(self.seat_folder.exists())         # it never asked for the seat
+        self.pr_says(7, self.head, base="develop")
+        self.assertEqual(self.run_checks(*self.seat())[0], 0)
+        self.assertEqual(self.ran(), ["everything"])
+        self.assertEqual(self.crew_reads_cover(self.posts()[-1]), "everything")
+
+    def seat(self):
+        """Not the folder of the home here: a seat there would look for Apple's real service, and stop it."""
+        self.seat_folder = self.home / "seat"
+        return "--seat-dir", str(self.seat_folder)
+
+    def test_a_check_that_needs_xcode_waits_for_the_seat_and_one_that_doesnt_goes_on(self):
+        self.sided({"app/Main/a.txt": "1"})
+        self.git(self.work, "checkout", "--quiet", "-B", "other", "origin/develop")
+        kit = self.commit("kit", {"app/Kit/Tests/a.txt": "1"})
+        self.git(self.work, "push", "--quiet", "origin", "HEAD:refs/pull/8/head")
+        self.pr_says(8, kit, base="feature/x")
+        self.facts("true", sides=self.XCODE, xcode=True, exclusive=["simulator"])
+        options = self.seat()
+        with heavy_run.seat_module().take(self.seat_folder, "somebody else"):
+            process = self.start(*options)
+            self.assertIn("somebody else has the seat", process.stderr.readline())
+            self.assertEqual(self.run_checks(*options, number=8)[0], 0)     # the app's turn is free for it
+            self.assertIsNone(process.poll())
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 0, out + err)
+        entry = json.loads((self.takeover / "local-checks.jsonl").read_text().splitlines()[-1])
+        self.assertEqual((entry["covers"], entry["xcode"], entry["waited"] > 1), ("app", True, True))
+        with heavy_run.seat_module().take(self.seat_folder, "the next one") as free:
+            self.assertTrue(free)
+
+    def test_the_seat_stays_taken_while_the_check_runs_even_if_this_script_is_killed(self):
+        started, go, seat = self.home / "started", self.home / "go", heavy_run.seat_module()
+        self.sided({"app/Main/a.txt": "1"})
+        parts = self.XCODE["parts"]
+        waits = f"echo x > '{started}'; while [ ! -e '{go}' ]; do sleep 0.1; done"
+        self.facts("true", sides=self.XCODE | {"parts": parts | {"app": parts["app"] | {"check": waits}}}, xcode=True)
+        process = self.start(*self.seat())
+        self.wait_for(started)
+        process.kill()
+        process.communicate()
+        self.assertIsNone(seat.take(self.seat_folder, "a second one"))
+        go.touch()
+        for _ in range(100):
+            file = seat.take(self.seat_folder, "the next one")
+            if file:
+                break
+            time.sleep(0.1)
+        self.assertIsNotNone(file)
+        file.close()
+
+    def test_the_seat_is_free_while_a_check_waits_for_a_merge(self):
+        other = self.pull_request(8, {"docs/a": "x\n"})
+        self.git(self.work, "push", "--quiet", "--force", "origin", "origin/develop:refs/heads/feature/x")
+        self.pr_says(8, other, base="feature/x")
+        self.sided({"app/Main/a.txt": "1"})
+        self.facts("true", sides=self.XCODE, xcode=True, exclusive=["simulator"])
+        options, module = self.seat(), heavy_run.seat_module()
+        self.assertEqual(self.run_checks(*options, number=8)[0], 0)
+        with module.take(self.seat_folder, "somebody else"):        # so that it finds the pass once it has the seat, too
+            process = self.start(*options, "--merge-wait", "60")
+            self.assertIn("pull request 8 just passed", process.stderr.readline())
+        for _ in range(5):
+            with module.take(self.seat_folder, "the next one") as free:
+                self.assertTrue(free)
+            time.sleep(0.1)
+        closed = json.loads((self.home / "pr-8.json").read_text()) | {"state": "closed"}
+        (self.home / "pr-8.json").write_text(json.dumps(closed))
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 0, out + err)
+
+    def test_a_pass_that_comes_while_it_waits_for_the_seat_doesnt_keep_the_seat_either(self):
+        self.sided({"app/Main/a.txt": "1"})
+        self.facts("true", sides=self.XCODE, xcode=True, exclusive=["simulator"])
+        options, module = self.seat(), heavy_run.seat_module()
+        with module.take(self.seat_folder, "somebody else"):
+            process = self.start(*options, "--merge-wait", "60")
+            self.assertIn("somebody else has the seat", process.stderr.readline())
+            self.git(self.work, "checkout", "--quiet", "-B", "other", "origin/develop")
+            kit = self.commit("kit", {"app/Kit/Tests/a.txt": "1"})
+            self.git(self.work, "push", "--quiet", "origin", "HEAD:refs/pull/8/head")
+            self.pr_says(8, kit, base="feature/x")
+            self.assertEqual(self.run_checks(*options, number=8)[0], 0)
+        self.assertIn("pull request 8 just passed", process.stderr.readline())
+        with module.take(self.seat_folder, "the next one") as free:
+            self.assertTrue(free)
+        (self.home / "pr-8.json").write_text(json.dumps({"state": "closed", "head": {"sha": kit, "repo": {"full_name": REPOSITORY}},
+                                                         "base": {"ref": "feature/x"}}))
+        out, err = process.communicate(timeout=60)
+        self.assertEqual(process.returncode, 0, out + err)
+
+    def stand_in(self):
+        """A part marked as needing no Xcode, whose check builds with it all the same."""
+        tool = self.home / "xcodebuild"
+        (self.home / "main.c").write_text("#include <unistd.h>\nint main(void) { sleep(8); return 0; }\n")
+        subprocess.run(["cc", "-o", str(tool), str(self.home / "main.c")], check=True)
+        self.sided({"server/a.py": "a = 1\n"})
+        parts = self.XCODE["parts"]
+        self.facts("true", xcode=True, sides=self.XCODE | {
+            "parts": parts | {"server": parts["server"] | {"check": f"'{tool}' build"}}})
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in")
+    def test_a_wrong_word_about_xcode_is_no_failed_check(self):
+        self.stand_in()
+        options = self.seat()
+        self.seat_folder.mkdir()
+        (self.seat_folder / "on").touch()
+        code, out = self.run_checks(*options)
+        self.assertEqual((code, self.states()[-1]), (1, "pending"), out)
+        self.assertIn("without the seat", out)
+        self.assertIn("`checks.xcode`", out)        # an app without the new words has that one wrong
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in")
+    def test_a_check_through_the_door_is_held_to_the_seat_before_it_is_switched_on(self):
+        self.stand_in()
+        code, out = self.run_checks(*self.seat(), CREW_FROM_DOOR="1")
+        self.assertEqual((code, self.states()[-1]), (1, "pending"), out)
+
+    def test_every_feature_may_get_a_part_and_always_gets_everything_as_a_whole(self):
+        for feature in ("feature/x", "feature/any-other-idea"):
+            self.sided({"app/Kit/Tests/a.txt": feature})
+            self.git(self.work, "push", "--quiet", "--force", "origin", f"origin/develop:refs/heads/{feature}")
+            self.pr_says(7, self.head, base=feature)
+            self.facts("echo ran-everything", sides=self.XCODE, xcode=True)
+            self.assertEqual(self.run_checks(*self.seat())[0], 0)
+            self.assertEqual(self.ran(), ["always", "kit"])
+            self.pr_says(7, self.head, base="develop")
+            self.assertEqual(self.run_checks(*self.seat())[0], 0)
+            self.assertEqual(self.ran(), ["everything"])
+
+    def test_nothing_starts_while_an_earlier_turn_doesnt_end(self):
+        self.sided({"app/Main/a.txt": "1"})
+        self.facts("true", sides=self.XCODE, xcode=True)
+        seat = heavy_run.seat_module()
+        with mock.patch.object(seat, "clean", side_effect=seat.NotClean("process 1")), self.assertRaises(local_checks.NotRun):
+            with local_checks.xcode_seat(self.home / "seat", "a check", []):
+                self.fail("it started")
+        with seat.take(self.home / "seat", "the next one") as free:
+            self.assertTrue(free)
 
 
 if __name__ == "__main__":

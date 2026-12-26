@@ -36,7 +36,6 @@ import ledger  # noqa: E402
 import snapshot  # noqa: E402
 
 PO, PM = "ProductOwner", "ProjectManager"
-LINES = ("hold_started", "hold_extended", "hold_ended")
 LAPSE = timedelta(hours=2)          # this long after its time to look again, a hold covers nothing
 LONGEST = timedelta(hours=24)       # for one --for. It can be extended
 MAX_REASON = 80                     # it stands on one line of crew view
@@ -83,7 +82,7 @@ def read(events, now):
     """Every hold in the ledger, oldest first. A line that can't be used is left out: then the work counts as usual."""
     found = {}
     for event in events:
-        if event.get("event") not in LINES or not isinstance(event.get("hold"), str):
+        if event.get("event") not in ledger.HOLDS or not isinstance(event.get("hold"), str):
             continue
         at, until = snapshot.moment(event.get("ts")), snapshot.moment(event.get("until"))
         hold = found.get(event["hold"])

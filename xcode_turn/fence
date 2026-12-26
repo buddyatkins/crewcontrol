@@ -1,0 +1,47 @@
+#!/bin/bash -p
+# Runs a command inside the fence (D-081).
+#
+#   xcode_turn/fence '<whole command line>'      as CLAUDE_CODE_SHELL_PREFIX uses it
+#   xcode_turn/fence <program> <argument>...     one program with everything it starts
+#
+# CREW_MAY_OPEN=yes lets it use `open` and `osascript`. CREW_FENCED tells the queue's own scripts that they
+# have to hand their work to the door. Taking that away doesn't open the fence: they just fail.
+#
+# -p: until the fence is there, bash reads no file and no function from its surroundings, and nothing is looked up on the
+# path (D-084). What the command itself reads comes later, inside.
+here="$(cd "${0%/*}" && pwd -P)" || exit 126
+[ $# -gt 0 ] || { echo "fence: which command?" >&2; exit 2; }
+if [ $# -eq 1 ]; then
+  case "$1" in
+    *--disable-sandbox*) ;;
+    *"swift build"* | *"swift test"* | *"swift run"* | *"swift package"*)
+      echo "The crew's fence: Swift needs --disable-sandbox here, as in 'swift test --disable-sandbox'. Without it, it ends with \"sandbox_apply: Operation not permitted\"." >&2 ;;
+  esac
+  set -- /bin/bash -c "$1"
+fi
+
+# macOS refuses a fence inside a fence, and one is enough. Only a real one counts, not its mark alone.
+if [ -n "$CREW_FENCED" ] && ! /bin/launchctl version >/dev/null 2>&1; then
+  exec "$@"
+fi
+
+# make, git and swift are found through xcrun, which remembers where they are. When it doesn't remember, it asks
+# xcodebuild, and that is refused inside. So once a day, out here, it is reminded. This only looks them up, and with
+# nothing from the surroundings that could name another Xcode.
+known="${TMPDIR:-/tmp}/crew-xcrun-$(/usr/bin/id -u)${HOME//\//-}"
+if [ -z "$CREW_FENCED" ] && [ -x /usr/bin/xcrun ] && [ -z "$(/usr/bin/find "$known" -mmin -1440 2>/dev/null)" ]; then
+  look() { /usr/bin/env -i HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/xcrun "$@"; }
+  for tool in make git swift swiftc swift-format swift-build swift-test clang clang++ cc c++ ld ar ranlib libtool nm strip \
+              otool lipo dsymutil llvm-cov llvm-profdata xctest xcodeproj install_name_tool python3; do
+    look --find "$tool"
+  done >/dev/null 2>&1
+  for kind in macosx iphonesimulator iphoneos; do
+    for what in path version platform-path platform-version; do look --sdk "$kind" "--show-sdk-$what"; done
+  done >/dev/null 2>&1
+  for what in path version platform-path; do look "--show-sdk-$what"; done >/dev/null 2>&1
+  : > "$known"
+fi
+
+may_open="${CREW_MAY_OPEN:-no}"
+export CREW_FENCED=1
+exec /usr/bin/sandbox-exec -D "MAY_OPEN=$may_open" -D "XCODE_FOLDER=$HOME/.crewcontrol/xcode" -f "$here/fence.sb" "$@"

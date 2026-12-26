@@ -2,6 +2,37 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · Cheaper readers, and security where it matters
+
+- Four of the Reviewer's five readers run on Sonnet 5.6, with medium effort, or low for maintainability. Correctness runs on Codex `gpt-6.3-astra`, medium effort (D-086).
+- The security reader looks only at changes that touch something sensitive, such as sign-in, private data or server calls, and at every finished feature.
+- **Do this in an existing profile:** change its five `reader_` lines to match `examples/profile.toml`. With the Xcode lock, leave `reader_correctness` on Claude until Codex runs inside the fence (D-083).
+
+## 2026-12-26 · Two screens under way at once
+
+- In the Screens first trial, a second ticket for another screen may start once the first is in review. Still only one agent uses Xcode at a time (D-085).
+- A ticket for a screen that can start goes before every other one, and one place is kept for it.
+
+## 2026-12-26 · A check leaves your simulators and Apple's agent service alone
+
+- The clean-up around an app check shuts down only a simulator that the check itself started, and Apple's agent service only when it came for the crew's own work. Before, it ended whatever came on meanwhile (D-081).
+- What stays on for that reason is named in the check's output, also a simulator that came on a second time.
+- No turn begins when macOS doesn't say what is running.
+
+## 2026-12-26 · Screens first, not switched on
+
+- The rules for a try-out are here: the Architect marks which tickets need Xcode, only those get the seat, and the owner sees pictures of a screen early (D-082).
+- Codex agents of the crew can run inside the fence too. That takes one setting in Orca, which nobody has changed yet (D-083).
+- The crew's Claude agents get the fence and the block rules in their own workspaces. The app and the owner's own chats in its folder stay as they are, and one command switches it on, proves it and undoes it (D-084).
+- Outside the fence only what an app's facts name may run. An agent can't change its own settings, only the app's own folder of workspaces can be listed, and undoing it leaves every open chat its shell (D-084).
+- Nothing changes for the crew until both are switched on.
+
+## 2026-12-25 · One agent at a time in Xcode, not switched on
+
+- The parts for a strict rule are here: a seat for the whole Mac with a line, a helper, a fence, a door and a watch (D-081). A short test decides whether they're used.
+- The test doesn't start while something heavy runs, never stops anybody else's work, and counts only what it really measured.
+- Nothing changes for the crew until then.
+
 ## 2026-12-25 · Crew view on your iPhone
 
 - Say "show crew view on my iPhone" and scan the code that opens on the Mac. It can go on the Home Screen like an app (D-080).

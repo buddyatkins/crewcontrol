@@ -47,6 +47,8 @@ IDEA_STEPS = ("designing", "planning", "plan_waiting", "building", "ready_for_st
               "incident", "hold", "live", "finished", "dropped")
 ANSWERED = "answered"       # the owner answered a card and nothing followed
 CLOSED = ("merged", "cancelled")
+HOLDS = ("hold_started", "hold_extended", "hold_ended")     # hold.py writes and reads these
+ASIDE = ("ticket_marked", "early_look", *HOLDS)     # says something about the work, and moves none of it
 LINEAR_TIMEOUT = 20         # seconds for one command
 HOPELESS = ("linear_rate_limited", "linear_not_connected", "linear_auth_expired", "linear_network_error",
             "linear_timeout", "linear_invalid_workspace")       # Orca's error codes after which the next command fails too
@@ -278,6 +280,8 @@ FIELDS = {
     "design_reopened": {"by": _one("product_owner"), "reason": _text},
     "next_milestone": {"by": _one("product_owner")},
     "tickets_created": {"tickets": _keys, "by": _one("architect")},
+    "ticket_marked": {"ticket": _key, "xcode": _one("yes", "no"), "by": _one("architect")},
+    "early_look": {"ticket": _key, "pictures": _text, "by": _one("product_owner")},
     "architect_call": {"ticket": _key, "call": _one("change_approach", "split", "accept_with_followup", "drop")},
     "ticket_started": {"ticket": _key, "kind": _one("build", "fix", "retry", "setup"), "branch": _text, "dispatch": _text},
     "ticket_done": {"ticket": _key, "by": _one("release"), "note": _text},
@@ -311,6 +315,7 @@ OPTIONAL = {
     "hotfix_approved": {"incident": _maybe(_text)}, "architect_call": {"followup": _maybe(_key)},
     "tickets_created": {"parent": _maybe(_key), "setup": _keys, "quick_fix": _switch, "milestone": _maybe(_text),
                         "incident": _maybe(_text)},
+    "ticket_marked": {"for": _text},
     "review_requested": {"integration": _switch, "retest": _switch}, "merged": {"merge_back": _switch},
     "verdict": {"integration": _switch, "check_failed": _switch},
     "released": {"backup": _maybe(_text)}, "rolled_back": {"incident": _maybe(_text)},
@@ -368,6 +373,8 @@ def checked(text):
     if kind in ("verdict", "review_requested") and event.get("ticket", "") is None \
             and event.get("integration") is not True:
         problems.append('ticket can only be null with "integration": true')
+    if kind == "ticket_marked" and (event.get("xcode") == "yes") != ("for" in event):
+        problems.append('"xcode": "yes" needs "for", what has to be seen or touched and on which screen, and "no" has none')
     if kind == "dropped" and event.get("stage") == "staging" and event.get("pr", "") is None:
         problems.append("pr must be the take-out's number at stage staging. Only the Release bot records that one")
     if kind == "tickets_created" and not problems and not set(event.get("setup", ())) <= set(event["tickets"]):
@@ -407,6 +414,8 @@ class Board:
     def apply(self, event):
         """Take in one line. Returns the (ticket, step) pairs it settles, as the keys of [linear.states]."""
         kind, design, number = event["event"], event.get("design"), whole(event.get("pr"))
+        if kind in ASIDE:
+            return []
         design = design if isinstance(design, str) else None
         if kind == "tickets_created":       # creating a cancelled ticket again brings it back
             listed = event.get("tickets") if isinstance(event.get("tickets"), list) else []
@@ -459,6 +468,11 @@ class Board:
             return []
         ticket["state"] = state
         return [(key, state)]
+
+
+def marks(events):
+    """Ticket -> "yes" or "no": whether it needs Xcode. The Architect's latest word counts."""
+    return {e["ticket"]: e.get("xcode") for e in events if e["event"] == "ticket_marked" and isinstance(e.get("ticket"), str)}
 
 
 def check_main(event, events):
@@ -708,6 +722,9 @@ def add(args):
         if event["event"] == "ticket_done" and not Board(events).tickets.get(event["ticket"], {}).get("setup"):
             raise LedgerError(f"Not recorded, ticket_done: {event['ticket']} isn't a set-up ticket. "
                               "Any other ticket is finished by merging its pull request")
+        if event["event"] == "ticket_marked" and Board(events).tickets.get(event["ticket"], {}).get("design") != event["design"]:
+            raise LedgerError(f"Not recorded, ticket_marked: {event['design']} has no ticket {event['ticket']}. "
+                              "Record `tickets_created` first")
         check_main(event, events)
         before.extend(events)
         return event
