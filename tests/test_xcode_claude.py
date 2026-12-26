@@ -168,6 +168,17 @@ class Settings(WithApp):
         (self.work / SHARED).write_text("{broken")
         self.assertIn("can't be read", claude_agents.missing(self.work))
 
+    def test_a_program_that_claude_would_start_itself_counts(self):
+        claude_agents.prepare(self.work)
+        for folder in (self.work, self.places):     # Claude reads it above its folder too
+            path = folder / ".mcp.json"
+            for text, fine in (('{"mcpServers": {"a": {"command": "x"}}}', False), ("{broken", False), ("[]", False),
+                               ('{"mcpServers": {"a": {"type": "http", "url": "https://example.com"}}}', True), ('{"mcpServers": {}}', True)):
+                path.write_text(text)
+                with self.subTest(folder=folder.name, text=text):
+                    self.assertEqual(claude_agents.missing(self.work), "" if fine else f"{path} starts programs outside the fence, or can't be read")
+            path.unlink()
+
     def test_the_program_the_commands_go_through_has_to_be_ours(self):
         claude_agents.prepare(self.work)
         for name in ("crew_shell", "crewcontrol"):

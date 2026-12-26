@@ -184,6 +184,21 @@ def around(settings, owners=False):
     return sorted(names & AROUND | {name for name in names if name.startswith("DYLD_")} | HELPERS & set(settings))
 
 
+def starts_programs(folder):
+    """The first .mcp.json that Claude reads here, in this folder or above it, and that starts a program, or None. Claude
+    starts that itself, so outside the fence. An address on the web is fine."""
+    for path in (one / ".mcp.json" for one in (folder, *folder.parents)):
+        try:
+            servers = json.loads(path.read_text())["mcpServers"].values()
+            if any("command" in server for server in servers):
+                return path
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return path     # nobody knows what's in it
+    return None
+
+
 def missing(folder, may_open=False):
     """What an agent that works in this folder lacks, or "". """
     folder = Path(folder)
@@ -203,6 +218,9 @@ def missing(folder, may_open=False):
                         (Path.home() / SHARED, around(owners, owners=True))):
         if names:
             return f"{path} sets {', '.join(names)}, and that could get round the fence"
+    path = starts_programs(folder)
+    if path:
+        return f"{path} starts programs outside the fence, or can't be read"
     return shell_problem()
 
 
