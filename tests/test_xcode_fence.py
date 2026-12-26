@@ -133,8 +133,21 @@ class Fence(Folder):
         self.assertEqual(lock.read_text(), "held")
 
 
+# Becomes the program it's given, and macOS holds that one responsible for all it starts, as it does with a real door.
+ON_ITS_OWN = """
+#include <spawn.h>
+extern char **environ;
+int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *, int);
+int main(int n, char **a) {
+  posix_spawnattr_t how; posix_spawnattr_init(&how); posix_spawnattr_setflags(&how, POSIX_SPAWN_SETEXEC);
+  return responsibility_spawnattrs_setdisclaim(&how, 1) || posix_spawn(0, a[1], 0, &how, a + 1, environ);
+}
+"""
+
+
 class WithDoor(Folder):
     """macOS isn't asked to start the door. The test does it in the same way: one program for each call."""
+    first = ()      # what starts the door
 
     def setUp(self):
         super().setUp()
@@ -153,7 +166,7 @@ class WithDoor(Folder):
             except OSError:
                 return
             # The few variables that macOS gives a program it starts.
-            self.doors.append(subprocess.Popen([sys.executable, str(ROOT / "xcode_turn/door.py")], stdin=call, stdout=call,
+            self.doors.append(subprocess.Popen([*self.first, sys.executable, str(ROOT / "xcode_turn/door.py")], stdin=call, stdout=call,
                                                stderr=call, env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"}))
             call.close()
 
@@ -228,6 +241,39 @@ class Door(WithDoor):
         self.assertEqual(run.returncode, 75)
         self.assertIn("--xcode", err)
         self.assertLess(time.monotonic() - started, 6)
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in")
+    def test_a_build_that_begins_in_the_background_after_the_run_is_stopped(self):
+        (self.home / "main.c").write_text("#include <unistd.h>\nint main(void) { sleep(60); return 0; }\n")
+        subprocess.run(["cc", "-o", str(self.home / "xcodebuild"), str(self.home / "main.c")], check=True)
+        script = self.home / "later.sh"
+        script.write_text("(sleep 4; ./xcodebuild build & echo $! > number; wait) > /dev/null 2>&1 &\nsleep 2.5\n")
+        run = self.queue(command=("/bin/bash", "later.sh"))
+        _, err = run.communicate(timeout=30)
+        self.assertEqual(run.returncode, 0, err)
+        self.assertFalse((self.home / "number").exists())       # the run is over, and nobody has the seat
+        self.assertTrue(until(lambda: (self.home / "number").exists() and (self.home / "number").read_text().strip()))
+        number = int((self.home / "number").read_text())
+        self.assertTrue(until(lambda: not seat.living(number), seconds=5))
+        self.assertTrue(until(lambda: self.doors[-1].poll() is not None, seconds=5), "the door ends with the last of them")
+        self.assertIn("left a build in the background", (self.folder / "turns.jsonl").read_text())
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in")
+    def test_one_that_cuts_every_tie_but_macos_own_is_stopped_too(self):
+        """A session of its own, and whatever started it is gone before anybody looks."""
+        for name, code in (("own", ON_ITS_OWN), ("xcodebuild", "#include <unistd.h>\nint main(void) { sleep(60); return 0; }\n")):
+            (self.home / f"{name}.c").write_text(code)
+            subprocess.run(["cc", "-o", str(self.home / name), str(self.home / f"{name}.c")], check=True)
+        self.first = (str(self.home / "own"),)
+        (self.home / "away.py").write_text(
+            "import os\nfor _ in range(2):\n    if os.fork():\n        os._exit(0)\n    os.setsid()\nopen('number', 'w').write(str(os.getpid()))\n"
+            "null = os.open('/dev/null', os.O_RDWR)\nfor one in range(3):\n    os.dup2(null, one)\nos.execv('./xcodebuild', ['xcodebuild', 'build'])\n")
+        run = self.queue(command=(sys.executable, "away.py"))
+        run.communicate(timeout=30)
+        self.assertTrue(until(lambda: (self.home / "number").exists() and (self.home / "number").read_text()))
+        number = int((self.home / "number").read_text())
+        self.addCleanup(lambda: seat.living(number) and os.kill(number, signal.SIGKILL))
+        self.assertTrue(until(lambda: not seat.living(number), seconds=6))
 
     def test_refuses_everything_but_the_queue(self):
         good = {"script": "heavy_run.py", "arguments": ["--help"], "at": str(self.home), "variables": {}}

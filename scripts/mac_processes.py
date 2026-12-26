@@ -119,6 +119,28 @@ def responsible_for(number):
     return found if found > 0 else None
 
 
+class Family:
+    """A process with everything it started, also what went into the background and so belongs to macOS now. Two things
+    prove it: the mark of who started a program stays when that one ends, and so does who is responsible for it. The marks
+    alone miss a program whose starter came and went between two looks."""
+
+    def __init__(self, number, door=None):
+        """door: the process that macOS started for this one alone, if there is one. It's responsible for all of them."""
+        who = origin(number)
+        self.marks = {who[0]} if who else set()
+        self.door = door if door and responsible_for(door) == door else None
+
+    def look(self):
+        """The numbers of those that are there now, without the door and whoever asks."""
+        there = {number: who for number in _numbers() if (who := origin(number))}
+        before = None
+        while before != len(self.marks):
+            before = len(self.marks)
+            self.marks |= {mark for mark, starter in there.values() if starter in self.marks}
+        return {number for number, (mark, _) in there.items() if number not in (self.door, os.getpid()) and (
+            mark in self.marks or self.door and responsible_for(number) == self.door) and living(number)}
+
+
 def work_of(number):
     """The seconds of processor time it has used so far. None when macOS doesn't say."""
     buffer, base = ctypes.create_string_buffer(WORK_SIZE), (ctypes.c_uint32 * 2)()

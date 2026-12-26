@@ -767,6 +767,33 @@ class HeavyRunWithXcode(Programs):
             self.assertIn("--xcode", said)
         self.assertEqual(self.finished(self.run_it(command=("sleep", "3")))[0], 0)
 
+    def test_a_build_that_went_into_the_background_is_stopped_too(self):
+        """Its parent is macOS then, so it isn't among the run's children any more. The command itself starts it here.
+        When something between them has come and gone, only the door knows: see the test with the door."""
+        self.folder.mkdir()
+        (self.folder / "on").touch()
+        away = '"$1" build > /dev/null 2>&1 & echo $! > "$2"; '
+        leaves = "import subprocess, sys; subprocess.run(['/bin/bash', '-c', *sys.argv[1:]]); import time; time.sleep(20)"
+        number = self.home / "number"
+        words = ("x", str(self.tools / "xcodebuild"), str(number))
+        for command in ((sys.executable, "-c", leaves, away + "sleep 3", *words),       # while the run goes on
+                        ("/bin/bash", "-c", away + "sleep 0.3", *words)):               # right when it's over
+            run = self.run_it(command=command)
+            code, said = self.finished(run)
+            self.assertEqual(code, 75, said)
+            self.assertIn("--xcode", said)
+            self.assertTrue(until(lambda: not seat.living(int(number.read_text()))))
+
+    def test_one_in_the_background_that_got_the_seat_meanwhile_may_build(self):
+        self.folder.mkdir()
+        rows = [(5, 1, "bash", "bash"), (6, 5, "Python", "heavy_run.py"), (7, 6, "xcodebuild", "xcodebuild build"),
+                (8, 5, "xcodebuild", "xcodebuild build"), (9, 1, "xcodebuild", "xcodebuild build")]
+        family = mock.Mock(look=lambda: {5, 6, 7, 8})       # 9 is somebody else's
+        with mock.patch.object(heavy_run, "processes", lambda *_: rows):
+            self.assertEqual([row[0] for row in heavy_run.left_behind(family, self.folder)], [7, 8])
+            seat.path_of(self.folder).write_text(json.dumps({"pid": 6, "what": "a run in the queue"}))
+            self.assertEqual([row[0] for row in heavy_run.left_behind(family, self.folder)], [8])
+
     def test_the_file_names_the_run_that_holds_it(self):
         run = self.run_it("--xcode", command=("sleep", "2"))
         self.assertTrue(until(lambda: seat.path_of(self.folder).exists() and seat.path_of(self.folder).read_text()))
