@@ -489,9 +489,9 @@ The Mac's processor is the limit when several builders work at once, so each tes
 | Builder (coordinator) | Sonnet | medium |
 | Builder workers | Opus 5.6 | medium |
 | Reviewer | Opus 5.6 | high |
-| Reader: correctness | Codex `gpt-6.3-astra` | medium, read-only |
-| Readers: tests, design and docs, security | Sonnet 5.6 | medium, read-only |
-| Reader: maintainability | Sonnet 5.6 | low, read-only |
+| Reader: correctness | Codex `gpt-6.3-astra`, or Sonnet 5.6 while the Xcode lock is on (D-087) | medium, or high on Sonnet, read-only |
+| Readers: design and docs, security | Sonnet 5.6 | medium, read-only |
+| Readers: tests, maintainability | Sonnet 5.6 | low, read-only |
 | Release | Opus 5.6 | medium |
 | Monitor | Sonnet | medium |
 | Monitor's watchers | Sonnet | low |

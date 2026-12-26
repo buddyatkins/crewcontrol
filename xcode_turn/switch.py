@@ -132,7 +132,7 @@ def lists(profile, inside, its_bots):
 
 def in_the_way(profile, inside, its_bots, codex_is_fenced):
     """[what has to be done first], in the order of D-082 and D-083."""
-    found, app, loaded = [], projects.folder_of(profile), crewcontrol.load_profile(profile)
+    found, app, loaded = [], projects.folder_of(profile), crewcontrol.load_profile(profile, xcode_lock=True)
     if install_bots.main_copy():
         found.append(f"this is a temporary copy of CrewControl. Do it in {install_bots.main_copy()}")
     found += folder_problems(profile, inside)
@@ -156,8 +156,8 @@ def in_the_way(profile, inside, its_bots, codex_is_fenced):
     models = {**loaded.models, **{f"builder_workers.{size}": model for size, model in loaded.builder_workers.items()}}
     roles = sorted(role for role, model in models.items() if model.agent == "codex")
     if roles and not codex_is_fenced:
-        found.append(f"Codex has these roles in the profile: {', '.join(roles)}. Give them to Claude, or switch on Codex's "
-                     "starter (D-083), check it, and add --codex-is-fenced")
+        found.append(f"Codex has these roles in the profile: {', '.join(roles)}. Give them to Claude, for a reader in "
+                     "[models.with_xcode_lock], or switch on Codex's starter (D-083), check it, and add --codex-is-fenced")
     table, folders = heavy_run.processes(), lists(profile, inside, its_bots)[0]
     why = codex_agents.problem(seat.FOLDER, table, folders, seat.works_in, seat.living)
     if why:

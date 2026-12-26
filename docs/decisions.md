@@ -1280,6 +1280,17 @@ Watch: the design reader found six of 39 must-fix problems that no other reader 
 
 Affects: `crewcontrol.py`, `examples/profile.toml`, the Reviewer's soul, `bots/reviewer/readers.md`, `templates/verdict.md`, design.md, design.html, SETUP.md. Changes D-073.
 
+### D-087 · Another reader stands in while the Xcode lock is on
+Accepted · 2026-12-26 · owner
+
+Correctness runs on Codex `gpt-6.3-astra` normally, and on Sonnet 5.6 with high effort while the Xcode lock is on. The section `[models.with_xcode_lock]` in the app's profile names such stand-ins, for the Reviewer's readers only. Whether the lock is on is looked up each time the profile is read, so nobody has to change anything when it goes on or off. The reader for tests goes to low effort.
+
+Why: the lock allows no Codex outside the fence (D-084), and the owner wants Codex for correctness whenever it can be. A Codex reader that still runs when the lock goes on is in the way of `switch.py on`, as before.
+
+The Reviewer takes a reader's model from what `check` prints, not from the profile. Once Codex runs inside the fence (D-083), take the section out: then Codex reads with the lock on too.
+
+Affects: `crewcontrol.py`, `xcode_turn/switch.py`, `examples/profile.toml`, the Reviewer's soul, policy.md, design.md. Changes D-084 and D-086.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

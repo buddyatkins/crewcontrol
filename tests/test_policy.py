@@ -1239,7 +1239,7 @@ class ProfileValidation(PolicyCase):
             "builder": "claude sonnet medium",
             "reviewer": "claude claude-opus-5-6 high",
             "reader_correctness": "codex gpt-6.3-astra medium",
-            "reader_tests": "claude claude-sonnet-5-6 medium",
+            "reader_tests": "claude claude-sonnet-5-6 low",
             "reader_maintainability": "claude claude-sonnet-5-6 low",
             "reader_design": "claude claude-sonnet-5-6 medium",
             "reader_security": "claude claude-sonnet-5-6 medium",
@@ -1259,6 +1259,15 @@ class ProfileValidation(PolicyCase):
                          (2, 3, 2))
         self.assertEqual(profile.stale_after_seconds, 300)
         self.assertEqual((profile.stall_minutes, profile.linear), (20, None))
+
+    def test_a_reader_stands_in_while_the_xcode_lock_is_on(self):
+        self.profile["models"]["reader_correctness"] = "codex gpt-6.3-astra medium"
+        self.profile["models"]["with_xcode_lock"] = {"reader_correctness": "claude claude-sonnet-5-6 high"}
+        for lock, model in ((False, "codex gpt-6.3-astra medium"), (True, "claude claude-sonnet-5-6 high")):
+            self.assertEqual(str(cc.parse_profile(self.profile, lock).models["reader_correctness"]), model)
+        for wrong in ({"builder": "claude sonnet low"}, {"reader_tests": "sonnet"}):
+            self.profile["models"]["with_xcode_lock"] = wrong
+            self.assertInvalid("with_xcode_lock")
 
     def test_bad_role_for_crew(self):
         with self.assertRaisesRegex(PolicyError, "can start"):
@@ -1295,6 +1304,14 @@ class Cli(unittest.TestCase):
     def check(self, *extra, profile=None):
         return self.run_cli("check", profile or self.profile, *extra,
                             "--snapshot", self.snapshot, *self.now)
+
+    def test_the_lock_is_looked_up_each_time(self):
+        text = Path(self.profile).read_text() + '\n[models.with_xcode_lock]\nreader_correctness = "claude claude-sonnet-5-6 high"\n'
+        profile, lock = self.write("lock.toml", text), self.dir / "on"
+        with mock.patch.object(cc, "XCODE_LOCK", lock):
+            self.assertIn("codex gpt-6.3-astra medium", self.check("review", "--role", "reader_correctness", profile=profile)[1])
+            lock.touch()
+            self.assertIn("claude claude-sonnet-5-6 high", self.check("review", "--role", "reader_correctness", profile=profile)[1])
 
     def test_exit_codes(self):
         self.assertEqual(self.check("review")[0], 0)

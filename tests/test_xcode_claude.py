@@ -627,6 +627,12 @@ class Switching(WithOrca):
         self.assertFalse((self.home / "launchctl").exists())
         self.assertEqual(self.said, [])
 
+    def test_a_codex_reader_with_a_stand_in_isnt_in_the_way(self):
+        text = self.profile.read_text() + '\n[models.with_xcode_lock]\nreader_correctness = "claude sonnet high"\n'
+        self.profile.write_text(re.sub("reader_correctness = \"claude.*medium\"", 'reader_correctness = "codex gpt-6.3-astra medium"', text))
+        self.assertEqual(switch.crewcontrol.load_profile(self.profile, xcode_lock=False).models["reader_correctness"].agent, "codex")
+        self.on()
+
     def test_only_the_folder_with_the_apps_workspaces_can_be_listed(self):
         def refused(folder, words):
             with self.subTest(words), self.assertRaisesRegex(switch.InTheWay, words):
