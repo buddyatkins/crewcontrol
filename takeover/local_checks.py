@@ -413,10 +413,17 @@ def end_group(group):
 
 def limited(seconds, command):
     """What heavy_run starts: the command, with a time limit that begins when its turn comes and
-    holds even if the script that asked for it was killed."""
+    holds even if the script that asked for it was killed. While it waits to start a simulator, the time stands still."""
     child = subprocess.Popen(["/bin/bash", "-o", "pipefail", "-c", command])
+    end = time.monotonic() + seconds
     try:
-        code = child.wait(timeout=seconds)
+        code = None
+        while code is None:
+            left = end + heavy_run.waited_for_starts(os.environ.get("CREW_STARTS")) - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired(command, seconds)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                code = child.wait(timeout=min(left, 5))
     except subprocess.TimeoutExpired:
         print(f"\n{TOO_LONG}", flush=True)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)

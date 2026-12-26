@@ -1458,6 +1458,29 @@ The owner settled two questions on 2026-12-26:
 
 Step 1 affects: `crewcontrol.py`, `examples/profile.toml`, `scripts/new_project.py`, `scripts/ledger.py`, `scripts/snapshot.py`, `xcode_turn/switch.py`, crew view, the Architect's, Builder's and Reviewer's souls, `bots/architect/tickets.md`, `bots/reviewer/readers.md`, the new `bots/reviewer/judge.md`, `bots/shared/worker.md`, the rules of `screens-first`, the ticket, plan and verdict templates, design.md, design.html, policy.md, snapshot.md, crew.md. It changes D-026, D-072, D-073, D-086 and D-087.
 
+### D-092 · A simulator that starts has the queue to itself
+Accepted, built and not seen in real use yet · 2026-12-26 · owner
+
+While a simulator starts, until it has settled, no other heavy run of the queue begins. And the start waits until the runs that are going on have ended.
+
+Why: a start needs most of a computer for about 40 seconds. Measured alone, 14 times, it took the load to between 43 and 115 on 10 cores. On a day with builds and tests beside it the load went to 700, a picture took over 6 minutes, and an unrelated check failed as overloaded and had to run again. The queue counted runs, and a start inside one of them wasn't seen.
+
+- **Every way a simulator starts:** a turn's pictures and tries, tests in the queue, and the full check. A turn knows when it starts one. A command in the queue can start one from any script, so there a small program stands before Apple's `xcodebuild` and `xcrun`. It waits before tests in a simulator, or before one is switched on, and then becomes Apple's own program. Everything else goes straight on. A simulator that comes on without it, such as from a tool called by its full path, can't be held up. It still keeps new runs waiting.
+- **Settled** means that the simulator used less than 2 cores for 5 seconds, 20 seconds after it came on at the earliest and 2 minutes after at the latest.
+- **Both waits end.** A start waits 8 minutes at most for other runs, and then a turn still waits for a calm Mac, 10 minutes together at most. Everybody else waits 10 minutes at most for a start. If none has come on after 10 minutes, as when a long build comes first, others may begin until it does. Whoever goes on because the time is up says so.
+- **Nobody waits for each other.** The order is always the seat, the app's lock, the queue. A start first closes the gate and then looks at who is running. A new run first takes its place and then looks at the gate. If it's closed, it gives its place back before it waits. So does one that waits to run alone. Two runs that both want a start don't count for each other while one of them waits.
+- **A run that is killed or crashes frees everything,** because all of it are locks that macOS lets go of with the process. A command that was still waiting then ends, and starts nothing.
+- **The full check's time limit** stands still while it waits. So do a turn's 30 minutes, but if somebody waits for the seat, a turn ends after 60 minutes in any case.
+- **Each try of the app has a session name of its own.** Apple's service refuses a name that was used shortly before, and the crew always gave the same one. It still ends only its own session.
+
+What it costs: a turn keeps the seat while a running check ends, and other runs wait about a minute or two for each start, longer when tests are built first.
+
+What it doesn't do: work outside the queue, such as the agents themselves, still counts towards the load. The full check's own parts run side by side as before, also while its simulator starts.
+
+Rejected: keeping a simulator on between turns. Pictures, tries and tests each use one of their own, so it would have saved one or two of five starts, for a lot of memory on a computer that had little left. It stays possible later.
+
+Affects: `scripts/heavy_run.py`, `xcode_turn/start_quietly`, `turn.py`, `local_checks.py`, `screens-first.md`, `components/one-xcode/rules.md`, design.md, design.html. Changes D-081.
+
 ### D-093 · Crew view shows how busy the Mac is
 Accepted · 2026-12-26 · owner
 

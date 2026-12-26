@@ -14,5 +14,5 @@ For whoever builds or reviews. It counts while the file `~/.crewcontrol/xcode/on
 **Pictures from Apple's previews,** if the note beside this part in the project facts names a settings file:
 
 1. `python3 <crewcontrol>/xcode_turn/turn.py start <settings file> --profile <profile> --ticket <KEY>` waits in line, so run it in the background.
-2. `python3 <crewcontrol>/xcode_turn/turn.py picture <turn> <file> --device <device>` uses your last commit. "Build once for several tries" doesn't count for these.
+2. `python3 <crewcontrol>/xcode_turn/turn.py picture <turn> <file> --device <device>` uses your last commit. "Build once for several tries" doesn't count for these. Run a picture and `try` in the background too: when a simulator has to start, it first waits up to 10 minutes for other heavy work.
 3. `python3 <crewcontrol>/xcode_turn/turn.py end <turn>` as soon as you have what you need, and always before you ask for a review. Think and write without it.
