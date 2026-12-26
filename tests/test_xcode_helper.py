@@ -165,8 +165,13 @@ class Helper(unittest.TestCase):
         return helper
 
     def read(self, helper):
-        self.assertTrue(select.select([helper.stdout], [], [], 15)[0], "no answer")
-        return json.loads(helper.stdout.readline())
+        line = b""      # read letter by letter, because a second answer may be right behind it
+        while not line.endswith(b"\n"):
+            self.assertTrue(select.select([helper.stdout], [], [], 15)[0], "no answer")
+            letter = os.read(helper.stdout.fileno(), 1)
+            self.assertTrue(letter, "the helper ended")
+            line += letter
+        return json.loads(line)
 
     def ask(self, helper, do, tool=None, **arguments):
         request = {"id": 7, "do": do, **({"tool": tool, "arguments": arguments} if tool else {})}
@@ -397,7 +402,7 @@ class Helper(unittest.TestCase):
         with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said), \
                 mock.patch.object(approve, "SERVER", [str(server)]), mock.patch.object(approve, "SUDO", ["sudo-stand-in"]), \
                 mock.patch.object(approve.subprocess, "run", run), mock.patch.object(approve, "TRIES", 2), \
-                mock.patch.object(approve, "ANSWER", 3), mock.patch.object(approve, "xcode_is_open", lambda: False), \
+                mock.patch.object(approve, "ANSWER", 2), mock.patch.object(approve, "xcode_is_open", lambda: False), \
                 mock.patch.object(build_helper, "compiled", lambda _copy: self.copy.helper.read_bytes()), \
                 mock.patch.object(sys, "stdin", mock.Mock(isatty=lambda: tty)), mock.patch.dict(os.environ, variables):
             code = approve.main([str(settings)])
