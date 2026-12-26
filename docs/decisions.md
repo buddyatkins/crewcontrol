@@ -1280,6 +1280,37 @@ Watch: the design reader found six of 39 must-fix problems that no other reader 
 
 Affects: `crewcontrol.py`, `examples/profile.toml`, the Reviewer's soul, `bots/reviewer/readers.md`, `templates/verdict.md`, design.md, design.html, SETUP.md. Changes D-073.
 
+### D-087 · The crew's helper is signed, so Apple's approval lasts, and the owner knows what that costs
+Accepted, built and not tried with the real key · 2026-12-26 · owner
+
+Apple's service lets an unsigned program in for 24 hours at most. So the owner would have had to approve the crew's helper (D-081) again every day, and pictures would have stopped whenever that was forgotten. The owner was told plainly that a signed approval protects less, and chose it: "Sign it anyway".
+
+**What got weaker.**
+- Apple's service remembers an unsigned program by its place and its exact content. A signed one it remembers by the developer team and the program's name alone. That was read in Xcode 27.3, and Apple doesn't document it.
+- On a Mac where Apple's signing tool may use the key without a question, as Xcode sets it up, any program that runs as the owner can sign another program the same way. That one would then be let in as the helper, without a question and without an end. Our limits, one app and one folder, are inside our helper, so it wouldn't have them.
+- What still limits such a program is Apple's own permission for folders. It covers only the crew's own copy of the app.
+- The seat, the fence, the door and the watch stay as they are. They keep the crew's agents from using Xcode by mistake or habit. Against an agent that works on getting out they never held (D-084), and now Apple's approval doesn't either.
+
+**How it's built.**
+- **One command for the owner,** `xcode_turn/sign_helper.py`. It builds and signs the helper beside the one in use, puts it in its place, allows it and the crew's copy for good, restarts Apple's service, and checks both approvals and that the project opens. It says "All done" only when Apple's service has both written down without an end.
+- **It doesn't start while somebody has the seat or waits for it,** and nobody of the crew gets the seat until it's over.
+- **If it fails, the helper from before goes back,** with its own approval, which nothing touched. The new approval is taken away again. This can't be promised in every case: Apple's service has to take the approval back, and what it does with two approvals at once isn't documented. The command tries the old helper and says what is true. After a power cut, running it again goes on from there.
+- **Before every turn** the helper has to be exactly the one that was signed. Its fingerprint is in the crew's folder, which nobody inside the fence can write to. That finds a changed helper. It can't find another program that was signed the same way.
+- **Who signed is only on this Mac,** in `.local/`, and is never printed.
+- The helper's program itself didn't change, and neither did its limits.
+
+**The unsigned helper's own command said "All done" too early.** Apple's service asks nothing while an approval still counts, so `approve.py` renewed nothing before the old one had ended. Now it takes the older approval away first, and checks the new end. So it can be run at any time of the day. If it fails right after that, today's approval is gone too, and it says so.
+
+**What ends a signed approval.** For certain: `sudo xcrun mcp-server deny <id>`, `clear-permissions` and `reset-all`. Only expected, from what Apple's service writes down: a new version of the helper, a renewed certificate of the same team, or an update of Xcode or macOS doesn't end it. What happens when the certificate runs out isn't known.
+
+**Back to strict:** `sign_helper.py <settings.toml> --back`. It takes the lasting approvals away, puts the unsigned helper back and allows it for 24 hours. From then on `approve.py` is needed for each day with pictures. By hand it's `deny` for both ids in `xcrun mcp-server status`, `build_helper.py --replace`, and `approve.py`. Going back to older code needs `--back` first, because older code doesn't know a signed helper.
+
+Rejected:
+- **Unsigned, with one command a day.** The strictest, and it was recommended. The owner didn't want the daily step.
+- **Making the key ask each time.** Closer to today's strictness, but macOS would then also ask whenever Xcode signs an app for a real iPhone or iPad.
+
+Affects: `xcode_turn/sign_helper.py`, `approve.py`, `build_helper.py`, `turn.py`, `seat.py`, `short_test.py`. Changes D-081.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

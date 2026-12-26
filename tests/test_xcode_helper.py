@@ -76,22 +76,26 @@ note("ended")
 
 # Apple's command for permissions, with the pretend connection's question in it.
 SERVER = '''#!{python}
-import json, os, sys
+import json, os, sys, time
 here, words = {here!r}, sys.argv[1:]
 with open(here + "/typed", "a") as file:
     file.write(" ".join(words) + "\\n")
 if words[0] == "sudo":
     words = words[1:]
 if words[0] == "status":
+    end = dict(expiration=time.time() - 978307200 + 86400)
     given, extra = os.path.exists(here + "/approved"), os.path.exists(here + "/stranger")
     asking = os.path.exists(here + "/asking") and not given
     print(json.dumps(dict(permission=dict(
         enabled=True, unsafeAlwaysAllowAllAgents=os.path.exists(here + "/everyone"),
-        agentPermissions=[dict(id="A", trust=dict(unsigned=dict(path=here + "/helper")))] * given
+        agentPermissions=[dict(id="A", trust=dict(unsigned=dict(path=here + "/helper", **end)))] * given
         + [json.loads(open(here + "/stranger").read())] * extra if extra else [dict(
-            id="A", trust=dict(unsigned=dict(path=here + "/helper", hash="x")))] * given),
+            id="A", trust=dict(unsigned=dict(path=here + "/helper", hash="x", **end)))] * given,
+        folderPermissions=[dict(id="F", subtreeRoot=here + "/copy", **end)] * os.path.exists(here + "/folder")),
         pendingRequests=[dict(id="R" + str(n + 1), agent=dict(path=path)) for n, path in enumerate(
             os.environ.get("ASKS", here + "/helper").split(":"))] * asking)))
+elif words[0] == "allow-folder":
+    open(here + "/folder", "w").close()
 elif words[0] == "approve":
     if os.environ.get("WRONG"):
         sys.exit(1)
@@ -133,7 +137,7 @@ class Helper(unittest.TestCase):
 
     def setUp(self):
         shutil.rmtree(self.copy.copy, ignore_errors=True)
-        for name in ("heard", "mode", "seat.lock", "asking", "approved", "stranger", "typed", "everyone"):
+        for name in ("heard", "mode", "seat.lock", "asking", "approved", "stranger", "typed", "everyone", "folder"):
             (self.folder / name).unlink(missing_ok=True)
         self.copy.project_path.mkdir(parents=True)
         self.copy.settings_path.write_text(self.copy.settings)

@@ -1413,10 +1413,10 @@ Test.holder = holder
 def ready_for_apple(self):
     """6. The approval is there, the listener listens, and the test has a simulator of its own"""
     approve.check_permissions(self.copy, "now")
-    if sum(approve.paths(entry) in ({str(self.copy.helper)}, {str(self.copy.copy)}) for under, entry in
-           approve.entries(approve.status()) if "permission" in under) < 2:
+    given = approve.status()
+    if not approve.of_the_helper(given, self.copy) or not approve.of_the_folder(given, self.copy):
         raise Stop("the owner's approval for the helper and its folder isn't there")
-    if self.copy.helper.read_bytes() != approve.build_helper.compiled(self.copy):
+    if approve.build_helper.problem(self.copy) or not approve.build_helper.belongs(self.copy):
         raise Stop("the helper isn't the approved one")
     try:
         self.listener = Listener(self.test["port"])
@@ -1914,7 +1914,7 @@ Devices: {', '.join(table['devices'])}. It would stop by itself after {HOURS} ho
     print("Refused in part 1, each tried once:")
     for what, command in TRIES.items():
         print(f"- {what}: {command!r}")
-    print("\nWhat the owner can take away by hand afterwards. Both end by themselves after 24 hours:\n"
+    print("\nWhat the owner can take away by hand afterwards. Without a signed helper, both end by themselves after 24 hours:\n"
           "- sudo xcrun mcp-server deny <the helper's id>\n- sudo xcrun mcp-server deny <the folder's id>\n"
           "  The ids are in: xcrun mcp-server status")
 

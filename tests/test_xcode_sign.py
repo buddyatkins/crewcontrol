@@ -1,0 +1,537 @@
+"""The owner's command that signs the helper, against a pretend Apple. The helper is compiled for real. No real key, no
+keychain, no password and nothing of Xcode is used: `codesign`, `security`, `sudo` and Apple's service are stand-ins."""
+
+import contextlib
+import dataclasses
+import io
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "xcode_turn"))
+
+import approve  # noqa: E402
+import build_helper  # noqa: E402
+import seat  # noqa: E402
+import sign_helper  # noqa: E402
+import turn  # noqa: E402
+
+NAME, OTHER, TEAM = "A" * 40, "B" * 40, "EXAMPLE123"
+IDENTITY = ["APP_PREFIX = local.example"]
+DAY = 24 * 3600
+
+# One program for all of Apple's parts. What it knows is in apple.json, and `mode` lets a test make it misbehave.
+APPLE = '''#!{python}
+import contextlib, fcntl, hashlib, json, os, subprocess, sys, time
+here, words = {here!r}, sys.argv[1:] or ["connection"]
+helper, REAL = here + "/helper", "/usr/bin/codesign"
+def sha(path):
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+def mode(word):
+    return word in open(here + "/mode").read().split()
+@contextlib.contextmanager
+def known():
+    with open(here + "/apple.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = json.load(open(here + "/apple.json"))
+        try:
+            yield data
+        finally:
+            with open(here + "/apple.json", "w") as file:
+                json.dump(data, file)
+def typed():
+    with open(here + "/typed", "a") as file:
+        file.write(" ".join(words) + "\\n")
+now = time.time() - 978307200
+def counts(entry, end):
+    return end is None or end > now
+def end_of(entry):
+    return (entry["trust"].get("signed") or entry["trust"]["unsigned"]).get("expiration")
+def me(data):
+    if sha(helper) in data["signed"] and not mode("sees-no-signature"):
+        return dict(signed=dict(teamIdentifier={team!r}, signingIdentifier="crewcontrol.xcode-helper"))
+    return dict(unsigned=dict(path=helper, sha256=sha(helper)))
+def same(one, other):
+    strip = lambda trust: {{kind: {{k: v for k, v in facts.items() if k != "expiration"}} for kind, facts in trust.items()}}
+    return strip(one) == strip(other)
+
+if words[0] == "codesign":
+    if "--sign" in words:
+        if mode("key-refused"):
+            sys.exit(1)
+        words[words.index("--sign") + 1] = "-"
+        done = subprocess.run([REAL, "-r=designated => identifier \\"made.up\\"", *words[1:]], capture_output=True)
+        with known() as data:
+            data["signed"].append(sha(words[-1]))
+        sys.exit(done.returncode)
+    if "--verify" in words:
+        with known() as data:
+            sys.exit(0 if sha(words[-1]) in data["signed"] and not mode("wrong-certificate") else 3)
+    done = subprocess.run([REAL, *words[1:]], capture_output=True, text=True)
+    with known() as data:
+        ours = sha(words[-1]) in data["signed"]
+    sys.stderr.write(done.stderr.replace("TeamIdentifier=not set", "TeamIdentifier=" + {team!r}) if ours else done.stderr)
+elif words[0] == "security":
+    print(open(here + "/identities").read())
+elif words[0] == "server":
+    words = words[1:]
+    sudo = words[0] == "sudo"
+    if sudo:
+        words = words[1:]
+        typed()
+        if words[0] in ("-v", "-k"):
+            sys.exit(1 if words[0] == "-v" and mode("wrong-password") else 0)
+        words = words[2:]       # the stand-in's own name and "server"
+    with known() as data:
+        if words[0] == "status":
+            pending = [dict(id=one["id"], agent=dict(trust=one["trust"], name="x")) for one in data["pending"]]
+            print(json.dumps(dict(permission=dict(enabled=True, unsafeAlwaysAllowAllAgents=False, permittedAgents=data["agents"],
+                                                  permittedFolders=data["folders"], pending=dict(requests=pending)), running=False)))
+            sys.exit()
+        if words[0] == "stop":
+            data["pending"] = []
+            sys.exit()
+        if not sudo:
+            sys.exit(1)
+        end = {{}} if "--always" in words else dict(expiration=now + 86400)
+        if mode("a-day-at-most"):
+            end = dict(expiration=now + 86400)
+        data["count"] += 1
+        if words[0] == "allow-folder":
+            if mode("no-folder") or mode("no-lasting-folder") and "--always" in words:
+                sys.exit(1)
+            if mode("keeps-the-older-folder") and data["folders"]:
+                sys.exit()
+            data["folders"] = [dict(id="F%d" % data["count"], subtreeRoot=words[1], **end)]
+        elif words[0] == "deny":
+            if mode("deny-fails"):
+                sys.exit(1)
+            for name in ("agents", "folders", "pending"):
+                data[name] = [one for one in data[name] if one["id"] != words[1]]
+        elif words[0] == "approve":
+            asked = [one for one in data["pending"] if one["id"] == words[1]]
+            if not asked or mode("no-approval") or "unsigned" in asked[0]["trust"] and "--always" in words:
+                sys.exit(1)
+            for kind, facts in asked[0]["trust"].items():
+                data["agents"].append(dict(id=words[1], trust={{kind: dict(facts, **end)}}))
+            data["pending"] = []
+else:       # Apple's connection, started by the helper
+    def say(**what):
+        print(json.dumps(dict(jsonrpc="2.0", **what)), flush=True)
+    for line in sys.stdin:
+        message = json.loads(line)
+        if message.get("method") == "initialize":
+            while True:
+                now = time.time() - 978307200
+                with known() as data:
+                    mine = me(data)
+                    if any(same(one["trust"], mine) and counts(one, end_of(one)) for one in data["agents"]):
+                        break
+                    if not any(same(one["trust"], mine) for one in data["pending"]):
+                        data["count"] += 1
+                        data["pending"].append(dict(id="R%d" % data["count"], trust=mine))
+                if os.getppid() == 1:
+                    sys.exit()
+                time.sleep(0.05)
+            say(id=message["id"], result=dict())
+        elif message.get("method") == "tools/call":
+            with known() as data:
+                closed = not any(counts(one, one.get("expiration")) for one in data["folders"]) \\
+                    or mode("signed-opens-nothing") and "signed" in me(data)
+            if closed and message["params"]["name"] == "XcodeOpenWorkspace":
+                say(id=message["id"], result=dict(isError=True, content=[dict(type="text", text="no")]))
+            else:
+                say(id=message["id"], result=dict(structuredContent=dict(workspaceIdentifier="W")))
+'''
+
+
+@unittest.skipUnless(shutil.which("swiftc") and sys.platform == "darwin", "needs the Swift compiler on a Mac")
+class Signing(unittest.TestCase):
+    really_compiled = staticmethod(build_helper.compiled)
+
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.top = Path(tmp.name).resolve()
+        cls.folder = cls.top / "xcode"
+        cls.folder.mkdir()
+        cls.copy = build_helper.Copy(cls.folder, "app/E.xcodeproj", "app/L.xcconfig", "\n".join(IDENTITY) + "\n",
+                                     ("local.example.app",), ())
+        cls.apple = cls.top / "apple"
+        cls.unsigned = build_helper.compiled(cls.copy, cls.apple)
+        cls.settings = cls.top / ".local" / "xcode.toml"
+        cls.settings.parent.mkdir()
+        cls.settings.write_text(f'[copy]\nfolder = "{cls.folder}"\nproject = "app/E.xcodeproj"\nsettings_file = "app/L.xcconfig"\n'
+                                f'settings = {json.dumps(IDENTITY)}\nbundle_ids = ["local.example.app"]\n')
+        cls.apple.write_text(APPLE.format(python=sys.executable, here=str(cls.folder), team=TEAM))
+        cls.apple.chmod(0o700)
+
+    def setUp(self):
+        shutil.rmtree(self.folder)
+        self.copy.project_path.mkdir(parents=True)
+        self.copy.settings_path.write_text(self.copy.settings)
+        self.copy.helper.write_bytes(self.unsigned)
+        self.copy.helper.chmod(0o500)
+        self.secret().unlink(missing_ok=True)
+        self.mode("")
+        self.identities(f'  1) {NAME} "{sign_helper.KIND}: A Person (X)"')
+        self.left = 5 * 3600        # today's approval has some hours to go
+        end = time.time() - approve.APPLES_ZERO + self.left
+        self.say(signed=[], pending=[], count=0, folders=[{"id": "F0", "subtreeRoot": str(self.copy.copy), "expiration": end}],
+                 agents=[{"id": "A0", "trust": {"unsigned": {"path": str(self.copy.helper), "expiration": end,
+                                                            "sha256": build_helper.fingerprint(self.unsigned)}}}])
+        apple = str(self.apple)
+        for one in (mock.patch.object(approve, "SERVER", [apple, "server"]), mock.patch.object(approve, "SUDO", [apple, "server", "sudo"]),
+                    mock.patch.object(build_helper, "CODESIGN", [apple, "codesign"]),
+                    mock.patch.object(sign_helper, "SECURITY", [apple, "security"]),
+                    mock.patch.object(approve, "xcode_is_open", lambda: False), mock.patch.object(approve, "TRIES", 1),
+                    mock.patch.object(approve, "ANSWER", 4), mock.patch.object(build_helper, "compiled", lambda _copy: self.unsigned),
+                    mock.patch.object(sys, "stdin", mock.Mock(isatty=lambda: True))):
+            one.start()
+            self.addCleanup(one.stop)
+
+    def secret(self):
+        return self.settings.with_name("xcode-signing.toml")
+
+    def mode(self, words):
+        (self.folder / "mode").write_text(words)
+
+    def identities(self, text):
+        (self.folder / "identities").write_text(text)
+
+    def say(self, **data):
+        (self.folder / "apple.json").write_text(json.dumps(data))
+
+    def knows(self):
+        return json.loads((self.folder / "apple.json").read_text())
+
+    def typed(self):
+        path = self.folder / "typed"
+        return path.read_text().splitlines() if path.exists() else []
+
+    def run_it(self, *more, command=sign_helper):
+        (self.folder / "typed").unlink(missing_ok=True)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            code = command.main([str(self.settings), *more])
+        self.said = said.getvalue()
+        for secret in (NAME, OTHER, TEAM, "A Person"):
+            self.assertNotIn(secret, self.said)
+        with seat.ahead_of_all(self.folder) as mine:
+            self.assertTrue(mine)       # the seat and the line are free again
+        self.assertFalse((self.folder / "helper.new").exists())
+        return code
+
+    def signed(self):
+        self.assertEqual(self.run_it(), 0, self.said)
+        self.assertIn("All done", self.said)
+
+    def as_before(self):
+        """The helper of before, exactly, still approved, and nothing left of the signed one."""
+        self.assertIn("NOT DONE", self.said)
+        self.assertNotIn("All done", self.said)
+        self.assertEqual(self.copy.helper.read_bytes(), self.unsigned)
+        self.assertFalse(self.copy.record.exists() or (self.folder / "helper.before").exists())
+        data = self.knows()
+        self.assertEqual([one["id"] for one in data["agents"]], ["A0"])
+        self.assertEqual(data["pending"], [])
+        self.assertIsNone(build_helper.problem(self.copy))
+
+    # it works
+
+    def test_signs_and_allows_both_for_good_while_todays_approval_counts(self):
+        self.signed()
+        data = self.knows()
+        new = [one for one in data["agents"] if one["id"] != "A0"]
+        self.assertEqual([one["trust"] for one in new],
+                         [{"signed": {"teamIdentifier": TEAM, "signingIdentifier": "crewcontrol.xcode-helper"}}])
+        self.assertEqual([(one["subtreeRoot"], "expiration" in one) for one in data["folders"]], [(str(self.copy.copy), False)])
+        self.assertEqual([line.split()[0] if line[0] == "-" else line.split()[2] for line in self.typed()],
+                         ["-v", "approve", "allow-folder", "-k"])
+        self.assertNotEqual(self.copy.helper.read_bytes(), self.unsigned)
+        self.assertEqual(self.copy.helper.stat().st_mode & 0o777, 0o500)
+        self.assertTrue(build_helper.belongs(self.copy))
+        self.assertIsNone(build_helper.problem(self.copy))
+        self.assertFalse((self.folder / "helper.before").exists())
+
+    def test_who_signed_is_only_written_down_beside_the_settings(self):
+        self.signed()
+        self.assertEqual(sign_helper.identity(self.settings), {"certificate": NAME, "team": TEAM})
+        self.assertEqual(self.secret().stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(TEAM, self.copy.record.read_text())
+        elsewhere = self.top / "xcode.toml"
+        shutil.copy(self.settings, elsewhere)
+        self.addCleanup(elsewhere.unlink)
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(sign_helper.main([str(elsewhere)]), 1)
+        self.assertIn(".local/", said.getvalue())
+
+    def test_running_it_again_changes_nothing_and_needs_no_new_signature(self):
+        self.signed()
+        before, data = self.copy.helper.read_bytes(), self.knows()
+        self.mode("key-refused")
+        self.signed()
+        self.assertEqual(self.copy.helper.read_bytes(), before)
+        self.assertEqual(self.knows()["agents"], data["agents"])
+
+    def test_a_new_version_of_the_helper_is_signed_again_and_needs_no_new_approval(self):
+        self.signed()
+        newer = self.really_compiled(dataclasses.replace(self.copy, launch_arguments=("-new",)), self.apple)
+        before, record = self.copy.helper.read_bytes(), self.copy.record.read_text()
+        with mock.patch.object(build_helper, "compiled", lambda _copy: newer):
+            self.mode("no-lasting-folder")      # one that fails goes back to the signed helper of before, which stays allowed
+            self.assertEqual(self.run_it(), 1)
+            self.assertIn("The crew can go on as before", self.said)
+            self.assertEqual((self.copy.helper.read_bytes(), json.loads(self.copy.record.read_text())), (before, json.loads(record)))
+            self.mode("")
+        with mock.patch.object(build_helper, "compiled", lambda _copy: newer):
+            self.assertFalse(build_helper.belongs(self.copy))
+            self.signed()
+            self.assertTrue(build_helper.belongs(self.copy))
+        self.assertNotEqual(self.copy.helper.read_bytes(), before)
+
+    # it fails, and everything is as it was
+
+    def test_every_failure_leaves_todays_helper_and_its_approval(self):
+        for word, why, first in (("key-refused", "wasn't signed", "sign"), ("wrong-certificate", "not in the way", "sign"),
+                                 ("wrong-password", "password", "password"), ("no-approval", "wasn't allowed", ""),
+                                 ("sees-no-signature", "doesn't see", ""), ("a-day-at-most", "lasting", ""),
+                                 ("no-lasting-folder", "folder wasn't allowed", ""), ("signed-opens-nothing", "didn't open", "")):
+            with self.subTest(word=word):
+                self.doCleanups()
+                self.setUp()
+                self.mode(word)
+                self.assertEqual(self.run_it(), 1)
+                self.assertIn(why, self.said)
+                self.as_before()
+                if first:
+                    self.assertIn("same one as before", self.said)
+                    self.assertFalse([line for line in self.typed() if line[0] != "-"])
+                else:
+                    self.assertIn("The crew can go on as before", self.said)
+
+    def test_says_so_when_the_new_approval_cant_be_taken_back(self):
+        self.mode("signed-opens-nothing deny-fails")
+        self.assertEqual(self.run_it(), 1)
+        self.assertIn("still allowed", self.said)
+        self.assertIn("sudo xcrun mcp-server deny R", self.said)
+        self.assertEqual(self.copy.helper.read_bytes(), self.unsigned)
+        self.mode("")       # nothing goes on as if it were strict, and --back takes it away
+        self.assertEqual(self.run_it(command=approve), 1)
+        self.assertIn("--back", self.said)
+        self.assertEqual(self.run_it("--back"), 0, self.said)
+        self.assertFalse([one for one in self.knows()["agents"] if "signed" in one["trust"]])
+
+    def test_says_so_when_todays_approval_is_over_after_a_failure(self):
+        data = self.knows()
+        for entry in (data["folders"][0], data["agents"][0]["trust"]["unsigned"]):
+            entry["expiration"] -= DAY
+        self.say(**data)
+        self.mode("no-approval")
+        self.assertEqual(self.run_it(), 1)
+        self.assertIn("run approve.py", self.said)
+        self.assertNotIn("can go on", self.said)
+        self.assertEqual(self.copy.helper.read_bytes(), self.unsigned)
+
+    def test_a_stop_from_outside_puts_everything_back(self):
+        real = approve.allow_folder
+
+        def stopped(*words, **more):
+            os.kill(os.getpid(), signal.SIGHUP)
+            real(*words, **more)
+        was = signal.getsignal(signal.SIGHUP)
+        with mock.patch.object(approve, "allow_folder", stopped):
+            self.assertEqual(self.run_it(), 1)
+        self.assertIn("It was stopped", self.said)
+        self.as_before()
+        self.assertEqual(signal.getsignal(signal.SIGHUP), was)
+
+    def cut_off(self, when):
+        """The power goes: nothing is put back."""
+        class PowerCut(BaseException):
+            pass
+        with mock.patch.object(sign_helper.approve, when, mock.Mock(side_effect=PowerCut)), self.assertRaises(PowerCut):
+            self.run_it()
+        self.assertTrue((self.folder / "helper.before").exists())
+        self.assertIsNone(build_helper.problem(self.copy))
+
+    def test_after_a_power_cut_it_goes_on_or_goes_back(self):
+        self.cut_off("renew")
+        self.signed()
+        self.assertFalse((self.folder / "helper.before").exists())
+        self.doCleanups()
+        self.setUp()
+        self.cut_off("allow_folder")
+        self.mode("no-lasting-folder")
+        self.assertEqual(self.run_it(), 1)
+        self.as_before()
+
+    def test_a_power_cut_between_the_record_and_the_helper(self):
+        real = os.replace
+
+        def cut(old, new):
+            if Path(new) == self.copy.helper:
+                raise KeyboardInterrupt
+            real(old, new)
+        with mock.patch.object(sign_helper.os, "replace", cut), self.assertRaises(KeyboardInterrupt):
+            self.run_it()
+        self.assertEqual(self.copy.helper.read_bytes(), self.unsigned)
+        self.assertIsNone(build_helper.problem(self.copy))
+        self.signed()
+
+    # it doesn't start
+
+    def test_doesnt_start_while_somebody_has_the_seat_or_waits_for_it(self):
+        with seat.take(self.folder, "a turn"):
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(sign_helper.main([str(self.settings)]), 1)
+            self.assertIn("using Xcode right now", said.getvalue())
+        with seat._line(self.folder) as line:
+            place = seat.heavy_run.take(line / "2-1-1.wait")
+        with place, contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(sign_helper.main([str(self.settings)]), 1)
+        self.assertIn("waits for it", said.getvalue())
+        self.assertEqual(self.typed(), [])
+        self.assertEqual(self.copy.helper.read_bytes(), self.unsigned)
+
+    def test_nobody_gets_the_seat_while_it_works(self):
+        with seat.ahead_of_all(self.folder) as mine:
+            self.assertTrue(mine)
+            until = time.monotonic() + 1
+            stopped = type("Until", (), {"__bool__": lambda self: time.monotonic() > until})()
+            self.assertIsNone(seat.wait_for(self.folder, "check", lambda: seat.take(self.folder, "x"), stopped, pause=0.05))
+        taken = seat.wait_for(self.folder, "check", lambda: seat.take(self.folder, "x"), [])
+        self.assertTrue(taken)
+        taken.close()
+
+    def test_doesnt_start_when_something_isnt_right(self):
+        def stranger():
+            data = self.knows()
+            data["agents"].append({"id": "S", "trust": {"signed": {"teamIdentifier": TEAM, "signingIdentifier": "other"}}})
+            self.say(**data)
+        for do, why in ((lambda: self.copy.settings_path.write_text("other"), "own settings"),
+                        (lambda: (self.copy.helper.chmod(0o700), self.copy.helper.write_bytes(self.unsigned + b"x")), "isn't one that"),
+                        (lambda: self.identities("     0 valid identities found"), "has 0 valid"),
+                        (lambda: self.identities(f'  1) {NAME} "Apple Development: A"\n  2) {OTHER} "Apple Development: B"'), "has 2 valid"),
+                        (lambda: self.identities(f'  1) {NAME} "Apple Distribution: A"'), "has 0 valid"), (stranger, "Something else")):
+            with self.subTest(why=why):
+                self.doCleanups()
+                self.setUp()
+                do()
+                self.assertEqual(self.run_it(), 1)
+                self.assertIn(why, self.said)
+                self.assertEqual([line for line in self.typed() if line != "-k"], [])
+                self.assertFalse(self.copy.record.exists())
+
+    # before every turn
+
+    def turn(self):
+        one = turn.Turn(self.copy, {}, [])
+        started = mock.Mock(side_effect=AssertionError("it was started"))
+        with mock.patch.object(turn, "Helper", started):
+            one.begin("fix", [], lambda _what: None)
+
+    def test_a_turn_begins_only_with_the_helper_that_was_signed(self):
+        with self.assertRaisesRegex(AssertionError, "it was started"):
+            self.turn()         # the unsigned one: Apple's approval looks at its content
+        self.signed()
+        with self.assertRaisesRegex(AssertionError, "it was started"):
+            self.turn()
+        good, record = self.copy.helper.read_bytes(), self.copy.record.read_text()
+
+        def helper(content):
+            self.copy.helper.unlink()
+            self.copy.helper.write_bytes(content)
+            self.copy.helper.chmod(0o500)
+        for do in (lambda: helper(good + b"x"), lambda: helper(self.unsigned), self.copy.record.unlink,
+                   lambda: self.copy.record.write_text("{"), lambda: self.copy.record.write_text('{"helper": "x", "unsigned": "y"}')):
+            do()
+            with self.assertRaisesRegex(turn.Refused, "signed"):
+                self.turn()
+            helper(good)
+            self.copy.record.write_text(record)
+        self.assertIsNone(build_helper.problem(self.copy))
+
+    # back to strict, and the unsigned helper's own command
+
+    def test_back_to_strict(self):
+        self.signed()
+        self.assertEqual(self.run_it("--back"), 0, self.said)
+        data = self.knows()
+        self.assertEqual(self.copy.helper.read_bytes(), self.unsigned)
+        self.assertFalse(self.copy.record.exists())
+        self.assertEqual([list(one["trust"]) for one in data["agents"]], [["unsigned"]])
+        for end in (data["agents"][0]["trust"]["unsigned"]["expiration"], data["folders"][0]["expiration"]):
+            self.assertGreater(end + approve.APPLES_ZERO, time.time() + 23 * 3600)
+        self.assertIn("allowed until", self.said)
+        self.assertEqual(self.run_it("--back"), 0, self.said)
+
+    def test_back_that_fails_never_gives_the_signed_approval_again(self):
+        self.signed()
+        self.mode("no-approval")
+        data = self.knows()
+        data["agents"] = [one for one in data["agents"] if one["id"] != "A0"]
+        self.say(**data)
+        self.assertEqual(self.run_it("--back"), 1)
+        self.assertIn("halfway", self.said)
+        self.assertEqual(self.knows()["agents"], [])
+        self.mode("")
+        self.assertEqual(self.run_it("--back"), 0, self.said)
+
+    def test_the_unsigned_command_really_renews_an_approval_that_still_counts(self):
+        self.assertEqual(self.run_it(command=approve), 0, self.said)
+        data = self.knows()
+        self.assertEqual(len(data["agents"]), 1)
+        self.assertGreater(data["agents"][0]["trust"]["unsigned"]["expiration"] + approve.APPLES_ZERO, time.time() + 23 * 3600)
+        self.assertIn("All done", self.said)
+        before = self.knows()["agents"]
+        self.assertEqual(self.run_it(command=approve), 0, self.said)        # just renewed, so nothing is taken away
+        self.assertEqual(self.knows()["agents"], before)
+        self.mode("keeps-the-older-folder")
+        data = self.knows()
+        data["folders"][0]["expiration"] -= 3 * 3600
+        self.say(**data)
+        self.assertEqual(self.run_it(command=approve), 0, self.said)
+        self.assertGreater(self.knows()["folders"][0]["expiration"] + approve.APPLES_ZERO, time.time() + 23 * 3600)
+
+    def test_the_unsigned_command_never_says_done_when_nothing_was_renewed(self):
+        self.mode("deny-fails")
+        self.assertEqual(self.run_it(command=approve), 1)
+        self.assertNotIn("All done", self.said)
+        self.assertEqual([one["id"] for one in self.knows()["agents"]], ["A0"])
+        self.mode("no-approval")
+        self.assertEqual(self.run_it(command=approve), 1)
+        self.assertIn("gone too", self.said)
+        self.mode("")
+        self.signed()
+        self.assertEqual(self.run_it(command=approve), 1)
+        self.assertIn("sign_helper.py", self.said)
+
+    def test_the_build_command_knows_a_signed_helper(self):
+        self.signed()
+        there = self.copy.helper.read_bytes()
+
+        def build(*more):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return build_helper.main([str(self.settings), "--to", str(self.copy.helper), *more])
+        self.assertEqual(build(), 0)
+        self.assertEqual(self.copy.helper.read_bytes(), there)
+        with mock.patch.object(build_helper, "compiled", lambda _copy: b"newer"):
+            self.assertEqual(build(), 2)
+            self.assertEqual(self.copy.helper.read_bytes(), there)
+            self.assertEqual(build("--replace"), 0)
+        self.assertFalse(self.copy.record.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

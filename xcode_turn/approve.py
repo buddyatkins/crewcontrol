@@ -4,13 +4,17 @@
     python3 xcode_turn/approve.py <settings.toml>
 
 The owner runs this in a terminal of their own. It asks for the Mac's password once. macOS asks for it, not
-this script, which never sees it. The password is used for exactly these two commands:
+this script, which never sees it. The password is used for exactly these commands:
 
     sudo xcrun mcp-server allow-folder <the fixed copy> --for-24-hours
     sudo xcrun mcp-server approve <the helper's request> --for-24-hours
+    sudo xcrun mcp-server deny <the helper's or the folder's own permission from before>
 
-Then it checks, without the password, that the approval also holds after Apple's service was restarted.
-Both permissions end by themselves after 24 hours.
+The last one only when an older permission still counts, because Apple's service asks nothing until that is gone.
+Then it checks, without the password, that the approval also holds after Apple's service was restarted, and that it really
+lasts for another 24 hours. Both permissions end by themselves then.
+
+This is for the unsigned helper. A signed one has sign_helper.py (D-087).
 """
 
 import json
@@ -29,6 +33,8 @@ SUDO = ["/usr/bin/sudo"]
 TRIES = 5               # Apple's service refuses a request that nobody answers for about a minute
 ANSWER = 50             # seconds
 ASKED = 60              # seconds it gets to say how it is
+FRESH = 23 * 3600       # a permission that lasts at least this many seconds from now was just given
+APPLES_ZERO = 978307200         # Apple counts seconds from 2001, everybody else from 1970
 XCODE = "/Applications/Xcode.app/Contents/MacOS/Xcode"
 
 
@@ -77,6 +83,65 @@ def paths(entry):
     return set()
 
 
+def under_name(entry, name):
+    """Everything an entry has under this name, however deep."""
+    if isinstance(entry, dict):
+        for key, value in entry.items():
+            if key == name:
+                yield value
+            yield from under_name(value, name)
+    elif isinstance(entry, list):
+        for value in entry:
+            yield from under_name(value, name)
+
+
+def is_the_signed_helper(entry, copy, team):
+    """Apple knows a signed program by its team and its own name alone, not by its place or content."""
+    signed = list(under_name(entry, "signed"))
+    return bool(team and signed) and not list(under_name(entry, "unsigned")) and paths(entry) <= {str(copy.helper)} and all(
+        isinstance(one, dict) and one.get("teamIdentifier") == team
+        and one.get("signingIdentifier") == build_helper.IDENTIFIER for one in signed)
+
+
+def is_the_unsigned_helper(entry, copy):
+    return paths(entry) == {str(copy.helper)} and not list(under_name(entry, "signed"))
+
+
+def permissions(data):
+    """Every one that was given. Something without a name in the answer's list is kept too, as a stranger."""
+    return [entry for under, entry in entries(data) if "permission" in under and not is_request(under)]
+
+
+def of_the_helper(data, copy, team=None):
+    """What Apple's service has written down for the helper that is there now: signed with a team, or not."""
+    team = team or build_helper.team_of(copy.helper)
+    return [entry for entry in permissions(data) if isinstance(entry, dict)
+            if (is_the_signed_helper(entry, copy, team) if team else is_the_unsigned_helper(entry, copy))]
+
+
+def of_the_folder(data, copy):
+    return [entry for entry in permissions(data) if paths(entry) == {str(copy.copy)}]
+
+
+def ends(entry):
+    """When a permission ends, in seconds since 1970. None when it lasts."""
+    found = [value for value in under_name(entry, "expiration") if value is not None]
+    if not found:
+        return None
+    if not all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in found):
+        raise Stopped("Apple's service says in a new way when a permission ends, so this can't be checked.")
+    return min(found) + APPLES_ZERO
+
+
+def good(found, lasting):
+    """Whether one of these permissions lasts, or lasts for another 24 hours."""
+    return any(end is None or not lasting and end >= time.time() + FRESH for end in map(ends, found))
+
+
+def clock(when):
+    return time.strftime("%H:%M on %B %-d", time.localtime(when))
+
+
 def is_request(under):
     return "pending" in under or "request" in under
 
@@ -85,10 +150,12 @@ def requests(data):
     return [entry for under, entry in entries(data) if is_request(under)]
 
 
-def strangers(data, copy):
-    """Permissions for anything but exactly the helper and exactly its folder."""
-    return [entry for under, entry in entries(data) if "permission" in under and not is_request(under)
-            and paths(entry) not in ({str(copy.helper)}, {str(copy.copy)})]
+def strangers(data, copy, team=None):
+    """Permissions for anything but exactly the helper and exactly its folder. A signed one only counts as the helper's
+    with a team, because it could be used by another program too."""
+    return [entry for entry in permissions(data)
+            if not (paths(entry) == {str(copy.copy)} or is_the_unsigned_helper(entry, copy)
+                    or is_the_signed_helper(entry, copy, team))]
 
 
 def everyone_allowed(data):
@@ -99,13 +166,23 @@ def everyone_allowed(data):
     return isinstance(data, list) and any(map(everyone_allowed, data))
 
 
-def check_permissions(copy, now):
+def in_words(found, team):
+    """What Apple's service said, without naming the owner's own team: they may show this to somebody."""
+    return json.dumps(found).replace(team or "\0", "(your own team)")
+
+
+def check_permissions(copy, now, team=None):
     data = status()
     if everyone_allowed(data):
         raise Stopped(f"Every program is allowed to use Xcode {now}. Tell the crew before you go on.")
-    if strangers(data, copy):
+    others = strangers(data, copy, team)
+    if others and all(is_the_signed_helper(entry, copy, name) for entry in others
+                      for name in list(under_name(entry, "teamIdentifier"))[:1] or [None]):
+        raise Stopped(f"A signed helper of the crew is still allowed to use Xcode {now}. Run sign_helper.py with --back "
+                      "first, which takes that away.")
+    if others:
         raise Stopped(f"Something else than the crew's helper is allowed to use Xcode {now}. Tell the crew before you "
-                      f"go on: {json.dumps(strangers(data, copy))}")
+                      f"go on: {in_words(others, team)}")
 
 
 def check_files(copy):
@@ -122,7 +199,55 @@ def xcode_is_open():
     return XCODE in done.stdout.splitlines()
 
 
-def approve(helper, copy):
+def deny(found, what):
+    """Take these permissions away. One that doesn't go and still counts is an error."""
+    for entry in found:
+        if not isinstance(entry.get("id"), str):
+            raise Stopped(f"Apple's service gives no id for {what}, so it can't be changed.")
+        server("deny", entry["id"], sudo=True)
+    left = [entry for entry in permissions(status()) if entry.get("id") in [one["id"] for one in found]
+            and (ends(entry) or time.time() + 1) > time.time()]
+    if left:
+        raise Stopped(f"Apple's service didn't take back the permission of {what}. Was the password right?")
+
+
+def allow_folder(copy, lasting=False):
+    """Allow the fixed copy, and make sure that the new end is really there."""
+    how = "--always" if lasting else "--for-24-hours"
+    for _ in range(2):
+        check_files(copy)
+        if server("allow-folder", str(copy.copy), how, sudo=True)[0]:
+            raise Stopped("The folder wasn't allowed. Was the password right?")
+        found = of_the_folder(status(), copy)
+        if good(found, lasting):
+            return
+        deny(found, "the folder")       # the older one stood in the way
+    raise Stopped("Apple's service allowed the folder, but not for the time that was asked.")
+
+
+def renew(helper, copy, team=None):
+    """The helper's own approval: lasting for a signed one, else for another 24 hours. Apple's service asks only when none
+    counts, so an older one goes first. Without that this looked done and wasn't (D-087)."""
+    lasting = bool(team)
+    old = of_the_helper(status(), copy, team)
+    if old and not good(old, lasting):
+        deny(old, "the helper")
+        server("stop")      # it may still remember the one from before
+    try:
+        if not good(of_the_helper(status(), copy, team), lasting):
+            approve(helper, copy, team)
+        found = of_the_helper(status(), copy, team)
+        if not good(found, lasting):
+            raise Stopped("The helper was let in, but Apple's service didn't write down " + (
+                "a lasting approval." if lasting else "another 24 hours for it."))
+    except (Stopped, HelperError) as error:
+        if old:
+            raise Stopped(f"{error} The approval from before is gone too, so the crew can't draw pictures until this has "
+                          "worked. Run it again.") from None
+        raise
+
+
+def approve(helper, copy, team=None):
     """Connect, and let the owner's password answer Apple's question about exactly this helper."""
     for _ in range(TRIES):
         helper.send("connect")
@@ -136,13 +261,15 @@ def approve(helper, copy):
                     break       # refused, or the connection ended
             waiting = requests(status())
             if waiting:
-                if len(waiting) > 1 or paths(waiting[0]) != {str(copy.helper)} \
-                        or not isinstance(waiting[0].get("id"), str):
+                ours = team and is_the_signed_helper(waiting[0], copy, team) or is_the_unsigned_helper(waiting[0], copy)
+                if len(waiting) > 1 or not ours or not isinstance(waiting[0].get("id"), str):
                     raise Stopped("Something else than the crew's helper is asking for Xcode, so nothing was allowed: "
-                                  + json.dumps(waiting))
+                                  + in_words(waiting, team))
+                if team and not is_the_signed_helper(waiting[0], copy, team):
+                    raise Stopped("Apple's service doesn't see that the helper is signed, so it can't get a lasting approval.")
                 check_files(copy)
-                print("2. Apple's question came. Allowing the helper for 24 hours.", flush=True)
-                if server("approve", waiting[0]["id"], "--for-24-hours", sudo=True)[0]:
+                print("   Apple's question came. Allowing the helper " + ("for good." if team else "for 24 hours."), flush=True)
+                if server("approve", waiting[0]["id"], "--always" if team else "--for-24-hours", sudo=True)[0]:
                     raise Stopped("The helper wasn't allowed. Was the password right?")
                 try:
                     helper.wait(10)
@@ -175,6 +302,8 @@ def main(argv=None):
         if not sys.stdin.isatty():
             raise Stopped("Run this in a terminal, because macOS asks for your password there.")
         check_files(copy)
+        if build_helper.record(copy) or build_helper.team_of(copy.helper):
+            raise Stopped("The helper is signed, and this command is for the unsigned one. Use sign_helper.py instead.")
         if copy.helper.read_bytes() != build_helper.compiled(copy):
             raise Stopped("The helper isn't the version that belongs to these files.")
         if xcode_is_open():
@@ -183,16 +312,19 @@ def main(argv=None):
         helper = Helper(copy.helper)
         print("1. Allowing the crew's own copy of the app for 24 hours. macOS asks for your Mac password now. "
               "Nothing shows while you type it.", flush=True)
-        check_files(copy)
-        if server("allow-folder", str(copy.copy), "--for-24-hours", sudo=True)[0]:
-            raise Stopped("The folder wasn't allowed. Was the password right?")
-        approve(helper, copy)
+        allow_folder(copy)
+        print("2. Allowing the helper for 24 hours.", flush=True)
+        renew(helper, copy)
         helper.close()
         check_permissions(copy, "now")
         print("3. Checking that it also works without you. This takes a minute or two.", flush=True)
         server("stop")
         check(copy)
         server("stop")
+        data = status()
+        if not good(of_the_helper(data, copy), False) or not good(of_the_folder(data, copy), False):
+            raise Stopped("It works, but not for another 24 hours. Tell the crew.")
+        end = min(filter(None, map(ends, of_the_helper(data, copy) + of_the_folder(data, copy))), default=None)
     except (Stopped, HelperError, build_helper.SettingsError, OSError) as error:
         why = "The crew is using Xcode right now." if isinstance(error, SeatTaken) else error
         print(f"\nNot done yet. {why}", file=sys.stderr)
@@ -201,7 +333,8 @@ def main(argv=None):
         if helper and helper.process.poll() is None:
             helper.close()
         subprocess.run([*SUDO, "-k"])       # the password isn't remembered for the next command
-    print("\nAll done. The test can run without you. Leave the Mac plugged in and open. Locking the screen is fine.")
+    print("\nAll done. The crew can use it without you" + (f" until {clock(end)}" if end else "") + ". Leave the Mac plugged in "
+          "and open. Locking the screen is fine.")
     return 0
 
 
