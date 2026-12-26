@@ -54,6 +54,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import code_score  # noqa: E402
 import crewcontrol  # noqa: E402
 import heavy_run  # noqa: E402
+import xcode_mark  # noqa: E402
 from save_docs import Repo, SaveError, reason_in  # noqa: E402
 
 CONTEXT = crewcontrol.LOCAL_CHECKS
@@ -70,6 +71,7 @@ PASSED_ON = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "TERM
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 MINUTES = 60    # for each command
 TOO_LONG = "local_checks: stopped, over the time limit"
+FENCED = re.compile(r"sandbox_apply: Operation not permitted|\b(xcodebuild|simctl|xcrun)\b[^\n]*Operation not permitted")
 CODES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\))")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
 # What the output of a failed command says when this Mac is the problem, not the code.
@@ -324,9 +326,12 @@ def locked(path, stopped, waiting=None):
 
 
 @contextlib.contextmanager
-def xcode_seat(folder, what, stopped):
+def xcode_seat(folder, what, stopped, from_door=False):
     """The seat for Xcode, as its open and locked file. Nothing of an earlier turn is left when it's given, and
     nothing of this one when it's freed."""
+    why = xcode_mark.outside(folder, from_door)
+    if why:
+        raise NotRun(f"No seat for Xcode: {why}")
     seat = heavy_run.seat_module()
     file = seat.wait_for(folder, "check", lambda: seat.take(folder, what), stopped, heavy_run.say)
     if file is None:
@@ -441,6 +446,9 @@ def machine_problem(code, output):
     if code == 75 and heavy_run.WITHOUT_SEAT in output:
         return ("a command used Xcode without the seat, because facts.json doesn't say that it needs Xcode. Correct "
                 "`checks.xcode`, or `xcode` of this side in `checks.sides`")
+    if FENCED.search(output):
+        return ("a command needs more than the crew's fence allows. If it uses Xcode, facts.json has to say so in `checks.xcode` "
+                "or `xcode` of its side. If it is Swift, it needs --disable-sandbox")
     if code == 75:
         return "the check said it can't run right now (exit 75)"
     if code in (126, 127):
@@ -601,7 +609,7 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
     def turns(with_seat):
         """(the seat, the app's lock), each None when it isn't needed. Always in this order, so no two runs wait
         for each other, and one without the seat isn't held up by one that waits for it."""
-        with xcode_seat(seat_dir, f"the full check of pull request {number}", stopped) if with_seat \
+        with xcode_seat(seat_dir, f"the full check of pull request {number}", stopped, from_door) if with_seat \
                 else contextlib.nullcontext() as seat:
             with locked(heavy_run.app_lock(repository), stopped, "Waiting: another check of this app is running") \
                     if exclusive else contextlib.nullcontext() as app_lock:
@@ -683,6 +691,14 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
     return code, sentence
 
 
+def refuse_strangers(folder, seat_dir, from_door):
+    """Once the crew works this way, only its own apps are checked outside the fence: their facts name the commands (D-084)."""
+    if from_door:
+        import allowed
+        if allowed.counts(seat_dir, from_door) and not allowed.is_an_app(folder):
+            raise Refused(f"{folder} isn't one of this crew's apps")
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--limited"]:
@@ -712,6 +728,7 @@ def main(argv=None):
     before = {number: signal.signal(number, lambda number, _frame: stopped.append(number)) for number in STOP}
     from_door = bool(door and door.follow_the_door())
     try:
+        refuse_strangers(args.folder, args.seat_dir, from_door)
         code, sentence = check(args.folder.expanduser().resolve(), args.pr, args.again, args.dry_run, stopped,
                                args.busy, args.settle, args.merge_wait, args.seat_dir, from_door)
     except Refused as error:

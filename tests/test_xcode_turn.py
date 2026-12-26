@@ -64,6 +64,8 @@ for line in sys.stdin:
                 print(json.dumps(dict(jsonrpc="2.0", id=message["id"], result=dict(isError=True, content=[dict(
                     type="text", text=text)]))), flush=True)
                 continue
+        elif tool == "BuildProject":
+            said = dict(buildResult="The project built successfully.")
         elif tool == "GetBuildLog":
             open(here + "/whole-log", "w").write("fine\\nPage.swift:1: error: no such thing\\n")
             said = dict(buildLogEntries=[dict(emittedIssues=[dict(severity="error", message="the plug-in must be enabled")])],
@@ -455,7 +457,7 @@ class FirstBuild(unittest.TestCase):
             self.addCleanup(patch.stop)
         (self.home / "x.png").write_text("x")
 
-    def one(self, answers, build=lambda: {}):
+    def one(self, answers, build=lambda: {"buildResult": "The project built successfully."}):
         """A turn whose service answers each picture with the next of these: a refusal, or None for a picture."""
         one = turn.Turn(build_helper.Copy(self.home, "app/X.xcodeproj", "b", "c", (), ()), {"devices": {
             "iphone": {"deviceModelName": "Phone"}, "mac": {}}})
@@ -523,11 +525,13 @@ class FirstBuild(unittest.TestCase):
     def test_a_failed_build_beforehand_is_the_first_try(self):
         def refused():
             raise turn.HelperError("BuildProject: no")
-        for build in (refused, lambda: {"errors": [{"message": "no"}]}, lambda: {"buildResult": "The project build failed"}):
+        for build in (refused, lambda: {"errors": [{"message": "no"}]}, lambda: {"buildResult": "The project build failed"},
+                      lambda: {"something": "new"}):
             one = self.one([self.FAILED], build)
             said = self.picture(one, "iphone")
             self.assertEqual((said["build_failed"], self.asked.count("RenderPreview")), (True, 1))
             self.assertIn("second_try", self.picture(self.one([None], build), "iphone"))
+        self.assertIn("not certain", self.picture(self.one([None], build), "iphone")["second_try"])     # the last one
 
     def test_waits_until_every_package_the_project_names_is_there(self):
         project = self.home / "copy/app/X.xcodeproj"
@@ -544,6 +548,12 @@ class FirstBuild(unittest.TestCase):
         for name, missing in (("a", {"b"}), ("b", set())):
             (packages / "checkouts" / name).mkdir(parents=True)
             (packages / "checkouts" / name / "Package.swift").write_text("x")
+            self.assertEqual(turn.packages_missing(project), missing)
+        resolved.write_text(json.dumps({"pins": [{"identity": "a", "state": {"revision": "2"}}, {"identity": "b"}]}))
+        for revision, missing in (("1", {"a"}), ("2", set())):      # a commit that only raises a version
+            (packages / "workspace-state.json").write_text(json.dumps({"object": {"dependencies": [
+                {"packageRef": {"identity": one}, "subpath": one, "state": {"checkoutState": {"revision": revision}}}
+                for one in ("a", "b")]}}))
             self.assertEqual(turn.packages_missing(project), missing)
         shutil.rmtree(packages / "checkouts/a")
         one = self.one([None])
@@ -615,11 +625,14 @@ class FirstBuild(unittest.TestCase):
         mine, other, twin = ("X", ""), ("P", "P"), ("X", "Package")
         self.assertEqual(self.choose_scheme(there(1, other, mine)), ([], None))
         self.assertEqual(self.choose_scheme(there(0, other, mine), there(1, other, mine)), (["X"], None))
+        for name in ("X project", "X.xcodeproj"):
+            self.assertEqual(self.choose_scheme(there(0, twin, ("X", name)), there(1, twin, ("X", name))), ([f"X ({name})"], None))
         two = [twin, ("X", "X.xcodeproj")]
         self.assertEqual(self.choose_scheme(there(0, *two), there(1, *two)), (["X (X.xcodeproj)"], None))
         self.assertEqual(self.choose_scheme(there(0, other, truncated=True), there(0, mine, other)), (["X"], None))
         for answers, words in (([there(0, other)], "offers P"), ([{}], "offers none"), ([there(0, other, mine)] * 2, "can't be chosen"),
-                               ([there(0, twin, ("X", "Another"))], "can't be chosen"), ([turn.HelperError("it says no")], "it says no")):
+                               ([there(0, twin, ("X", "Another"))], "can't be chosen"),
+                               ([there(0, twin, other)], "can't be chosen"), ([there(0, ("X", "X package"))], "can't be chosen"), ([turn.HelperError("it says no")], "it says no")):
             self.assertIn(words, self.choose_scheme(*answers)[1])
         for error in ("the helper ended", "the fixed copy's settings file isn't the one this was built with"):
             with self.assertRaisesRegex(turn.HelperError, error):       # these have a meaning of their own

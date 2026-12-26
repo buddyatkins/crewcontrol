@@ -71,8 +71,8 @@ for line in sys.stdin:
         continue
     said = dict()
     if message["method"] == "initialize":
-        subprocess.Popen([tools + "/Xcode Service"], start_new_session=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # macOS starts the real one, not the bridge. So it's nobody's child from the start, also while a build goes on
+        subprocess.run(["/bin/sh", "-c", '"$0" &', tools + "/Xcode Service"], **quiet)
     else:
         tool, given = message["params"]["name"], message["params"]["arguments"]
         if not parent.startswith({folder!r} + "/helper"):
@@ -88,6 +88,7 @@ for line in sys.stdin:
         elif tool == "BuildProject":
             build()
             first = False
+            said = dict(buildResult="The project built successfully.")
         elif scheme != "Example":
             print(json.dumps(dict(jsonrpc="2.0", id=message["id"], error=dict(code=1, message="the wrong scheme"))), flush=True)
             continue
@@ -705,8 +706,9 @@ class Rules(unittest.TestCase):
     def test_the_number_is_read_beside_the_black_pill(self):
         for device, wide, high in (("iphone", 689, 1500), ("ipad", 1032, 1376), ("mac", 600, 1000)):
             for pill in (True, False):
-                for number in (1, 75, 112, 149, 170, 255):
+                for number in (1, 75, 112, 149, 170, 254):
                     self.assertEqual(short_test.number_in(self.drawn_page(number, wide, high, pill)), number, (device, pill))
+                self.assertIsNone(short_test.number_in(self.drawn_page(255, wide, high, pill)), "a white page")
         for title in (76, 255):         # a window that isn't in front has a dark one
             for number in (9, 91, 120, 149, 202, 231):
                 self.assertEqual(short_test.number_in(self.drawn_page(number, 600, 532, False, title)), number, title)
@@ -1134,6 +1136,7 @@ class Rehearsal(unittest.TestCase):
         self.change("turn.py", "READY, IDLE, QUIET_FOR, AGAIN = 60, 0.3, 3, 10", "READY, IDLE, QUIET_FOR, AGAIN = 60, 0.3, 1, 1")
         self.change("short_test.py", 'Path(tempfile.gettempdir()) / "ActionArtifacts" / "default"', f'Path("{self.tools}/artifacts")')
         self.change("seat.py", '"/Applications/Xcode.app/"', f'"{self.tools}/"')
+        self.change("seat.py", f'"{seat.SERVICE_IS}"', '"Xcode Service"')      # so the stand-in is known as the turn's own
         self.make_tools()
         self.make_app()
 

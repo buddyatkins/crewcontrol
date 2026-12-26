@@ -82,7 +82,7 @@ class TheQueue(test_xcode_seat.Programs):
         self.assertIsInstance(self.record()[0]["seconds"], float)
         self.assertEqual(self.run_it("--xcode").returncode, 0)
         (self.folder / "marks").touch()
-        self.assertIn("--ticket", self.run_it("--xcode").stderr)
+        self.assertIn("inside the crew's fence", self.run_it("--xcode", "--ticket", "T-2", profile=place.profile).stderr)
 
     def test_a_turn_with_pictures_asks_too(self):
         place = test_xcode_mark.Marks()

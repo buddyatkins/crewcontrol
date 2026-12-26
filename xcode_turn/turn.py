@@ -50,6 +50,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "scripts")]
+import allowed  # noqa: E402
 import build_helper  # noqa: E402
 import door  # noqa: E402
 import heavy_run  # noqa: E402
@@ -153,18 +154,22 @@ def build_files(project):
 
 
 def packages_missing(project):
-    """The packages the project names that aren't there yet. Nothing when it names none."""
+    """The packages the project names that aren't there yet, or only in another version. Nothing when it names none."""
     try:
         pins = json.loads((Path(project) / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved").read_text())["pins"]
-        wanted = {pin["identity"] for pin in pins if pin.get("kind", "remoteSourceControl") != "registry"}
+        wanted = {pin["identity"]: (pin.get("state") or {}).get("revision") for pin in pins
+                  if pin.get("kind", "remoteSourceControl") != "registry"}
     except (OSError, ValueError, LookupError, TypeError):
         return set()
     packages, there = (build_files(project) or Path("/nowhere")) / "SourcePackages", set()
     with suppress(OSError, ValueError, LookupError, TypeError):
         for one in json.loads((packages / "workspace-state.json").read_text())["object"]["dependencies"]:
-            if (packages / "checkouts" / one["subpath"] / "Package.swift").is_file():
-                there.add(one["packageRef"]["identity"])
-    return wanted - there
+            name = one["packageRef"]["identity"]
+            has = ((one.get("state") or {}).get("checkoutState") or {}).get("revision")
+            other = has and wanted.get(name) and has != wanted[name]
+            if not other and (packages / "checkouts" / one["subpath"] / "Package.swift").is_file():
+                there.add(name)
+    return set(wanted) - there
 
 
 # which device was it?
@@ -369,8 +374,9 @@ class Turn:
             said = self.helper.tool("XcodeListSchemes", 60)
             self.log("the list of schemes", answer=json.dumps(said)[:4000])
             found = [one for one in said.get("schemes") or [] if one.get("name") == wanted]
-            if len(found) > 1:      # a package has one with the same name
-                found = [one for one in found if Path(str(one.get("containerName"))).stem == project]
+            # A package can have one with the same name. Apple's service writes "X project" for the project's own (2026-12-26).
+            found = [one for one in found if (len(found) == 1 and not one.get("containerName"))
+                     or one.get("containerName") in (project, f"{project} project", f"{project}.xcodeproj")]
             return said, found[0] if len(found) == 1 else {}
         try:
             said, mine = look()
@@ -460,7 +466,8 @@ class Turn:
 
     def get_ready(self, wanted):
         """Before the turn's first build: Apple's service has to be ready. When nothing is built yet, the app is built before
-        a simulator starts, because both at once are the heaviest there is. Says why that build failed, if it did."""
+        a simulator starts, because both at once are the heaviest there is. Says why that build failed, if it did, or that
+        it isn't certain."""
         if self.builds:
             return None
         self.until_ready("before the first build of a turn")
@@ -478,8 +485,11 @@ class Turn:
         try:
             said, seconds = self.heavy(build)
             self.log("built from nothing, before the simulator", seconds=seconds, said=said)
-            if said.get("errors") or "fail" in str(said.get("buildResult")).lower():
+            result = str(said.get("buildResult")).lower()
+            if said.get("errors") or "fail" in result:
                 why = json.dumps(said)[:1000]
+            elif "built successfully" not in result:
+                why = f"not certain whether it worked: {json.dumps(said)[:1000]}"
         except HelperError as error:
             if GONE.match(str(error)):
                 raise
@@ -814,10 +824,12 @@ def keep(settings, line, whose="{}"):
 
 # the commands
 
-def start(settings, line, profile=None, ticket=None, feature=None):
+def start(settings, line, profile=None, ticket=None, feature=None, from_door=False):
     """Starts the keeper, in a session of its own, and waits with it until it has the seat."""
     copy, _ = load(settings)
-    why = xcode_mark.refusal(profile, ticket, feature, copy.folder)
+    why = xcode_mark.outside(copy.folder, from_door) or xcode_mark.refusal(profile, ticket, feature, copy.folder)
+    if not why and allowed.counts(copy.folder, from_door):
+        why = allowed.turn_problem(settings) or (None if allowed.app_of(profile) else f"{profile} isn't one of this crew's apps")
     if why:
         print(json.dumps({"refused": f"no seat for Xcode: {why}"}))
         return 2
@@ -871,7 +883,7 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if door.fenced():
         return door.ask("turn.py", argv)
-    door.follow_the_door()
+    from_door = door.follow_the_door()
     if argv[:1] == ["keep"]:
         return keep(*argv[1:])
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -900,7 +912,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "start":
         try:
-            return start(args.settings, args.line, args.profile, args.ticket, args.feature)
+            return start(args.settings, args.line, args.profile, args.ticket, args.feature, from_door)
         except build_helper.SettingsError as error:
             print(json.dumps({"refused": str(error)}))
             return 2

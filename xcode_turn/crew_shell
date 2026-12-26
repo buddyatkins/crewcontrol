@@ -1,0 +1,19 @@
+#!/bin/bash -p
+# What the shell commands of the crew's Claude agents go through (D-084). `switch.py on` puts a copy of this file beside
+# the seat, in ~/.crewcontrol/xcode, and that copy is named in the agents' own settings, as CLAUDE_CODE_SHELL_PREFIX.
+#
+#   crew_shell '<whole command line>'
+#
+# While the file `on` lies beside it, each command runs inside the fence. Otherwise, or when CrewControl isn't where it was,
+# it runs as if this weren't here: an open chat keeps this setting until it starts again, and must never lose its shell. The
+# seat looks by itself whether the fence is there, and stays closed without it.
+#
+# -p: bash then reads no file and no function from its surroundings. Nothing here is looked up on the path either.
+here="${0%/*}"
+[ $# -gt 0 ] || { echo "crew_shell: which command?" >&2; exit 2; }
+if [ -e "$here/on" ] && IFS= read -r root 2>/dev/null < "$here/crewcontrol" && [ -x "$root/xcode_turn/fence" ] \
+    && [ -r "$root/xcode_turn/fence.sb" ] && [ -x /usr/bin/sandbox-exec ]; then
+  exec "$root/xcode_turn/fence" "$@"
+fi
+[ $# -gt 1 ] || exec /bin/bash -c "$1"
+exec "$@"

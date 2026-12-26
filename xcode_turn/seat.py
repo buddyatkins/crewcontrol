@@ -294,7 +294,12 @@ def stop(processes, patience=1):
 def note(folder, **what):
     """Write down what this turn started, for the next one in case this one is killed."""
     with WRITING:
-        _write(Path(folder) / "turn.json", what)
+        _note(folder, what)
+
+
+def _note(folder, what):
+    """With the Mac's own word for the time since its last start: after a restart, nothing of this is true any more."""
+    _write(Path(folder) / "turn.json", {**what, "start": mac_processes.this_start()} if what else what)
 
 
 def _write(path, what):
@@ -304,9 +309,10 @@ def _write(path, what):
 
 
 def noted(folder):
+    """What is written down. Nothing from before the Mac was restarted: its marks and numbers may be another program's now."""
     try:
         found = json.loads((Path(folder) / "turn.json").read_text())
-        return found if isinstance(found, dict) else {}
+        return found if isinstance(found, dict) and found.pop("start", None) == mac_processes.this_start() else {}
     except (OSError, ValueError):
         return {}
 
@@ -316,7 +322,7 @@ def note_more(folder, name, devices):
     with WRITING:
         known = noted(folder)
         if set(devices) - set(known.get(name, [])):
-            _write(Path(folder) / "turn.json", {**known, name: sorted({*known.get(name, []), *devices})})
+            _note(folder, {**known, name: sorted({*known.get(name, []), *devices})})
 
 
 # Apple's DeviceHub, a window with the simulators. The service opens it by itself, and doesn't close it
@@ -344,14 +350,14 @@ def note_booted(folder, devices, table):
         known = noted(folder)
         came_on = {**known.get("came on", {}), **{device: list(when) for device, when in began.items() if when}}
         if came_on != known.get("came on", {}):
-            _write(Path(folder) / "turn.json", {**known, "came on": came_on})
+            _note(folder, {**known, "came on": came_on})
 
 
 def note_hub(folder, number):
     with WRITING:
         known, one = noted(folder), [number, *(mac_processes.began(number) or ())]
         if len(one) == 3 and one not in known.get("hubs", []):
-            _write(Path(folder) / "turn.json", {**known, "hubs": [*known.get("hubs", []), one]})
+            _note(folder, {**known, "hubs": [*known.get("hubs", []), one]})
 
 
 def quit_apps(numbers, patience=5):
@@ -471,7 +477,7 @@ def note_started(folder, marks, service=None):
             services[(*service, began[0])] = [*service, began[0], time.time()]
         new = {**known, "marks": sorted({*known.get("marks", []), *marks}), "services": list(services.values())}
         if new != {"marks": [], "services": [], **known}:
-            _write(Path(folder) / "turn.json", new)
+            _note(folder, new)
 
 
 def started_by_the_turn(table, folder):
@@ -602,7 +608,10 @@ def clean(folder, folders=None, say=None, needs_service=False):
     """Stop what an earlier turn left, and be sure it's gone. Call it with the seat, before and after using it.
     needs_service: this turn works with Apple's agent service, so somebody else's can't stay beside it."""
     folders = crew_folders(folder) if folders is None else folders
-    others = services_of(heavy_run.processes(needed), folder)[1] if Path(folder) == FOLDER else []
+    table = heavy_run.processes(needed)
+    if not table:
+        raise NotClean("this Mac doesn't say what is running, so nobody can be sure to be alone")
+    others = services_of(table, folder)[1] if Path(folder) == FOLDER else []
     if others and needs_service:
         raise NotClean(f"Apple's agent service runs (process {others[0]}), and nothing proves that it's the crew's. It may be "
                        "the owner's, so it stays on, and pictures wait until it's gone. The Project Manager brings this to "
@@ -613,7 +622,7 @@ def clean(folder, folders=None, say=None, needs_service=False):
         processes, service, booted, drawn, opened = left = nothing_left(folder, folders, None if again else say)
         if not any(left):
             forget(folder)
-            no_codex_outside(folder, folders)
+            nobody_outside(folder, folders)
             return
         if say:
             say(f"cleaning up what an earlier turn left: {in_words(*left)}")
@@ -626,16 +635,31 @@ def clean(folder, folders=None, say=None, needs_service=False):
     if any(left):
         raise NotClean(f"something of an earlier turn doesn't end: {in_words(*left)}")
     forget(folder)
-    no_codex_outside(folder, folders)
+    nobody_outside(folder, folders)
 
 
-def no_codex_outside(folder, folders):
-    """A Codex agent of the crew without the fence could start Xcode's tools at any moment (D-083). It isn't stopped,
-    because its work would be lost. Looked at only once the crew works this way."""
+def listed(folder, name):
+    """The folders in this list beside the seat."""
+    try:
+        return [Path(one).expanduser() for one in json.loads((Path(folder) / name).read_text())]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def nobody_outside(folder, folders):
+    """An agent of the crew without the fence could start Xcode's tools at any moment: Codex (D-083) or Claude (D-084). It
+    isn't stopped, because its work would be lost. Looked at only once the crew works this way. Claude only with the file
+    `marks`, because the short test gives its own worker the fence in another way."""
     if not switched_on(folder):
         return
+    import claude_agents
     import codex_agents
-    why = codex_agents.problem(folder, heavy_run.processes(), folders, works_in, living)
+    if (Path(folder) / "marks").exists() and not listed(folder, "folders"):
+        raise NotClean("the list of the crew's folders can't be read. Run xcode_turn/switch.py off, and then on again")
+    table = heavy_run.processes()
+    why = codex_agents.problem(folder, table, folders, works_in, living)
+    if not why and (Path(folder) / "marks").exists():
+        why = claude_agents.problem(table, folders, listed(folder, "may-open"), works_in, living)
     if why:
         raise NotClean(why)
 
@@ -668,6 +692,7 @@ class Watch:
         self.services_before = {row[0] for row in table if row[2] == SERVICE}
         self.hubs_judged = {number: 0 for number in hubs(table)}      # {process: how often it may still be asked about}
         self.seen, self.told, self.turns, self.stranger = set(), set(), set(), float("-inf")
+        self.strangers = set()      # (process, when it began) of what once wasn't the turn's. It never becomes the turn's
         self.asked, self.unproven = {}, set()       # what a check's own commands start, and new ones that none of them named
 
     def look(self):
@@ -681,6 +706,7 @@ class Watch:
             self.asked |= {(row[0], *one): mac_processes.began(row[0]) for row in table if row[0] in ours
                            for one in named(row[3], row[2])}
         others = [row for row in table if row[0] not in ours and uses_xcode(row)]
+        self.strangers |= {(row[0], mac_processes.began(row[0])) for row in others}
         crew = crews(others, self.folders, self.folder)
         self.note_previews(table)
         self.note_started(table)
@@ -710,7 +736,8 @@ class Watch:
         number = self.service_of_the_turn(table)
         if not number:
             return self.turns
-        started = [row for row in heavy_run.started_by(number, table) if uses_xcode(row) and row[0] not in self.turns]
+        started = [row for row in heavy_run.started_by(number, table) if uses_xcode(row) and row[0] not in self.turns
+                   and (row[0], mac_processes.began(row[0])) not in self.strangers]
         self.turns |= {row[0] for row in in_folders(started, [self.folder / "copy"])} if started else set()
         return self.turns
 
@@ -811,3 +838,7 @@ class Watch:
             self.simulators(table)
         for device in sorted(self.unproven):
             self.say(f"a simulator stays on, because nothing proves that this check started it: {device}")
+        written = self.seen & set(noted(self.folder).get("devices", [])) - self.unproven
+        for device, number in sorted(where_on(table).items()):
+            if device in written and not came_on_for_us(self.folder, device, number):
+                self.say(f"a simulator stays on, because it went off and came on again, maybe for somebody else: {device}")

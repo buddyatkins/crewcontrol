@@ -6,9 +6,11 @@ scripts hand themselves over: they call ask(), and this program runs the same sc
 outside. The agent types the same command as always, and sees the same output and exit code.
 
 macOS starts one of these for each call, with the call as its input and output, and nothing runs in between.
-It runs only the scripts in SCRIPTS, from its own folder. Only the listed variables are passed on. A run without the
-seat that starts an app build is stopped by the queue. When the caller goes away, so does the run, and when
-this program is killed, the run notices and ends.
+It runs only the scripts in SCRIPTS, from its own folder. Only the listed variables are passed on. What those scripts
+then run for the caller is in allowed.py: without the seat, a command goes back inside the fence, and with it only what the
+app's facts name runs outside. A run without the seat that starts an app build is stopped by the queue. What a run leaves in
+the background can't build either: while something of it is there, this program stays and looks, for an hour at most. When
+the caller goes away, so does the run, and when this program is killed, the run notices and ends.
 """
 
 import contextlib
@@ -18,6 +20,7 @@ import plistlib
 import selectors
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -25,16 +28,25 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "xcode_turn"), str(ROOT / "scripts")]
+import mac_processes  # noqa: E402
+
 FOLDER = Path.home() / ".crewcontrol" / "xcode"
 LABEL = "local.crewcontrol.xcode-door"
 SCRIPTS = {"heavy_run.py": ROOT / "scripts" / "heavy_run.py",
            "local_checks.py": ROOT / "takeover" / "local_checks.py",
-           "turn.py": ROOT / "xcode_turn" / "turn.py"}
+           "turn.py": ROOT / "xcode_turn" / "turn.py",
+           "workspace.py": ROOT / "xcode_turn" / "workspace.py"}        # it writes what nobody inside may change
 VARIABLES = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "TERM", "DEVELOPER_DIR", "JAVA_HOME",
              "ANDROID_HOME")
+MARKS = "marks"         # beside the seat: the crew works this way, so only its fenced agents come here (D-084)
 FENCED, FROM_DOOR = "CREW_FENCED", "CREW_FROM_DOOR"
+CALLERS_PATH = "CREW_CALLERS_PATH"      # for a command that goes back inside the fence
 LONGEST = 1 << 20       # bytes in a request
 PATIENCE = 40           # seconds a run gets to end and clean up
+EVERY = 2               # seconds between two looks at what a run started
+STAYS = 60 * 60         # seconds this program looks after a run that left something in the background
+LEAVES = ("turn.py", "workspace.py")    # a turn goes on after the call, and has the seat. Orca's workspaces do too
 
 
 # inside the fence
@@ -124,6 +136,23 @@ def understood(line):
     return [sys.executable, str(SCRIPTS[script]), *arguments], at, {**fine, "HOME": str(Path.home()), FROM_DOOR: "1"}
 
 
+def strictly(command, variables):
+    """The same variables once the crew works this way. What runs outside finds its programs where the owner's terminal
+    found them when the rule was switched on, not where the caller says."""
+    script = Path(command[1]).name
+    known = {*VARIABLES, FROM_DOOR} - {"DEVELOPER_DIR"}
+    # Only a check names more itself, in the app's facts.
+    fine = {name: value for name, value in variables.items() if name in known or name.startswith("LC_")
+            or script == "workspace.py" and name.startswith("ORCA_")
+            or script == "local_checks.py" and name != "DEVELOPER_DIR" and not name.startswith(("GIT_", "NODE_OPTIONS"))}
+    if script == "heavy_run.py" and "PATH" in variables:
+        fine[CALLERS_PATH] = variables["PATH"]
+    try:
+        return {**fine, "PATH": (FOLDER / "path").read_text().strip()}
+    except OSError:
+        raise ValueError("the list of places for programs is gone. Whoever switched the rule on does it again") from None
+
+
 def read_line(line):
     data = b""
     while not data.endswith(b"\n"):
@@ -134,19 +163,41 @@ def read_line(line):
     return data
 
 
+def caller(line):
+    """The process at the other end, as macOS says, or None."""
+    try:
+        return struct.unpack("i", line.getsockopt(0, 2, 4))[0] or None      # SOL_LOCAL, LOCAL_PEERPID
+    except (OSError, struct.error):
+        return None
+
+
+def in_a_fence(process):
+    """macOS itself is asked, because anybody can set the mark CREW_FENCED."""
+    import codex_agents
+    return bool(process) and codex_agents.fenced(process, may_open=True)
+
+
 def serve(line):
     """One call: run it, pass its output on, and end it when the caller goes away."""
     def tell(**what):
         line.sendall(json.dumps(what).encode() + b"\n")
 
     try:
+        asking = caller(line)       # now, because it may be gone after its request
         command, at, variables = understood(read_line(line))
+        if (FOLDER / MARKS).exists():
+            if not in_a_fence(asking):
+                raise ValueError("whoever asks isn't inside the crew's fence. A worker's workspace gets it from "
+                                 "xcode_turn/workspace.py. Tell the Project Manager")
+            variables = strictly(command, variables)
     except ValueError as error:
         tell(to=2, text=f"error: the door refused this: {error}\n")
         tell(code=2)
         return
     child = subprocess.Popen(command, cwd=at, env=variables, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, start_new_session=True)
+    family = None if Path(command[1]).name in LEAVES else mac_processes.Family(child.pid, os.getpid())
+    looked = time.monotonic()
     watched, there, ended = selectors.DefaultSelector(), True, None
     watched.register(line, selectors.EVENT_READ, 0)
     watched.register(child.stdout, selectors.EVENT_READ, 1)
@@ -154,6 +205,9 @@ def serve(line):
     open_pipes = 2
     while open_pipes:
         ready = watched.select(0.2)
+        if family and time.monotonic() - looked >= EVERY:       # who started whom is only seen while both are there
+            family.look()
+            looked = time.monotonic()
         for key, _ in ready:
             if key.data == 0:       # the caller sends nothing more, so this is the end of the line
                 with contextlib.suppress(OSError):
@@ -179,6 +233,20 @@ def serve(line):
     code = child.wait()
     with contextlib.suppress(OSError):
         tell(code=code if code >= 0 else 128 - code)
+    return family       # for look_after()
+
+
+def look_after(family):
+    """Stop what a run left in the background when it uses Xcode without the seat, also while nobody has the seat.
+    Without this, it could wait until the run is over. It ends with the last of them, or after STAYS."""
+    end = time.monotonic() + STAYS
+    while family.look() and time.monotonic() < end:
+        import heavy_run
+        import seat
+        for row in heavy_run.left_behind(family, FOLDER):
+            seat.record(FOLDER, "door", "a run left a build in the background", who=f"{row[2]} (process {row[0]})",
+                        stopped=heavy_run.stop_all([row]))
+        time.sleep(EVERY)
 
 
 def entry(folder=FOLDER, python=None):
@@ -196,7 +264,9 @@ def main():
     for number in (0, 1, 2):        # all three were the call, and an error message there would garble it
         os.dup2(nothing, number)
     with line:
-        serve(line)
+        family = serve(line)
+    if family:
+        look_after(family)
 
 
 if __name__ == "__main__":

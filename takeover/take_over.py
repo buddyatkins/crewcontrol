@@ -35,7 +35,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "takeover")]
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "takeover"), str(ROOT / "xcode_turn")]
+import allowed  # noqa: E402
 import backlog as tasks  # noqa: E402
 import crewcontrol  # noqa: E402
 import install_bots  # noqa: E402
@@ -890,7 +891,7 @@ def facts_problems(facts):
     inner = {"commands": {"install", "check", "run"}, "checks": {"where", "names", "today"}}
     for where, value, keys in (("the file", facts, shape), *(
             (name, facts.get(name) if isinstance(facts, dict) else None, keys) for name, keys in inner.items())):
-        if not isinstance(value, dict) or set(value) - ({"minutes", "env", "sides", "xcode"} if where == "checks" else set()) != keys:
+        if not isinstance(value, dict) or set(value) - ({"minutes", "env", "sides", "xcode", "with_xcode"} if where == "checks" else set()) != keys:
             return [f"{where} needs exactly these: {', '.join(sorted(keys))}"]
     problems, checks = [], facts["checks"]
 
@@ -921,6 +922,8 @@ def facts_problems(facts):
     need(type(checks.get("xcode", False)) is bool, "checks.xcode is true or false")
     sides = local_checks.sides_problem(checks.get("sides"), checks.get("xcode", False))
     need(not sides, sides)
+    need("with_xcode" not in checks or checks.get("xcode") is True, "checks.with_xcode is only for an app with checks.xcode")
+    need(not allowed.list_problem(checks.get("with_xcode", [])), allowed.list_problem(checks.get("with_xcode", [])))
     for name in ("sides", "xcode"):
         need(name not in checks or checks["where"] == "local", f"checks.{name} is only for local checks")
     if not problems:

@@ -336,6 +336,19 @@ class SmallPrograms(Programs):
         seat.clean(self.folder, [self.folder])
         self.assertEqual(seat.noted(self.folder), {})
 
+    def test_a_mark_from_before_a_restart_proves_nothing(self):
+        """The marks begin anew then, so the same one can be a program of the owner's."""
+        left = self.turn()
+        with mock.patch.object(mac_processes, "this_start", lambda: "the next one"):
+            self.assertEqual(seat.noted(self.folder), {})
+            seat.clean(self.folder, [self.folder])
+            self.assertTrue(seat.living(left[0]))
+            seat.note_started(self.folder, [7])
+            self.assertEqual(seat.noted(self.folder)["marks"], [7])
+        self.assertEqual(seat.noted(self.folder), {})
+        self.assertTrue(mac_processes.this_start())
+        self.assertEqual(mac_processes.this_start(), mac_processes.this_start())
+
     def test_what_macos_holds_the_turns_service_responsible_for_is_the_turns(self):
         """Each case differs from the turn's own program in one thing only."""
         now = time.time()
@@ -545,6 +558,22 @@ class Watching(Programs):
                     watch.look()
                     self.assertIn(33, stopped)
 
+    def test_a_strangers_build_that_cant_be_stopped_never_becomes_the_turns(self):
+        self.folder.mkdir()
+        build = (30, 10, "xcodebuild", f"xcodebuild -project {self.folder}/copy/app/X.xcodeproj build")
+        table = [(1, 0, "launchd", "x"), (900, 1, "python3", "turn.py")]
+        with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), mock.patch.object(seat, "AFTERWARDS", 0.3), \
+                mock.patch.object(mac_processes, "path_of", lambda _number: seat.XCODE + seat.SERVICE_IS), \
+                mock.patch.object(mac_processes, "folder_of", lambda _number: "/"), \
+                mock.patch.object(seat, "stop", lambda processes: processes):
+            watch = seat.Watch(self.folder, [900], [self.folder], knows=True)
+            watch.open = float("inf")
+            table += [(10, 1, seat.SERVICE, "x"), build, (21, 1, "mcpbridge", "mcpbridge")]
+            self.assertIn("process 30", str(watch.look()))
+            table.pop()         # its agent is gone, and so is the time in which nothing is certain
+            time.sleep(0.4)
+            self.assertIn(("xcodebuild (process 30) in a crew folder", False), watch.look())
+
     def test_a_real_program_of_the_service_is_spared_and_a_pretender_is_stopped(self):
         """With real processes: who started whom comes from macOS."""
         service = self.tools / "Xcode Service"
@@ -732,6 +761,32 @@ class Watching(Programs):
                     self.assertEqual(["nothing proves" in words for words in said], [] if noted else [True])
         self.assertEqual(ran, [])
 
+    def test_a_check_says_when_a_simulator_came_on_a_second_time(self):
+        self.folder.mkdir()
+        table, said, times = [(1, 0, "launchd", "launchd")], [], {40: (100, 0), 5: (200, 0), 6: (300, 0)}
+        on = "launchd_sim /x/CoreSimulator/Devices/%s/data" % DEVICE
+        with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), \
+                mock.patch.object(mac_processes, "began", lambda number: times.get(number)):
+            for again, words in ((False, 0), (True, 1)):
+                table[1:] = []
+                said.clear()
+                seat.note(self.folder)
+                watch = seat.Watch(self.folder, [30], folders=[], say=said.append)
+                table += [(30, 1, "bash", "bash"), (40, 30, "simctl", f"simctl boot {DEVICE}"), (5, 1, "launchd_sim", on)]
+                watch.look()
+                if again:
+                    table[-1] = (6, 1, "launchd_sim", on)
+                watch.last_look()
+                self.assertEqual(sum("came on again" in one for one in said), words, said)
+
+    def test_no_turn_begins_when_macos_doesnt_say_what_runs(self):
+        """An empty answer once, and the clean-up would pass over a service that it couldn't see."""
+        self.folder.mkdir()
+        answers, there = [[]], [(1, 0, "launchd", "launchd"), (os.getppid(), 1, seat.SERVICE, "x")]
+        with mock.patch.object(heavy_run, "processes", lambda *_: answers.pop() if answers else there), \
+                mock.patch.object(seat, "FOLDER", self.folder), self.assertRaisesRegex(seat.NotClean, "doesn't say what is running"):
+            seat.clean(self.folder, folders=[self.folder])
+
     def test_a_check_leaves_the_previews_simulators_alone(self):
         self.folder.mkdir()
         table = [(1, 0, "launchd", "launchd")]
@@ -840,6 +895,33 @@ class HeavyRunWithXcode(Programs):
             self.assertEqual(code, 75)      # it says nothing about the code
             self.assertIn("--xcode", said)
         self.assertEqual(self.finished(self.run_it(command=("sleep", "3")))[0], 0)
+
+    def test_a_build_that_went_into_the_background_is_stopped_too(self):
+        """Its parent is macOS then, so it isn't among the run's children any more. The command itself starts it here.
+        When something between them has come and gone, only the door knows: see the test with the door."""
+        self.folder.mkdir()
+        (self.folder / "on").touch()
+        away = '"$1" build > /dev/null 2>&1 & echo $! > "$2"; '
+        leaves = "import subprocess, sys; subprocess.run(['/bin/bash', '-c', *sys.argv[1:]]); import time; time.sleep(20)"
+        number = self.home / "number"
+        words = ("x", str(self.tools / "xcodebuild"), str(number))
+        for command in ((sys.executable, "-c", leaves, away + "sleep 3", *words),       # while the run goes on
+                        ("/bin/bash", "-c", away + "sleep 0.3", *words)):               # right when it's over
+            run = self.run_it(command=command)
+            code, said = self.finished(run)
+            self.assertEqual(code, 75, said)
+            self.assertIn("--xcode", said)
+            self.assertTrue(until(lambda: not seat.living(int(number.read_text()))))
+
+    def test_one_in_the_background_that_got_the_seat_meanwhile_may_build(self):
+        self.folder.mkdir()
+        rows = [(5, 1, "bash", "bash"), (6, 5, "Python", "heavy_run.py"), (7, 6, "xcodebuild", "xcodebuild build"),
+                (8, 5, "xcodebuild", "xcodebuild build"), (9, 1, "xcodebuild", "xcodebuild build")]
+        family = mock.Mock(look=lambda: {5, 6, 7, 8})       # 9 is somebody else's
+        with mock.patch.object(heavy_run, "processes", lambda *_: rows):
+            self.assertEqual([row[0] for row in heavy_run.left_behind(family, self.folder)], [7, 8])
+            seat.path_of(self.folder).write_text(json.dumps({"pid": 6, "what": "a run in the queue"}))
+            self.assertEqual([row[0] for row in heavy_run.left_behind(family, self.folder)], [8])
 
     def test_the_file_names_the_run_that_holds_it(self):
         run = self.run_it("--xcode", command=("sleep", "2"))
