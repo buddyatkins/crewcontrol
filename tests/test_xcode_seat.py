@@ -1,0 +1,324 @@
+"""The seat for Xcode, with stand-in programs. Nothing of Xcode is started, and only the test's own folder is looked at."""
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+PATHS = [str(ROOT / "scripts"), str(ROOT / "xcode_turn")]
+sys.path[:0] = PATHS
+
+import heavy_run  # noqa: E402
+import seat  # noqa: E402
+
+PROFILE = str(ROOT / "examples/profile.toml")
+DEVICE = "0F0F0F0F-1111-2222-3333-444444444444"
+
+
+def until(true, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if true():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class WithSeat(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.folder = self.home / "xcode"
+
+    def program(self, name, code, *arguments, **options):
+        """Python code running in the background, in a process of its own."""
+        path = self.home / name
+        path.write_text(f"import sys\nsys.path[:0] = {PATHS!r}\n{code}")
+        child = subprocess.Popen([sys.executable, str(path), str(self.folder), *map(str, arguments)],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **options)
+        self.addCleanup(self.end, child)
+        return child
+
+    def end(self, child):
+        if child.poll() is None:
+            child.kill()
+        child.communicate()
+
+
+@unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in programs")
+class Programs(WithSeat):
+    """Stand-ins with the real names, because macOS doesn't run a copied program of its own."""
+
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.tools = Path(tmp.name).resolve()
+        (cls.tools / "main.c").write_text(
+            "#include <signal.h>\n#include <string.h>\n#include <unistd.h>\n"
+            'int main(int n, char **a) { if (n > 1 && !strcmp(a[1], "stubborn")) signal(SIGTERM, SIG_IGN);'
+            " sleep(60); return 0; }\n")
+        subprocess.run(["cc", "-o", str(cls.tools / "xcodebuild"), str(cls.tools / "main.c")], check=True)
+
+    def build(self, *arguments, at=None):
+        at = at or self.folder
+        at.mkdir(parents=True, exist_ok=True)
+        child = subprocess.Popen([str(self.tools / "xcodebuild"), *arguments], cwd=at)
+        self.addCleanup(self.end, child)
+        return child
+
+    def orphan(self, *arguments):
+        """A stand-in that nobody is the parent of any more, as after a killed turn."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        done = subprocess.run(["/bin/bash", "-c", '"$@" >/dev/null 2>&1 & echo $!', "x", str(self.tools / "xcodebuild"),
+                               *arguments], cwd=self.folder, capture_output=True, text=True)
+        number = int(done.stdout)
+        self.addCleanup(lambda: seat.living(number) and os.kill(number, signal.SIGKILL))
+        return number
+
+
+class Seat(WithSeat):
+    def test_only_one_of_many_gets_it(self):
+        """Twenty times, eight ask at the same moment."""
+        code = ("import seat, time\nwhile time.time() < float(sys.argv[2]):\n    pass\n"
+                "mine = seat.take(sys.argv[1], 'x')\nprint(bool(mine), flush=True)\nsys.stdin.read()")
+        for _ in range(20):
+            start = time.time() + 0.5
+            asking = [self.program(f"ask-{number}", code, start, stdin=subprocess.PIPE) for number in range(8)]
+            said = [child.stdout.readline().strip() for child in asking]
+            for child in asking:
+                child.communicate("")
+            self.assertEqual(sorted(said), ["False"] * 7 + ["True"])
+
+    def test_a_killed_holder_frees_it(self):
+        code = "import seat\nmine = seat.take(sys.argv[1], 'x')\nprint(bool(mine), flush=True)\nsys.stdin.read()"
+        for _ in range(5):
+            holder = self.program("hold", code, stdin=subprocess.PIPE)
+            self.assertEqual(holder.stdout.readline(), "True\n")
+            self.assertIsNone(seat.take(self.folder, "me"))
+            holder.kill()
+            holder.wait()
+            mine = seat.take(self.folder, "me")
+            self.assertEqual(json.loads(seat.path_of(self.folder).read_text())["pid"], os.getpid())
+            mine.close()
+
+    def test_a_replaced_file_isnt_the_seat(self):
+        mine = seat.take(self.folder, "me")
+        self.assertTrue(seat.is_the_seat(mine, self.folder))
+        seat.path_of(self.folder).unlink()
+        self.assertFalse(seat.is_the_seat(mine, self.folder))
+        mine.close()
+
+    def test_the_line_serves_checks_then_fixes_then_screens(self):
+        code = ("import seat, time\nmine = seat.wait_for(sys.argv[1], sys.argv[2], lambda: seat.take(sys.argv[1], 'x'), [], "
+                "lambda what: print(what, flush=True), 0.02)\n"
+                "open(sys.argv[3], 'a').write(sys.argv[2] + '\\n')\ntime.sleep(0.1)")
+        order = self.home / "order"
+        held = seat.take(self.folder, "me")
+        waiting = []
+        for kind in ("screen", "fix", "screen", "check"):
+            waiting.append(self.program(f"wait-{len(waiting)}", code, kind, order))
+            self.assertIn("Waiting", waiting[-1].stdout.readline())
+        self.assertEqual(seat.waiting(self.folder), 4)
+        dead = waiting.pop(0)       # one that was killed holds nobody up
+        dead.kill()
+        dead.wait()
+        self.assertEqual(seat.waiting(self.folder), 3)
+        held.close()
+        for child in waiting:
+            child.wait(20)
+        self.assertEqual(order.read_text().split(), ["check", "fix", "screen"])
+        self.assertEqual(seat.waiting(self.folder), 0)
+
+    def test_leaves_the_line_when_stopped(self):
+        held = seat.take(self.folder, "me")
+        stopped = []
+        self.assertIsNone(seat.wait_for(self.folder, "fix", lambda: stopped.append(1), stopped, pause=0))
+        self.assertEqual(seat.waiting(self.folder), 0)
+        held.close()
+
+    def test_which_commands_use_xcode(self):
+        for command, expected in {
+                "xcodebuild -scheme App build": True, "xcodebuild test -destination x": True, "xcodebuild": True,
+                "xcodebuild -version": False, "xcodebuild -list -project X": False, "simctl boot X": True,
+                "simctl list devices": False, "mcpbridge": True, "mcp-server status --format json": False,
+                "mcp-server open X": True, "git log -- xcodebuild": False, "swift test": False}.items():
+            self.assertEqual(seat.uses_xcode((1, 1, command.split()[0], command)), expected, command)
+
+
+class Clean(Programs):
+    def test_nobody_gets_in_before_the_leftovers_are_gone(self):
+        left, stubborn = self.orphan("build"), self.orphan("stubborn")
+        said = []
+        seat.clean(self.folder, say=said.append)
+        self.assertFalse(seat.living(left) or seat.living(stubborn))
+        self.assertIn(str(left), said[0])
+
+    def test_refuses_while_something_cant_be_stopped(self):
+        self.orphan("build")
+        with mock.patch.object(seat, "stop", lambda processes: processes), self.assertRaisesRegex(seat.NotClean, "doesn't end"):
+            seat.clean(self.folder)
+        with mock.patch.object(heavy_run, "processes", lambda: []), self.assertRaisesRegex(seat.NotClean, "doesn't say"):
+            seat.clean(self.folder)
+
+    def test_leaves_everything_elsewhere_alone(self):
+        owners = self.build("build", at=self.home / "the-owners-app")
+        asking = self.build("-version")
+        seat.clean(self.folder)
+        self.assertIsNone(owners.poll())
+        self.assertIsNone(asking.poll())
+
+    def test_shuts_down_only_the_simulators_an_earlier_turn_started(self):
+        self.folder.mkdir()
+        seat.note(self.folder, devices=[DEVICE])
+        other = DEVICE.replace("0F", "AB")
+        on, ran = {DEVICE, other}, []
+
+        def table():
+            return [(1, 0, "launchd", "launchd")] + [
+                (50 + n, 1, "launchd_sim", f"launchd_sim /Users/x/Library/Developer/CoreSimulator/Devices/{device}/data/x")
+                for n, device in enumerate(sorted(on))] + [(90, 1, seat.SERVICE, "x")] * service
+
+        def xcrun(*command, **_):
+            nonlocal service
+            ran.append(command)
+            if command[0] == "simctl":
+                on.discard(command[2])
+            else:
+                service = 0
+        service = 1
+        with mock.patch.object(heavy_run, "processes", table), mock.patch.object(seat, "xcrun", xcrun), \
+                mock.patch.object(seat, "FOLDER", self.folder):
+            seat.clean(self.folder, folders=[self.folder])
+        self.assertEqual(ran, [("mcp-server", "stop"), ("simctl", "shutdown", DEVICE)])
+        self.assertEqual(on, {other})
+
+
+class Watching(Programs):
+    def test_stops_a_second_user_in_a_crew_folder_and_only_reports_others(self):
+        ours, owners = self.build("build"), self.build("build", at=self.home / "the-owners-app")
+        watch = seat.Watch(self.folder, [ours.pid])
+        with mock.patch.object(heavy_run, "processes", lambda real=heavy_run.processes: [
+                row for row in real() if row[0] in (ours.pid, owners.pid) or f"{self.tools}/" in row[3]]):
+            self.assertEqual([gone for _, gone in watch.look()], [False])
+            second, stubborn = self.build("build"), self.build("stubborn")
+            started = time.monotonic()
+            found = watch.look()
+            took = time.monotonic() - started
+        self.assertEqual([gone for _, gone in found], [True, True], found)
+        self.assertLess(took + seat.EVERY, 5)
+        self.assertIsNotNone(second.poll())
+        self.assertIsNotNone(stubborn.poll())
+        self.assertIsNone(ours.poll())
+        self.assertIsNone(owners.poll())
+
+    def test_a_strange_simulator_is_shut_down_unless_it_may_be_the_owners(self):
+        self.folder.mkdir()
+        table, ran = [(1, 0, "launchd", "launchd")], []
+        path = "launchd_sim /Users/x/Library/Developer/CoreSimulator/Devices/%s/data"
+        with mock.patch.object(heavy_run, "processes", lambda: list(table)), \
+                mock.patch.object(seat, "xcrun", lambda *command, **_: ran.append(command)):
+            for own, app, gone in ((None, False, None), ([DEVICE], False, None), ([], False, True), ([], True, False)):
+                table[1:] = []
+                watch = seat.Watch(self.folder, [], own_devices=own)
+                table.append((5, 1, "launchd_sim", path % DEVICE))
+                table.extend([(6, 1, "Simulator", "Simulator")] * app)
+                seat.note(self.folder)
+                self.assertEqual([stopped for _, stopped in watch.look()], [] if gone is None else [gone])
+                self.assertEqual(seat.noted(self.folder).get("devices"), None if app else [DEVICE])
+                self.assertEqual(watch.look(), [])
+        self.assertEqual(ran, [("simctl", "shutdown", DEVICE)])
+
+
+class HeavyRunWithXcode(Programs):
+    def run_it(self, *options, command=("true",), **more):
+        child = subprocess.Popen(
+            [sys.executable, str(ROOT / "scripts/heavy_run.py"), PROFILE, "--slots-dir", str(self.home / "slots"),
+             "--seat-dir", str(self.folder), *options, "--", *command],
+            stderr=subprocess.PIPE, text=True, env={**os.environ, "HOME": str(self.home)}, cwd=self.home, **more)
+        self.addCleanup(self.end, child)
+        return child
+
+    def finished(self, child):
+        _, said = child.communicate(timeout=30)
+        return child.returncode, said
+
+    def tool(self, *arguments):
+        return str(self.tools / "xcodebuild"), *arguments
+
+    def test_waits_for_the_seat_before_it_takes_anything_else(self):
+        held = seat.take(self.folder, "me")
+        run = self.run_it("--xcode")
+        self.assertIn("seat for Xcode", run.stderr.readline())
+        slots = [heavy_run.take_slot(self.home / "slots", 2) for _ in range(2)]
+        self.assertNotIn(None, slots)
+        for slot in slots:
+            slot.close()
+        held.close()
+        self.assertEqual(self.finished(run)[0], 0)
+        seat.take(self.folder, "me").close()
+
+    def test_a_run_with_the_seat_may_build_and_cleans_up_after_itself(self):
+        run = self.run_it("--xcode", command=("/bin/bash", "-c", 'cd "$1"; "$2" build >/dev/null 2>&1 & sleep 3', "x",
+                                              str(self.folder), str(self.tools / "xcodebuild")))
+        code, said = self.finished(run)
+        self.assertEqual(code, 0, said)
+        self.assertIn("cleaning up", said)
+        self.assertNotIn("in a crew folder", said)
+
+    def test_a_second_user_beside_a_run_is_stopped_within_five_seconds(self):
+        run = self.run_it("--xcode", command=("sleep", "9"))
+        self.assertTrue(until(lambda: seat.path_of(self.folder).exists() and seat.path_of(self.folder).read_text()))
+        time.sleep(0.5)
+        second, started = self.build("build"), time.monotonic()
+        second.wait(20)
+        self.assertLess(time.monotonic() - started, 5)
+        run.terminate()
+        self.assertIn("somebody else used Xcode", self.finished(run)[1])
+
+    def test_once_switched_on_nothing_builds_without_the_seat(self):
+        self.folder.mkdir()
+        self.assertEqual(self.finished(self.run_it(command=("sleep", "0")))[0], 0)
+        (self.folder / "on").touch()
+        script = ("/bin/bash", "-c", '"$1" build', "x", str(self.tools / "xcodebuild"))
+        runs = [self.run_it(command=script), self.run_it(command=(*script, heavy_run.FULL_CHECK))]
+        for run in runs:
+            code, said = self.finished(run)
+            self.assertEqual(code, 2)
+            self.assertIn("--xcode", said)
+        self.assertEqual(self.finished(self.run_it(command=("sleep", "3")))[0], 0)
+
+    def test_the_file_names_the_run_that_holds_it(self):
+        run = self.run_it("--xcode", command=("sleep", "2"))
+        self.assertTrue(until(lambda: seat.path_of(self.folder).exists() and seat.path_of(self.folder).read_text()))
+        self.assertEqual(json.loads(seat.path_of(self.folder).read_text())["pid"], run.pid)
+        self.assertEqual(self.finished(run)[0], 0)
+
+    def test_refuses_to_start_when_an_earlier_turn_cant_be_cleaned_up(self):
+        with mock.patch.object(seat, "clean", side_effect=seat.NotClean("it doesn't end")), \
+                mock.patch.object(heavy_run, "seat_module", lambda: seat), \
+                mock.patch.dict(os.environ, {"HOME": str(self.home)}), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            before = [signal.getsignal(number) for number in heavy_run.STOP]
+            code = heavy_run.main([PROFILE, "--xcode", "--seat-dir", str(self.folder), "--slots-dir",
+                                   str(self.home / "slots"), "--", "touch", str(self.home / "ran")])
+            for number, handler in zip(heavy_run.STOP, before):
+                signal.signal(number, handler)
+        self.assertEqual(code, 75)
+        self.assertIn("doesn't end", said.getvalue())
+        self.assertFalse((self.home / "ran").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

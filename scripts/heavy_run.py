@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a heavy command (a full check, an app build, a simulator) when this computer has room.
 
-    python3 scripts/heavy_run.py <profile> [--exclusive] [--alone] -- <command> [args...]
+    python3 scripts/heavy_run.py <profile> [--exclusive] [--xcode] [--alone] -- <command> [args...]
 
 At most [limits] max_heavy_runs of these run at once on this computer, across
 every crew and project. The rest wait their turn. The slot is freed when the
@@ -13,6 +13,9 @@ simulator or the screen. It also waits for the app's full check, and holds that 
 A command that runs tests in a simulator without --exclusive is stopped, and so is one
 that uses two simulators at once, also when a script of its own starts them. That can only
 be seen for Xcode's own tests. The app's full check in local_checks.py arranges its own.
+--xcode is for an app build, a simulator or the Mac app. It takes the seat, the one place for Xcode on
+this whole Mac, and everything --exclusive does. --line says who goes first when several wait: check
+for one that a merge waits for, fix for a fix, and screen for the rest. Not in use yet (D-081).
 --alone waits until no other heavy run is left and the computer has calmed down,
 for up to 10 minutes. The last line says how busy the computer was, because a
 test that fails on an overloaded one says little about the code.
@@ -33,6 +36,7 @@ sys.path.insert(0, str(ROOT))
 import crewcontrol  # noqa: E402
 
 SLOTS_DIR = Path.home() / ".crewcontrol" / "heavy"
+SEAT_DIR = Path.home() / ".crewcontrol" / "xcode"
 STOP = (signal.SIGTERM, signal.SIGHUP)
 CORES = os.cpu_count() or 1
 BUSY = 8 * CORES        # load average from which a failed test may be the computer's fault
@@ -79,10 +83,28 @@ def wait_for(ready, why, stopped, seconds=None):
     return None
 
 
+def seat_module():
+    """The seat for Xcode. Loaded only when it's needed, because it uses this file itself."""
+    sys.path.insert(0, str(ROOT / "xcode_turn"))
+    import seat
+    return seat
+
+
+def say(what):
+    print(what, file=sys.stderr, flush=True)
+
+
 def take_turn(args, profile, stopped):
-    """Every lock this run needs, or None when stopped. The app's lock always comes first and the slots
-    in order, so two runs can't wait for each other."""
+    """Every lock this run needs, or None when stopped. The seat always comes first, then the app's lock and
+    the slots in order, so two runs can't wait for each other."""
     held, count = [], profile.max_heavy_runs
+    if args.xcode:
+        seat = seat_module()
+        held.append(seat.wait_for(args.seat_dir, args.line, lambda: seat.take(args.seat_dir, "a run in the queue"),
+                                  stopped, say))
+        if held[-1] is None:
+            return None
+        seat.clean(args.seat_dir, say=lambda what: say(f"heavy_run: {what}"))
     wanted = [(lambda: take_slot(args.slots_dir, count), f"{count} heavy runs are already going on this computer")]
     if args.alone:
         wanted = [(lambda number=number: take(args.slots_dir / f"slot-{number}.lock"),
@@ -137,10 +159,19 @@ def not_allowed(rows, exclusive):
     return "it uses a simulator. Start it again with --exclusive" if count and not exclusive else None
 
 
-def run(command, stopped, loads, exclusive=False):
-    """Run it, and pass on a signal to stop. stopped: the signals so far. loads: how busy it was, for the caller."""
+def without_seat(rows):
+    """Why a run that didn't ask for the seat has to stop, or None."""
+    found = next((row for row in rows if seat_module().uses_xcode(row)), None)
+    return f"it uses Xcode ({found[2]}) without the seat. Start it again with --xcode" if found else None
+
+
+def run(command, stopped, loads, exclusive=False, watch=None, strict=False):
+    """Run it, and pass on a signal to stop. stopped: the signals so far. loads: how busy it was, for the caller.
+    watch: looks for a second user of Xcode, for a run with the seat. strict: nothing uses Xcode without it."""
     child = subprocess.Popen(command)
     watched = FULL_CHECK not in command
+    if watch:
+        watch.roots.append(child.pid)
 
     def pass_on(number, _frame):
         stopped.append(number)
@@ -154,12 +185,14 @@ def run(command, stopped, loads, exclusive=False):
         code = None
         while code is None:
             try:
-                code = child.wait(timeout=5)
+                code = child.wait(timeout=2 if watch or strict else 5)
             except subprocess.TimeoutExpired:
                 pass
             loads.append(os.getloadavg()[0])
-            rows = started_by(child.pid, processes()) if watched and code is None else []
-            why = not_allowed(rows, exclusive)
+            for what, gone in watch.look() if watch and code is None else []:
+                say(f"heavy_run: somebody else used Xcode: {what}. {'Stopped' if gone else 'Only reported'}")
+            rows = started_by(child.pid, processes()) if (watched or strict) and code is None else []
+            why = (not_allowed(rows, exclusive) if watched else None) or (without_seat(rows) if strict else None)
             if why:
                 print(f"heavy_run: stopped, because {why}. Shut down the simulators it left on",
                       file=sys.stderr, flush=True)
@@ -182,15 +215,19 @@ def main(argv=None):
     parser.add_argument("profile")
     parser.add_argument("--exclusive", action="store_true", help="it uses a simulator, the screen or the like")
     parser.add_argument("--alone", action="store_true", help="wait until nothing else heavy runs")
+    parser.add_argument("--xcode", action="store_true", help="it builds the app, or uses a simulator or the Mac app")
+    parser.add_argument("--line", choices=("check", "fix", "screen"), default="screen", help="who goes first for Xcode")
+    parser.add_argument("--seat-dir", type=Path, default=SEAT_DIR, help=argparse.SUPPRESS)
     parser.add_argument("--slots-dir", type=Path, default=SLOTS_DIR, help=argparse.SUPPRESS)
     parser.add_argument("--busy", type=float, default=BUSY, help=argparse.SUPPRESS)
     parser.add_argument("--settle", type=float, default=SETTLE, help=argparse.SUPPRESS)
     parser.add_argument("command", nargs="+", help="put -- before the command")
     args = parser.parse_args(argv)
+    args.exclusive = args.exclusive or args.xcode
     try:
         profile = crewcontrol.load_profile(args.profile)
         if args.exclusive and not profile.repository:
-            raise crewcontrol.PolicyError("--exclusive needs the repository in the profile")
+            raise crewcontrol.PolicyError("--exclusive and --xcode need the repository in the profile")
     except crewcontrol.PolicyError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -198,15 +235,29 @@ def main(argv=None):
     stopped = []
     for number in STOP:
         signal.signal(number, lambda number, _frame: stopped.append(number))
-    held = take_turn(args, profile, stopped)    # kept until this ends
+    try:
+        held = take_turn(args, profile, stopped)    # kept until this ends
+    except Exception as error:
+        if type(error).__name__ != "NotClean":
+            raise
+        say(f"heavy_run: not started, because {error}")
+        return 75
     if held is None or stopped:
         return 128 + stopped[0]
     loads = []
+    seat = seat_module() if args.xcode else None
+    watch = seat.Watch(args.seat_dir, []) if seat else None
     try:
-        code = run(args.command, stopped, loads, args.exclusive)
+        code = run(args.command, stopped, loads, args.exclusive, watch, not seat and (args.seat_dir / "on").exists())
     except OSError as error:
         print(f"error: can't run {args.command[0]} ({error.strerror})", file=sys.stderr)
         return 127
+    finally:
+        if seat:
+            try:
+                seat.clean(args.seat_dir, say=lambda what: say(f"heavy_run: {what}"))
+            except seat.NotClean as error:      # the next one looks again, and isn't let in before it's gone
+                say(f"heavy_run: {error}")
     most = max(loads, default=0)
     said = OVERLOADED if code and most >= args.busy else "heavy_run: done"
     print(f"{said} (highest load {most:.0f}, {CORES} cores)", file=sys.stderr, flush=True)
