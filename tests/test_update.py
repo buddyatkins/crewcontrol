@@ -250,6 +250,23 @@ class UpdateTest(unittest.TestCase):
         update.install_bots.add_blocks(app)
         self.assertEqual(update.older_lists(), [])
 
+    def test_the_list_that_counts_is_the_one_on_github(self):
+        app = self.copy.parent / "app"
+        self.git(self.maker, "checkout", "-qb", "develop")
+        self.git(self.maker, "push", "-q", "origin", "develop")
+        self.git(self.copy.parent, "clone", "-qb", "develop", str(self.github), str(app))
+        facts = app / ".crewcontrol" / "project.md"
+        facts.parent.mkdir()
+        facts.write_text(f"- Profile: {ROOT / 'examples' / 'profile.toml'}\n")
+        with mock.patch.object(update, "apps", lambda: [("Notes", app, facts)]):
+            self.assertEqual(update.older_lists(), ["Notes"])
+            update.install_bots.add_blocks(self.maker)
+            self.git(self.maker, "add", "-Af")
+            self.git(self.maker, "commit", "-qm", "list")
+            self.git(self.maker, "push", "-q", "origin", "develop")
+            self.assertEqual(update.older_lists(), [])
+            self.assertFalse((app / ".claude").exists())
+
     def test_only_an_older_page_is_started_again(self):
         calls = []
 
@@ -258,7 +275,7 @@ class UpdateTest(unittest.TestCase):
             return 0, json.dumps({"pages": [{"app": "Notes", "state": "older version"}, {"app": "Shop", "state": "running"},
                                             {"app": "the demo", "state": "older version"}]})
         with mock.patch.object(update, "run", run), \
-                mock.patch.object(update, "apps", lambda: [("Notes", Path("/n")), ("Shop", Path("/s"))]):
+                mock.patch.object(update, "apps", lambda: [("Notes", Path("/n"), None), ("Shop", Path("/s"), None)]):
             update.restart_crew_view()
         self.assertEqual(calls, [("status", "--json"), ("start", "Notes", "--json")])
 

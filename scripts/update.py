@@ -26,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+import crewcontrol  # noqa: E402
 import install_bots  # noqa: E402
 import projects  # noqa: E402
 import this_computer  # noqa: E402
@@ -166,7 +167,7 @@ def restart_crew_view():
     except (ValueError, KeyError, TypeError):
         return
     for page in pages:
-        if page["state"] == "older version" and page["app"] in [name for name, _folder in apps()]:
+        if page["state"] == "older version" and page["app"] in [name for name, _folder, _facts in apps()]:
             run(*launcher, "start", page["app"], "--json")
 
 
@@ -174,7 +175,7 @@ def restart_crew_view():
 
 
 def apps():
-    """(name, folder) of each app. The name is the one in projects.md, which crew view goes by."""
+    """(name, folder, facts file) of each app. The name is the one in projects.md, which crew view goes by."""
     try:
         lines = (ROOT / ".local" / "projects.md").read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
@@ -182,18 +183,27 @@ def apps():
     for row in filter(None, map(projects.facts_of, lines)):
         folder = row[1].expanduser().parent.parent
         if row[1].is_absolute() and folder.is_dir():
-            yield row[0], folder
+            yield row[0], folder, row[1].expanduser()
+
+
+def missing_on_github(folder, facts):
+    """Workers start from the branch the crew builds on, as it is on GitHub. The app's own folder can be far behind it."""
+    branch = crewcontrol.load_profile(projects.profile_in(facts.read_text(encoding="utf-8"))).branches.staging
+    git("-C", str(folder), "fetch", "--quiet", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+    code, said = git("-C", str(folder), "show", f"refs/remotes/origin/{branch}:.claude/settings.json")
+    have = json.loads(said)["permissions"]["deny"] if code == 0 else []
+    return [rule for rule in install_bots.blocked_actions() if rule not in have]
 
 
 def older_lists():
     """The apps whose coding workers don't have the newest block list yet. That file is in the app's own repository,
     so an update here can't change it."""
     found = []
-    for name, folder in apps():
+    for name, folder, facts in apps():
         try:
-            if install_bots.missing_blocks(folder)[1]:
+            if missing_on_github(folder, facts) if (folder / ".git").exists() else install_bots.missing_blocks(folder)[1]:
                 found.append(name)
-        except (OSError, ValueError, AttributeError, TypeError):
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
             found.append(name)
     return found
 

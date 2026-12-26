@@ -2,6 +2,10 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · No false alarm about an app's block list
+
+- Whether an app has the newest list of blocked actions is now read from GitHub, where the workers get it, and not from the app's folder on this computer (D-097).
+
 ## 2026-12-26 · The crew updates itself
 
 - Improvements are collected and go out together, as a release on GitHub, every Monday or when the owner says so. There's none when nothing is new, or when the tests fail (D-098).
