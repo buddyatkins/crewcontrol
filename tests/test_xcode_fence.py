@@ -137,7 +137,7 @@ class Fence(Folder):
         (self.home / "work").mkdir()
         for command in ("find . -name a", "find work -name a", "find ~/work -name a", f"find {self.home}/work -name a",
                         "find $HOME/work", "find / -maxdepth 0", "find ./work | grep /", "echo find / it", "grep 'find / ' /dev/null; true",
-                        "find '/dev/null'", 'find "$HOME/work"'):
+                        "find '/dev/null'", 'find "$HOME/work"', 'find "$HOME"/work', 'find ~/"work"'):
             for line in (command, claude(command)):
                 with self.subTest(line=line):
                     done = self.inside(line)

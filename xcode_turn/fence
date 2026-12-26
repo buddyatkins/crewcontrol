@@ -23,7 +23,7 @@ if [ $# -eq 1 ]; then
   before='(^|eval ["'"'"']|[;&|(`]|[[:cntrl:]])[[:space:]]*((sudo|nohup|nice|time|command|timeout [0-9]+[smh]?)[[:space:]]+)*'
   quote="('\"'\"'|\\\\?[\"'])?"
   everywhere="$quote(/|/Users/?|~/?|\\\\?\\\$HOME/?|\\\\?\\\$\\{HOME\\}/?|${HOME//./\\.}/?)$quote"
-  search="$before(/usr/bin/)?find([[:space:]]+-[HLPEXdsx]+)*[[:space:]]+$everywhere([[:space:]][^;&|]*)?([;&|)\"']|[[:cntrl:]]|\$)"
+  search="$before(/usr/bin/)?find([[:space:]]+-[HLPEXdsx]+)*[[:space:]]+$everywhere([[:space:]][^;&|]*)?([;&|)]|[\"']([[:space:]]|\$)|[[:cntrl:]]|\$)"
   if [[ "$1" =~ $search && "${BASH_REMATCH[0]}" != *-maxdepth* ]]; then
     echo "The crew's fence: not started, because it searches the whole disk or home folder, which slows down everybody on this Mac. Name the folder: your workspace, the project or CrewControl, whose full paths are in your brief. If you don't know where something is, ask the coordinator." >&2
     exit 2
