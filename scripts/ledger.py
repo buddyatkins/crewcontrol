@@ -47,7 +47,7 @@ IDEA_STEPS = ("designing", "planning", "plan_waiting", "building", "ready_for_st
               "incident", "live", "finished", "dropped")
 ANSWERED = "answered"       # the owner answered a card and nothing followed
 CLOSED = ("merged", "cancelled")
-ASIDE = ("ticket_marked",)      # says something about the work, and moves none of it
+ASIDE = ("ticket_marked", "early_look")     # says something about the work, and moves none of it
 LINEAR_TIMEOUT = 20         # seconds for one command
 HOPELESS = ("linear_rate_limited", "linear_not_connected", "linear_auth_expired", "linear_network_error",
             "linear_timeout", "linear_invalid_workspace")       # Orca's error codes after which the next command fails too
@@ -280,6 +280,7 @@ FIELDS = {
     "next_milestone": {"by": _one("product_owner")},
     "tickets_created": {"tickets": _keys, "by": _one("architect")},
     "ticket_marked": {"ticket": _key, "xcode": _one("yes", "no"), "by": _one("architect")},
+    "early_look": {"ticket": _key, "pictures": _text, "by": _one("product_owner")},
     "architect_call": {"ticket": _key, "call": _one("change_approach", "split", "accept_with_followup", "drop")},
     "ticket_started": {"ticket": _key, "kind": _one("build", "fix", "retry", "setup"), "branch": _text, "dispatch": _text},
     "ticket_done": {"ticket": _key, "by": _one("release"), "note": _text},
