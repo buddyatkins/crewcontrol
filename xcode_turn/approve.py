@@ -28,6 +28,7 @@ SERVER = ["/usr/bin/xcrun", "mcp-server"]
 SUDO = ["/usr/bin/sudo"]
 TRIES = 5               # Apple's service refuses a request that nobody answers for about a minute
 ANSWER = 50             # seconds
+ASKED = 60              # seconds it gets to say how it is
 XCODE = "/Applications/Xcode.app/Contents/MacOS/Xcode"
 
 
@@ -35,13 +36,16 @@ class Stopped(Exception):
     """What the owner reads when it can't go on."""
 
 
-def server(*command, sudo=False):
-    done = subprocess.run([*(SUDO if sudo else []), *SERVER, *command], stdout=subprocess.PIPE, text=True)
+def server(*command, sudo=False, seconds=None):
+    done = subprocess.run([*(SUDO if sudo else []), *SERVER, *command], stdout=subprocess.PIPE, text=True, timeout=seconds)
     return done.returncode, done.stdout
 
 
 def status():
-    code, said = server("status", "--format", "json")
+    try:
+        code, said = server("status", "--format", "json", seconds=ASKED)
+    except subprocess.TimeoutExpired:
+        raise Stopped(f"Apple's service didn't say how it is within {ASKED} seconds.") from None
     try:
         return json.loads(said)
     except ValueError:

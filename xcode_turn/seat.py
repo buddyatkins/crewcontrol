@@ -176,6 +176,22 @@ def crew_folders(folder=FOLDER):
         return folders
 
 
+def spared(folder):
+    """Only the short test writes this file: {"folders": those in which nothing is ever stopped, "simulators": the test's
+    own}. While it's there, every other simulator is somebody else's and stays on too."""
+    try:
+        found = json.loads((Path(folder) / "spared").read_text())
+        return {"folders": list(found["folders"]), "simulators": list(found["simulators"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def crews(rows, folders, folder):
+    """The rows that may be stopped: those in the crew's folders, but not in a spared one."""
+    left_alone = {row[0] for row in in_folders(rows, (spared(folder) or {"folders": []})["folders"])}
+    return [row for row in in_folders(rows, folders) if row[0] not in left_alone]
+
+
 # stopping and cleaning
 
 def living(process):
@@ -224,7 +240,7 @@ def left_over(folder, folders):
         raise NotClean("this Mac doesn't say what is running, so nobody can be sure to be alone")
     mine = {row[0] for row in heavy_run.started_by(os.getpid(), table)}
     others = [row for row in table if row[0] not in mine]
-    tools = in_folders([row for row in others if uses_xcode(row)], folders)
+    tools = crews([row for row in others if uses_xcode(row)], folders, folder)
     # Any of Xcode's programs at work in the fixed copy. Elsewhere, `swift test` needs no seat.
     copy = in_folders([row for row in others if row[3].startswith(XCODE)], [Path(folder) / "copy"])
     service = Path(folder) == FOLDER and any(row[2] == SERVICE and living(row[0]) for row in others)
@@ -281,7 +297,7 @@ class Watch:
             return []
         ours = {row[0] for root in self.roots for row in heavy_run.started_by(root, table)}
         others = [row for row in table if row[0] not in ours and uses_xcode(row)]
-        crew = in_folders(others, self.folders)
+        crew = crews(others, self.folders, self.folder)
         found = []
         for row in crew:
             left = stop([number for number, *_ in heavy_run.started_by(row[0], table)])
@@ -296,6 +312,13 @@ class Watch:
         """New ones are written down for the clean-up. A stranger is shut down, but never with the Simulator app
         open: then it may be the owner's."""
         new = devices(table) - self.before - self.seen
+        test = spared(self.folder)
+        if test:
+            self.seen |= new
+            mine = new & set(test["simulators"])
+            if mine:
+                note(self.folder, devices=sorted(set(noted(self.folder).get("devices", [])) | mine))
+            return [(f"simulator {device}, which isn't the test's", False) for device in sorted(new - mine)]
         by_owner = any(program == "Simulator" for _, _, program, _ in table)
         ours = not self.knows or time.monotonic() < self.open
         self.seen |= new

@@ -5,6 +5,7 @@ Newest first. Each entry names the decisions it applies.
 ## 2026-12-25 · One agent at a time in Xcode, not switched on
 
 - The parts for a strict rule are here: a seat for the whole Mac with a line, a helper, a fence, a door and a watch (D-081). A short test decides whether they're used.
+- The test doesn't start while something heavy runs, never stops anybody else's work, and counts only what it really measured.
 - Nothing changes for the crew until then.
 
 ## 2026-12-25 · Crew view on your iPhone

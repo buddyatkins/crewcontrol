@@ -260,8 +260,23 @@ class ATurn(unittest.TestCase):
             os.kill(pid, signal.SIGKILL)
             self.assertTrue(self.free())
             self.assertIn("refused", self.turn("picture", number, "Page.swift", "--device", "iphone"))
-            if victim == "helper":      # without the seat, it leaves the cleaning to the next one
-                self.assertTrue(until(lambda: "next turn cleans up" in str(json.loads(self.lines("turns.jsonl")[-1]).get("left"))))
+            if victim == "helper":      # the keeper takes the free seat once more, and cleans up
+                self.assertTrue(until(lambda: json.loads(self.lines("turns.jsonl")[-1]).get("what") == "over"))
+                self.assertIsNone(json.loads(self.lines("turns.jsonl")[-1])["left"])
+
+    def test_a_killed_turn_leaves_the_next_ones_connection_alone(self):
+        self.start()
+        helper = json.loads(seat.path_of(self.folder).read_text())["pid"]
+        keeper = int(subprocess.run(["ps", "-o", "ppid=", "-p", str(helper)], capture_output=True, text=True).stdout)
+        os.kill(keeper, signal.SIGSTOP)         # so slow that the next turn has begun before it notices
+        os.kill(helper, signal.SIGKILL)
+        try:
+            number = self.start()
+        finally:
+            os.kill(keeper, signal.SIGCONT)
+        self.assertTrue(until(lambda: json.loads(self.lines("turns.jsonl")[-1])["what"] == "over"))
+        self.assertTrue(self.turn("state")["going_on"])
+        self.assertEqual(self.turn("end", number), {"ended": True})
 
     def test_a_turn_can_be_ended_in_the_middle_of_a_picture(self):
         number = self.start()

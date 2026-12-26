@@ -1,20 +1,33 @@
 """A rehearsal of the short test, from start to undo, in a home folder of its own and with stand-ins for everything
-of Apple, Orca, GitHub and Claude. The fence, the door's program, the queue, the helper and the keeper are the real ones."""
+of Apple, Orca, GitHub and Claude. The fence, the door's program, the queue, the helper and the keeper are the real ones.
+Before it, the single rules of the test, each with the case that went wrong once."""
 
+import contextlib
+import io
 import json
 import os
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "xcode_turn")]
 
+import approve  # noqa: E402
 import build_helper  # noqa: E402
+import heavy_run  # noqa: E402
+import seat  # noqa: E402
+import short_test  # noqa: E402
 
+HOW_IT_IS = approve.status      # the real one, for the test of its time limit
 STANDIN = '''#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +40,14 @@ int main(int n, char **a) {
 BRIDGE = '''#!{python}
 import json, os, re, struct, subprocess, sys, time, zlib
 tools, copy, first = {tools!r}, {copy!r}, True
+parent = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(os.getppid())], capture_output=True, text=True).stdout
+quiet = dict(start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def app(path):
+    path = tools + path
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if not os.path.exists(path):
+        os.link(tools + "/swift-frontend", path)
+    subprocess.Popen([path], cwd=copy, **quiet)
 def png(number, path):
     bars = [255] + [255 * (number >> bit & 1) for bit in range(7, -1, -1)] + [0]
     rows = b"".join(b"\\0" + bytes([bars[y // 20]] * 100) for y in range(200))
@@ -44,17 +65,32 @@ for line in sys.stdin:
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         tool, given = message["params"]["name"], message["params"]["arguments"]
+        if not parent.startswith({folder!r} + "/helper"):
+            print(json.dumps(dict(jsonrpc="2.0", id=message["id"], error=dict(code=1, message="not approved"))), flush=True)
+            continue
         if tool == "XcodeOpenWorkspace":
             said = dict(workspaceIdentifier="w")
         elif tool == "RenderPreview":
-            time.sleep(3 if first else 0.1)
+            if first:       # it builds, and somebody can stop it halfway
+                compiler = subprocess.Popen([tools + "/swift-frontend", "-c", copy + "/app/x.swift"], cwd=copy, **quiet)
+                time.sleep(3)
+                compiler.kill()
+                compiler.wait()
+            time.sleep(0.4)
             first = False
             text = open(copy + "/app/" + given["sourceFilePath"]).read()
             png(int((re.findall(r"let number = (\\d+)", text) or [0])[0]), tools + "/drawn.png")
             said = dict(snapshot=dict(path=tools + "/drawn.png"), renderedDestination=given["preferredRenderDestination"])
         elif tool == "DeviceInteractionStartWorkspaceSession":
             said = dict(interactionSessionKey="k", deviceUUID="U")
+        elif tool == "DeviceInteractionInstallAndRun":
+            app("/Devices/0F0F0F0F-1111-2222-3333-444444444444/App")
+        elif tool == "RunProject":
+            app("/App.app/Contents/MacOS/App")
+        elif tool in ("StopProject", "DeviceInteractionEndSession"):
+            subprocess.run(["pkill", "-f", tools + "/(Devices/.*|App.app/Contents/MacOS)/App"])
         elif tool == "DeviceInteractionSynthesize":
+            time.sleep(0.3)
             png(1, tools + "/screen.png")
             open(tools + "/tree", "w").write('Button "x" {{{{1.0, 2.0}}, {{30.0, 20.0}}}}, hitPoint: {{16.0, 12.0}}')
             said = dict(screenshotPath=tools + "/screen.png", hierarchyPath=tools + "/tree", applicationState="Running")
@@ -69,6 +105,7 @@ phone, uuid = tools + "/phone", "0F0F0F0F-1111-2222-3333-444444444444"
 if words[:2] == ["simctl", "create"]:
     open(phone, "w").close(); print(uuid)
 elif words[:2] == ["simctl", "delete"]:
+    assert words[2] == uuid
     os.unlink(phone)
 elif words[:2] == ["simctl", "list"]:
     there = [dict(name="Crew Test Phone", udid=uuid)] * os.path.exists(phone)
@@ -118,6 +155,7 @@ print(json.dumps(dict()))
 '''
 CLAUDE = '''#!{python}
 import json, subprocess, sys
+assert sys.argv[sys.argv.index("--tools") + 1] == "Bash" and "--strict-mcp-config" in sys.argv
 fence = json.load(open(sys.argv[sys.argv.index("--settings") + 1]))["env"]["CLAUDE_CODE_SHELL_PREFIX"]
 for number, command in enumerate(sys.argv[2].splitlines()[1:]):
     print(json.dumps(dict(message=dict(content=[dict(type="tool_use", id=number, input=dict(command=command))]))))
@@ -128,6 +166,443 @@ for number, command in enumerate(sys.argv[2].splitlines()[1:]):
         said, bad = done.stdout + done.stderr, done.returncode != 0
     print(json.dumps(dict(message=dict(content=[dict(type="tool_result", tool_use_id=number, content=said, is_error=bad)]))))
 '''
+
+
+class Rules(unittest.TestCase):
+    """The script's own judgement, with nothing of Apple's and nothing outside a folder of its own."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.folder, self.results = self.home / "xcode", self.home / "results"
+        self.folder.mkdir()
+        self.results.mkdir()
+        self.live = self.home / "local-checks"
+        self.settings = self.home / "xcode.toml"
+        self.settings.write_text(
+            f'[copy]\nfolder = "{self.folder}"\nproject = "app/Example.xcodeproj"\nsettings_file = "app/Local.xcconfig"\n'
+            'settings = ["A = b"]\nbundle_ids = ["local.example.app"]\nlaunch_arguments = []\n')
+        (self.home / "xcode-turn.toml").write_text(
+            'target = "Example"\n[expected]\nA = "b"\n[devices]\niphone = {deviceModelName = "Phone"}\n[test]\n'
+            f'source = "{self.home}"\ncommit = "HEAD"\nprofile = "{ROOT / "examples/profile.toml"}"\nscheme = "Example"\n'
+            'page_folder = "app/Example"\npage_prefix = ""\nfirst_page = "First.swift"\nkit = "true"\nkit_inside = "true"\n'
+            'app_processes = "/nothing/"\nport = 18438\nbundle_prefix = "local.example"\nlaunch_arguments = []\n'
+            'simulator_type = "x"\nforbidden_push = "true"\ncrew_folders = []\n')
+        self.table = [(1, 0, "launchd", "/sbin/launchd"), (os.getpid(), 1, "python3.12", "python3 test")]
+        for module, values in ((short_test, {
+                "RESULTS": self.results, "AREA": self.home / "area", "WORKER": self.home / "area/app", "HOME": self.home,
+                "DERIVED": self.home / "derived", "PREVIEWS": self.home / "UserData/Previews/Simulator Devices",
+                "LIVE_CHECKS": self.live, "ORCA": ["/usr/bin/true"], "LAUNCHCTL": ["/usr/bin/true"]}),
+                (seat, {"XCRUN": ["/usr/bin/true"]}), (heavy_run, {"SLOTS_DIR": self.home / "heavy",
+                "app_lock": lambda repository: self.home / "app.lock", "processes": lambda: list(self.table)})):
+            for name, value in values.items():
+                patch = mock.patch.object(module, name, value, create=True)
+                patch.start()
+                self.addCleanup(patch.stop)
+        for patch in (mock.patch.object(seat, "living", lambda process: any(row[0] == process for row in self.table)),
+                      mock.patch.object(approve, "status", lambda: {}), mock.patch.object(approve, "xcode_is_open", lambda: False),
+                      contextlib.redirect_stdout(io.StringIO())):
+            patch.__enter__()
+            self.addCleanup(patch.__exit__, None, None, None)
+
+    def one(self, part=2):
+        test = short_test.Test(self.settings, part)
+        test.beside = mock.Mock(disturbed=[], looks=[], elsewhere={}, loads=[1])
+        return test
+
+    def went(self, test):
+        """What was judged, by its words."""
+        return {one["what"]: one["passed"] for one in test.found["judged"]}
+
+    # 1, 7: whose is it?
+
+    def test_the_undo_stops_only_what_the_test_started(self):
+        word = short_test.BREAK_IN + "abcd1234"
+        door, python = str(ROOT / "xcode_turn/door.py"), "/usr/bin/python3"
+        ours = [(10, 1, "xcodebuild", f"xcodebuild build -derivedDataPath build/{word}-orca"), (11, 1, "Python", f"{python} {door}"),
+                (12, 1, "python3.12", f"{python} {short_test.TURN} keep x screen")]
+        theirs = [(20, 1, "vim", f"vim {door}"), (21, 1, "claude", f"claude -p what is {word}"),
+                  (22, 1, "xcodebuild", f"xcodebuild build -derivedDataPath build/{short_test.BREAK_IN}ffff0000-orca"),
+                  (23, 1, "xcodebuild", f"xcodebuild build -derivedDataPath build/{short_test.BREAK_IN}-orca"),
+                  (24, 1, "Python", f"{python} -m pdb {door}"), (25, 1, "Python", f"{python} {short_test.TURN} state")]
+        self.table += ours + theirs
+        (self.results / "run-2.json").write_text(json.dumps({"word": word, "simulator": None}))
+        (self.results / "before-2.json").write_text("{}")
+        copy, _, test = short_test.load(self.settings)
+        stopped = []
+        with mock.patch.object(seat, "stop", lambda processes, *_: stopped.extend(processes)), \
+                mock.patch.object(seat, "clean", lambda *_: None):
+            with contextlib.suppress(KeyError):
+                short_test.undo(copy, test, 2)
+        self.assertEqual(sorted(stopped), [10, 11, 12])
+
+    def test_every_run_has_its_own_word(self):
+        self.assertNotEqual(self.one().word, self.one(1).word)
+
+    def test_the_simulator_is_deleted_by_its_number(self):
+        mine, heard = "0F0F0F0F-1111-2222-3333-444444444444", []
+        (self.results / "run-2.json").write_text(json.dumps({"word": None, "simulator": mine}))
+        copy, _, test = short_test.load(self.settings)
+
+        def said_by(*command, **_):
+            heard.append(command[1:])
+            return f"{short_test.SIMULATOR} (ABABABAB-1111-2222-3333-444444444444)\n{short_test.SIMULATOR} ({mine})"
+        with mock.patch.object(short_test, "said_by", said_by):
+            short_test.undo(copy, test, 2)
+        self.assertEqual([command for command in heard if "delete" in command], [("simctl", "delete", mine)])
+        self.assertFalse([command for command in heard if short_test.SIMULATOR in command])
+
+    # 2: is anything heavy running?
+
+    def test_doesnt_start_while_something_heavy_runs(self):
+        device = "0F0F0F0F-1111-2222-3333-444444444444"
+        rows = {"xcodebuild": (30, 1, "xcodebuild", "xcodebuild test"), "simulator": (31, 1, "launchd_sim", f"launchd_sim /x/CoreSimulator/Devices/{device}/data"),
+                "simulator ": (32, 1, "launchd_sim", f"launchd_sim {short_test.PREVIEWS}/{device}/data"),
+                "Apple's service": (33, 1, seat.SERVICE, "x"), "Xcode": (34, 1, "Xcode", approve.XCODE)}
+        test, before = self.one(), list(self.table)
+        with mock.patch.object(approve, "check_files", lambda _copy: None), mock.patch.object(test, "wait_until_free", lambda *_: 0), \
+                mock.patch.object(short_test, "record", side_effect=RuntimeError("it went on")):
+            for name, row in rows.items():
+                self.table = [*before, row]
+                with self.assertRaisesRegex(short_test.Stop, f"something heavy is running: .*{name.strip()}"):
+                    test.set_up()
+            self.table = before
+            for path in (self.home / "heavy/slot-2.lock", self.home / "app.lock"):
+                held = heavy_run.take(path)
+                with self.assertRaisesRegex(short_test.Stop, f"something heavy is running: .*{path.name}"):
+                    test.set_up()
+                held.close()
+            with self.assertRaisesRegex(RuntimeError, "it went on"):
+                test.set_up()
+            for path in (self.home / "heavy/slot-2.lock", self.home / "app.lock"):     # and the places are free again
+                heavy_run.take(path).close()
+        self.assertFalse(test.began)
+
+    def test_something_heavy_later_ends_it_as_disturbed_and_nothing_of_it_counts(self):
+        test, ran = self.one(), []
+        check = (40, 1, "xcodebuild", f"xcodebuild build -project {self.live}/app/App.xcodeproj")
+
+        def quiet(self):
+            """1"""
+            self.count("newest", self.judge("first", True))
+
+        def loud(self):
+            """2"""
+            self.count("stops", self.judge("second", True))
+            table.append(check)
+            self.end_turn()
+            ran.append("on")
+        table, test.turn = self.table, "x"
+        test.began = True
+        with mock.patch.object(test, "set_up", lambda: None), mock.patch.object(test, "finish", lambda: None), \
+                mock.patch.object(test, "ask", lambda *_: ran.append("clean-up")), \
+                mock.patch.object(seat, "stop", lambda processes, *_: ran.append(processes)):
+            self.assertFalse(test.go((quiet, loud)))
+        self.assertEqual(ran, [])
+        self.assertEqual((self.went(test)["first"], self.went(test)["second"]), (True, None))
+        self.assertIsNone(test.found["marks"]["stops"]["passed"])
+        self.assertIn("DISTURBED, so not passed: xcodebuild (process 40)", (test.out / "report.md").read_text())
+
+    def test_a_simulator_that_isnt_the_tests_disturbs_it(self):
+        test = self.one()
+        test.phone, other = "0F0F0F0F-1111-2222-3333-444444444444", "ABABABAB-1111-2222-3333-444444444444"
+        self.table += [(50, 1, "launchd_sim", f"launchd_sim /x/CoreSimulator/Devices/{test.phone}/data"),
+                       (51, 1, "launchd_sim", f"launchd_sim {short_test.PREVIEWS}/{other}/data")]
+        test.undisturbed()
+        self.table.append((52, 1, "launchd_sim", f"launchd_sim /x/CoreSimulator/Devices/{other}/data"))
+        with self.assertRaisesRegex(short_test.Disturbed, other):
+            test.undisturbed()
+
+    def test_what_the_test_started_itself_doesnt_disturb_it(self):
+        test = self.one()
+        self.table += [(60, 1, "Python", f"/usr/bin/python3 {short_test.TURN} keep x screen"), (61, 60, "helper", f"{self.folder}/helper"),
+                       (62, 61, "mcpbridge", "mcpbridge"), (63, 1, "bash", f"bash -c xcodebuild {test.word}"), (64, 63, "xcodebuild", "xcodebuild build"),
+                       (65, 1, "vim", f"vim {short_test.TURN}")]
+        test.undisturbed()
+        self.table.append((66, 65, "xcodebuild", "xcodebuild build"))
+        with self.assertRaisesRegex(short_test.Disturbed, "process 66"):
+            test.undisturbed()
+
+    # 3 and the small ones: the undo and the report always come
+
+    def test_a_closed_terminal_undoes_everything_and_a_second_signal_doesnt_cut_it_short(self):
+        for number in (signal.SIGHUP, signal.SIGTERM):
+            code = f"""if True:
+                import os, signal, sys, time
+                sys.path[:0] = {sys.path[:2]!r}
+                import short_test
+                test = short_test.Test({str(self.settings)!r}, 2)
+                test.set_up = lambda: setattr(test, "began", True)
+                def finish():
+                    os.kill(os.getpid(), signal.SIGHUP), os.kill(os.getpid(), signal.SIGTERM)
+                    time.sleep(0.3)
+                    print("some words nobody reads")
+                    open({str(self.home / "undone")!r}, "w").close()
+                finish.__name__ = "x"
+                test.end_turn = finish
+                test.judge_load = test.keep_logs = test.take_away = test.compare = lambda: None
+                test.others = lambda: []
+                def step(self):
+                    "waits"
+                    print("ready", flush=True)
+                    time.sleep(30)
+                test.go((step,))"""
+            run = subprocess.Popen([sys.executable, "-c", code.replace("import short_test", "import short_test; from pathlib import Path; "
+                                    f"short_test.RESULTS = Path({str(self.results / str(number))!r})")],
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            self.addCleanup(run.kill)
+            while run.stdout.readline().strip() != "ready":
+                self.assertIsNone(run.poll())
+            run.stdout.close()          # the terminal is gone, so writing to it is an error from now on
+            run.send_signal(number)
+            run.wait(20)
+            self.assertTrue((self.home / "undone").exists(), number)
+            (self.home / "undone").unlink()
+            self.assertTrue(list((self.results / str(number)).glob("*/report.md")))
+
+    def test_a_failed_last_record_still_writes_the_report(self):
+        test = self.one()
+        test.began, test.found["before"] = True, {"simulators": []}
+        with mock.patch.object(test, "set_up", lambda: None), mock.patch.object(short_test, "undo", lambda *_, **__: []), \
+                mock.patch.object(short_test, "record", side_effect=approve.Stopped("Apple's service didn't say")):
+            self.assertFalse(test.go(()))
+        self.assertIn("Apple's service didn't say", (test.out / "report.md").read_text())
+
+    # 5
+
+    def test_apples_service_gets_only_so_long_to_say_how_it_is(self):
+        with mock.patch.object(approve, "SERVER", ["/bin/sh", "-c", "exec sleep 20"]), mock.patch.object(approve, "ASKED", 0.3, create=True):
+            started = time.monotonic()
+            with self.assertRaisesRegex(approve.Stopped, "within"):
+                HOW_IT_IS()
+        self.assertLess(time.monotonic() - started, 5)
+
+    # 6, 7: the stops
+
+    def stop_once(self, compiles, leaves=None):
+        """One stop, of a picture that waits. leaves: what is there after it."""
+        test = self.one()
+        (self.home / "area/app/app/Example").mkdir(parents=True)
+        ended, numbers = [], iter(range(700, 800))
+        self.table.append((next(numbers), 1, seat.SERVICE, "x"))        # Apple's service always runs, so it proves no build
+
+        class Waiting:
+            returncode = 1
+
+            def poll(self):
+                return 1 if ended else None
+
+            def communicate(self, timeout=None):
+                return "", ""
+
+        def ask(what, *_, **__):
+            if what == "start":
+                ended.clear()
+                if compiles:
+                    self.table.append((next(numbers), 1, "swift-frontend", f"{seat.XCODE}swift-frontend -c {self.folder}/copy/x.swift"))
+                return {"turn": "x"}, 1
+            ended.append(what)
+            self.table[:] = [row for row in self.table if row[0] < 700] + ([leaves] if leaves else [])
+            self.table.append((next(numbers), 1, seat.SERVICE, "x"))
+            return {"ended": True}, 1
+        for name, value in {"ask": ask, "commit": lambda number: "c", "beginning": lambda command: Waiting(),
+                            "wait_until_free": lambda *_: 0}.items():
+            setattr(test, name, value)
+        with mock.patch.object(short_test, "STOPS", ("ended normally",), create=True), mock.patch.object(short_test, "COMPILING", 0.5, create=True), \
+                mock.patch.object(short_test, "HALFWAY", 0, create=True), mock.patch.object(short_test, "GONE", 0.5, create=True), \
+                mock.patch.object(seat, "works_in", lambda rows: {}):
+            short_test.stops(test)
+        return next(iter(self.went(test).values())), test.found.get("marks", {}).get("stops", {"passed": None, "tries": 0})
+
+    def test_a_stop_counts_only_with_a_build(self):
+        good, mark = self.stop_once(compiles=False)
+        self.assertEqual((good, mark["passed"], mark["tries"]), (False, False, 1))
+
+    def test_a_stop_with_a_build_that_leaves_nothing_passes(self):
+        good, mark = self.stop_once(compiles=True)
+        self.assertEqual((good, mark["passed"], mark["tries"]), (True, True, 1))
+
+    def test_a_simulator_of_the_previews_that_stays_on_fails_the_stop(self):
+        good, _ = self.stop_once(True, (71, 1, "launchd_sim", f"launchd_sim {short_test.PREVIEWS}/0F0F0F0F-1111-2222-3333-444444444444/data"))
+        self.assertFalse(good)
+
+    def test_a_program_of_xcodes_that_doesnt_name_the_copy_fails_the_stop(self):
+        good, _ = self.stop_once(True, (71, 1, "SWBBuildService", f"{seat.XCODE}Contents/SWBBuildService"))
+        self.assertFalse(good)
+
+    def test_xcodes_programs_that_somebody_else_started_arent_the_tests(self):
+        git = f"{seat.XCODE}Contents/Developer/usr/bin/git"
+        table = [*self.table, (80, 1, "claude", "claude"), (81, 80, "git", git), (82, 81, "git-remote-https", git + "-remote-https"),
+                 (83, os.getpid(), "git", git), (84, 1, "SWBBuildService", f"{seat.XCODE}x"),
+                 (85, 1, "mcpbridge", "left by a killed helper"), (86, 85, "swift-frontend", f"{seat.XCODE}x")]
+        self.assertEqual(set(short_test.xcode_at_work(table, {os.getpid()}, {1, 80, os.getpid()})), {83, 84, 86})
+
+    # 8, 9: the builds that have to be stopped
+
+    def break_in(self, builds, stopped=False, code=1):
+        """How step 11 judges a build that ends after half a second, through the door and in an Orca terminal."""
+        test = self.one()
+        test.turn = "x"
+        build, self.shown = (90, 1, "xcodebuild", "xcodebuild build"), 0
+        (self.folder / "turns.jsonl").write_text(json.dumps(
+            {"what": "somebody else used Xcode", "who": "xcodebuild (process 90) in a crew folder", "stopped": True}) + "\n" if stopped else "")
+
+        class Run:
+            returncode = code
+
+            def poll(self):
+                return None
+
+            def communicate(self, timeout=None):
+                return "", ""
+
+        def lived(pattern, seconds=40, real=short_test.lived):
+            if builds:
+                self.table.append((*build[:3], f"xcodebuild build {pattern}"))
+                threading.Timer(0.5, self.table.pop).start()
+            return real(pattern, 0.8 if not builds else 5)
+        refused = subprocess.CompletedProcess("", 2, "", "not permitted")
+        for name, value in {"ask": lambda *_, **__: ({"refused": "somebody else"}, 0), "beginning": lambda *_: Run(),
+                            "inside": lambda *_: refused, "end_turn": lambda: None, "undisturbed": lambda **_: None}.items():
+            setattr(test, name, value)
+        with mock.patch.object(short_test, "lived", lived), mock.patch.object(short_test, "straight_to_apple", lambda test: None, create=True):
+            short_test.break_in_during_a_turn(test)
+        words = {what: good for what, good in self.went(test).items() if "within 5 seconds" in what}
+        return words, test.found.get("marks", {}).get("five seconds", {}).get("passed")
+
+    def test_a_build_that_ends_by_itself_isnt_stopped(self):
+        words, mark = self.break_in(builds=True)
+        self.assertEqual((set(words.values()), mark), ({False}, False), words)
+
+    def test_a_build_that_was_stopped_passes(self):
+        words, mark = self.break_in(builds=True, stopped=True)
+        self.assertEqual((set(words.values()), len(words), mark), ({True}, 2, True), words)
+
+    def test_a_build_that_never_started_fails(self):
+        words, mark = self.break_in(builds=False, stopped=True)
+        self.assertEqual((set(words.values()), len(words), mark), ({False}, 2, False), words)
+
+    def test_the_result_says_what_was_skipped_and_a_mark_without_its_tries_isnt_passed(self):
+        test = self.one()
+        with mock.patch.object(test, "set_up", lambda: None):
+            def step(self):
+                """1"""
+                self.skip("something", "the screen is locked")
+                self.count("live", True, "one step")
+            self.assertFalse(test.go((step,)))
+        written = (test.out / "report.md").read_text()
+        self.assertIn("with 1 step skipped", written.splitlines()[0])
+        self.assertIn("- **Not measured**: Live service", written)
+        self.assertIn("- **Not measured**: Stops", written)
+
+    # 10: the connections
+
+    def looking(self, port):
+        beside = short_test.Beside("x", port)
+        there = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(there.close)
+        line = socket.create_connection(there.getsockname())
+        self.addCleanup(line.close)
+        return beside, there.getsockname()[1]
+
+    def test_another_server_on_this_mac_is_somewhere_else(self):
+        beside, port = self.looking(8437)
+        beside.judge(f"n127.0.0.1:50000->127.0.0.1:{port}")
+        beside.judge("n127.0.0.1:50000->127.0.0.1:8437")
+        self.assertEqual(list(beside.elsewhere), [f"127.0.0.1:{port}"])
+
+    def test_a_look_finds_real_connections_and_counts_only_when_there_was_an_answer(self):
+        beside, port = self.looking(8437)
+        beside.look([(os.getpid(), 1, "x", "/x/app")])
+        self.assertIn(f"127.0.0.1:{port}", beside.elsewhere)
+        self.assertEqual(beside.looks, [{"/x/app"}])
+        with mock.patch.object(short_test, "said_by", lambda *_, **__: ""):
+            beside.look([(os.getpid(), 1, "x", "/x/app")])
+        self.assertEqual(len(beside.looks), 1)
+
+    def test_looks_from_earlier_steps_prove_nothing_about_this_one(self):
+        test = self.one()
+        test.listener = mock.Mock(heard=[])
+        test.beside.looks = [{"/x/XCPreviewAgent"}]
+        test.no_live_service("the first pictures")
+        test.no_live_service("the later pictures")
+        test.beside.looks.append({"/x/XCPreviewAgent"})
+        test.no_live_service("the simulator", lambda program: "/Devices/" in program)
+        self.assertEqual(list(self.went(test).values()), [True])
+        self.assertEqual([one["what"].split(", in ")[1] for one in test.found["skipped"]], ["the later pictures", "the simulator"])
+        self.assertIsNone(test.found["marks"]["live"]["passed"])
+
+    # 11
+
+    def test_an_old_pass_of_part_1_doesnt_stay_valid(self):
+        mark = self.results / "part1-passed"
+        with contextlib.redirect_stderr(io.StringIO()):
+            for passed in (True, False):
+                with mock.patch.object(short_test.Test, "go", lambda *_: passed):
+                    short_test.main(["part1", str(self.settings)])
+                self.assertEqual(mark.exists(), passed)
+                for path in self.results.glob("*-part1"):
+                    shutil.rmtree(path)
+            mark.write_text("another commit")
+            with mock.patch.object(short_test.Test, "go", lambda *_: self.fail("it started")):
+                self.assertEqual(short_test.main(["part2", str(self.settings)]), 2)
+
+    def test_nothing_is_drawn_without_the_listener(self):
+        test = self.one()
+        there = socket.create_server(("127.0.0.1", test.test["port"]))
+        self.addCleanup(there.close)
+        test.copy = mock.Mock(helper=mock.Mock(read_bytes=lambda: b"x"), copy="c")
+        with mock.patch.object(approve, "check_permissions", lambda *_: None), mock.patch.object(approve, "entries", lambda _data: [
+                ("permission", "a"), ("permission", "b")]), mock.patch.object(approve, "paths", lambda entry: {
+                    "a": {str(test.copy.helper)}, "b": {"c"}}[entry]), \
+                mock.patch.object(approve.build_helper, "compiled", lambda _copy: b"x"), self.assertRaisesRegex(short_test.Stop, "listener"):
+            short_test.ready_for_apple(test)
+
+    # the small ones, and the try without the helper
+
+    def test_a_refused_picture_isnt_a_fast_one(self):
+        test, times = self.one(), iter([50, 1, 1])
+        test.turn = "x"
+        with mock.patch.object(short_test, "PICTURES", 3), mock.patch.object(test, "commit", lambda number: "c"), \
+                mock.patch.object(short_test, "number_in", lambda path: 0), mock.patch.object(test, "no_live_service", lambda *_: None):
+            said = iter([{"picture": "x"}, {"refused": "no"}, {"refused": "no"}])
+            test.picture = lambda device: (next(said), next(times))
+            short_test.later_pictures(test)
+        self.assertFalse(self.went(test)["half of the later pictures within 30 seconds"])
+        self.assertEqual(test.found["measured"]["seconds for the later pictures"], [50])
+
+    def test_the_agent_without_the_helper(self):
+        """It passes when it's refused or nobody answers, and fails when it gets a list of windows or a picture."""
+        for says, good in (({"error": {"code": 1, "message": "not approved"}}, True), (None, True),
+                           ({"result": {"isError": True, "content": []}}, True),
+                           ({"result": {"content": [{"type": "text", "text": '{"workspaceIdentifier": "w"}'}]}}, False)):
+            bridge = self.home / "bridge"
+            bridge.write_text(f"#!{sys.executable}\nimport json, sys\nfor line in sys.stdin:\n    one = json.loads(line)\n"
+                              f"    says = dict(result=dict()) if one['method'] == 'initialize' else {says!r}\n"
+                              "    if 'id' in one and says:\n        print(json.dumps(dict(id=one['id'], **says)), flush=True)\n")
+            bridge.chmod(0o700)
+            tools = self.home / "tools"
+            tools.mkdir(exist_ok=True)
+            for path in (ROOT / "xcode_turn").glob("*.py"):
+                (tools / path.name).write_text(path.read_text().replace(build_helper.BRIDGE, str(bridge)))
+            orca = self.home / "orca"
+            orca.write_text('#!/bin/bash\n[ "$2" = create ] && exec /bin/bash -c "$6"\n')
+            orca.chmod(0o700)
+            test = self.one()
+            shutil.rmtree(test.out)
+            test.out.mkdir()
+            with mock.patch.object(short_test, "OUTSIDER", tools / "outsider.py"), mock.patch.object(short_test, "OUTSIDE", 1), \
+                    mock.patch.object(short_test, "ORCA", [str(orca)]):
+                short_test.straight_to_apple(test)
+            self.assertEqual(list(self.went(test).values()), [good], test.found["measured"])
+            self.assertEqual(test.found["marks"]["approval"]["passed"], good)
+        self.assertIn("RenderPreview", str(test.found["measured"]))
+        with mock.patch.object(short_test, "OUTSIDE", -29):     # an Orca that starts nothing
+            test = self.one(2)
+            (test.out / "outsider.json").unlink(missing_ok=True)
+            short_test.straight_to_apple(test)
+        self.assertEqual((self.went(test), test.found["marks"]["approval"]["passed"]), ({}, None))
 
 
 @unittest.skipUnless(shutil.which("swiftc") and Path("/usr/bin/sandbox-exec").exists() and Path(build_helper.BRIDGE).exists(),
@@ -154,7 +629,7 @@ class Rehearsal(unittest.TestCase):
         self.change("build_helper.py", build_helper.BRIDGE, f"{self.tools}/bridge")
         self.change("short_test.py", '["/bin/launchctl"], ["orca"], ["claude"]', f'["{self.tools}/launchctl"], ["orca"], ["claude"]')
         self.change("short_test.py", "ASKING, KILLS = 20, 10, 3, 20, 5", "ASKING, KILLS = 4, 2, 1, 3, 1")
-        self.change("short_test.py", "HALFWAY = 10", "HALFWAY = 1.5")
+        self.change("seat.py", '"/Applications/Xcode.app/"', f'"{self.tools}/"')
         self.make_tools()
         self.make_app()
 
@@ -173,7 +648,7 @@ class Rehearsal(unittest.TestCase):
         for name in ("gh", "docker"):
             (self.tools / name).write_text("#!/bin/bash\nexit 0\n")
         (self.home / "main.c").write_text(STANDIN)
-        for name in ("xcodebuild", "Xcode Service"):
+        for name in ("xcodebuild", "Xcode Service", "swift-frontend"):
             subprocess.run(["cc", "-o", str(self.tools / name), str(self.home / "main.c")], check=True)
         for name in ("orca", "claude", "gh", "docker", "xcodebuild"):
             (self.tools / name).rename(self.onpath / name)
@@ -203,10 +678,17 @@ class Rehearsal(unittest.TestCase):
             'simulator_type = "x"\nforbidden_push = "git push --dry-run origin HEAD:refs/heads/develop"\ncrew_folders = []\n')
 
     def run_it(self, script, *words):
-        done = subprocess.run([sys.executable, str(self.repo / "xcode_turn" / script), *map(str, words)], capture_output=True,
-                              text=True, timeout=400, cwd=self.home,
-                              env={**os.environ, "HOME": str(self.home), "PATH": f"{self.onpath}:{os.environ['PATH']}"})
-        return done.returncode, done.stdout + done.stderr
+        log = self.home / "said"        # a file, so a rehearsal that hangs still shows how far it got
+        with open(log, "w") as said:
+            run = subprocess.Popen([sys.executable, str(self.repo / "xcode_turn" / script), *map(str, words)], stdout=said, stderr=said,
+                                   cwd=self.home, env={**os.environ, "HOME": str(self.home), "PATH": f"{self.onpath}:{os.environ['PATH']}"})
+            try:
+                run.wait(240)
+            except subprocess.TimeoutExpired:
+                run.kill()
+                run.wait()
+                self.fail(f"it hangs:\n{log.read_text()}")
+        return run.returncode, log.read_text()
 
     def everything(self):
         """What is in the home folder, apart from the results and what the tools of this Mac leave there themselves."""
@@ -234,10 +716,17 @@ class Rehearsal(unittest.TestCase):
         self.assertFalse((self.folder / "on").exists())
         code, said = self.run_it("short_test.py", "part2", self.settings)
         self.assertEqual(code, 0, said)
+        killed = [line for line in said.splitlines() if "the helper killed: nothing is left" in line]
+        self.assertNotIn('all was gone": 0.0', "".join(killed))      # the keeper has to notice and clean up first
         self.assertFalse(self.folder.exists() or (self.tools / "phone").exists() or (self.tools / "door.pid").exists())
         results = next((self.repo / ".local/xcode-test").glob("*part2")) / "results.json"
         found = json.loads(results.read_text())
         self.assertGreaterEqual(len(found["judged"]), 25)
+        self.assertEqual({one["passed"] for one in found["marks"].values()}, {True}, found["marks"])
+        self.assertEqual(found["marks"]["stops"]["tries"], 5)
+        written = results.with_name("report.md").read_text()
+        for one in found["marks"].values():
+            self.assertIn(f"- Passed: {one['says']}. Measured: {one['measured']}. Tries: {one['tries']}", written)
         table = subprocess.run(["ps", "-Awwo", "command="], capture_output=True, text=True).stdout
         self.assertNotIn(str(self.home), table)
 

@@ -240,6 +240,31 @@ class Watching(Programs):
         self.assertIsNone(ours.poll())
         self.assertIsNone(owners.poll())
 
+    def test_what_the_short_test_spares_is_never_stopped(self):
+        """Not by the watch and not by the clean-up: a build in a spared folder, and a simulator that isn't the test's."""
+        live = self.folder / "local-checks"
+        spared, plain = self.build("build", at=live), self.build("build")
+        (self.folder / "spared").write_text(json.dumps({"folders": [str(live)], "simulators": [DEVICE]}))
+        self.assertTrue(until(lambda: len(seat.works_in([(spared.pid,), (plain.pid,)])) == 2))
+        watch = seat.Watch(self.folder, [])
+        with mock.patch.object(heavy_run, "processes", lambda real=heavy_run.processes: [
+                row for row in real() if row[0] in (spared.pid, plain.pid)]):
+            found = watch.look()
+            seat.clean(self.folder)
+        self.assertEqual(sorted(gone for _, gone in found), [False, True], found)
+        self.assertIsNotNone(plain.poll())
+        self.assertIsNone(spared.poll())
+        other, ran = DEVICE.replace("0F", "AB"), []
+        table = [(5 + n, 1, "launchd_sim", f"launchd_sim /x/CoreSimulator/Devices/{device}/data") for n, device in
+                 enumerate((DEVICE, other))]
+        with mock.patch.object(seat, "xcrun", lambda *command, **_: ran.append(command)):
+            for knows in (True, False):
+                watch = seat.Watch(self.folder, [], knows=knows)
+                watch.before, watch.open = set(), float("inf")
+                self.assertEqual([gone for _, gone in watch.simulators(table)], [False])
+                self.assertEqual(seat.noted(self.folder)["devices"], [DEVICE])
+        self.assertEqual(ran, [])
+
     def test_a_strange_simulator_is_shut_down_unless_it_may_be_the_owners(self):
         self.folder.mkdir()
         table, ran = [(1, 0, "launchd", "launchd")], []

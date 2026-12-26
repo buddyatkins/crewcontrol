@@ -359,13 +359,21 @@ class Turn:
                 self.helper.tool("XcodeCloseWorkspace", 30)
         with suppress(HelperError, OSError):
             self.helper.ask("disconnect", 20)
-        left = "the helper was killed, so the next turn cleans up"
-        if self.helper.process.poll() is None:      # without the seat, this could hit somebody else's turn
+        left, mine = "the helper was killed, so the next turn cleans up", None
+        killed = self.helper.process.poll() is not None
+        for _ in range(20 if killed else 0):    # its seat is free, and cleaning without one could hit somebody else's turn
+            mine = seat.take(self.copy.folder, "cleaning up after a killed helper")
+            if mine or seat.waiting(self.copy.folder):      # whoever waits cleans up before it starts
+                break
+            time.sleep(0.25)
+        if mine or not killed:
             try:
                 seat.clean(self.copy.folder, self.folders)
                 left = None
             except seat.NotClean as error:
                 left = str(error)       # the next one isn't let in before it's gone
+        if mine:
+            mine.close()
         self.helper.close()
         self.log("over", why=why, left=left)
 
@@ -403,7 +411,8 @@ def keep(settings, line):
     finally:
         if listening:
             listening.close()
-            (copy.folder / "turn.sock").unlink(missing_ok=True)
+            if turn.helper.process.poll() is None:      # without the seat, it may be the next turn's by now
+                (copy.folder / "turn.sock").unlink(missing_ok=True)
         turn.finish(why)
     return 0
 
