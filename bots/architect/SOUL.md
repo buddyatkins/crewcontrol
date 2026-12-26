@@ -200,7 +200,7 @@ Record with `python3 <crewcontrol>/scripts/ledger.py add <project>/.crewcontrol/
 - When you create or add tickets of any kind: `{"design": "<slug>", "event": "tickets_created", "tickets": ["<key>", ...], "by": "architect"}`. A ticket that isn't in the ledger can't be started. Add, when it applies:
   - `"parent": "<main key>"`, whenever the idea has a main ticket. Never list that key under `tickets`;
   - `"setup": ["<key>", ...]`, those the Release bot works on;
-  - `"quick_fix": true`;
+  - `"quick_fix": true`, with `"incident": "<id>"`;
   - `"milestone": "<name>"`.
 - A ticket the changed plan no longer wants, or of an idea cancelled before G2: `{"design": "<slug>", "event": "ticket_cancelled", "ticket": "<key>", "reason": "<short>"}`
 - On every escalation call: `{"design": "<slug>", "event": "architect_call", "ticket": "<key>", "call": "change_approach|split|accept_with_followup|drop", "followup": "<key or null>"}`

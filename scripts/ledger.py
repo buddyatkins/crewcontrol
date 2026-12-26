@@ -44,10 +44,11 @@ TICKET_STEPS = ("not_started", "building", "waiting_review", "in_review", "fixin
                 "passed", "merged_not_recorded", "check_github", "merged", "cancelled")
 IDEA_STEPS = ("designing", "planning", "plan_waiting", "building", "ready_for_staging", "on_staging", "approved",
               "released", "merge_back", "undone", "announcing", "next_milestone", "cancelling", "merged_not_recorded",
-              "incident", "live", "finished", "dropped")
+              "incident", "hold", "live", "finished", "dropped")
 ANSWERED = "answered"       # the owner answered a card and nothing followed
 CLOSED = ("merged", "cancelled")
-ASIDE = ("ticket_marked", "early_look")     # says something about the work, and moves none of it
+HOLDS = ("hold_started", "hold_extended", "hold_ended")     # hold.py writes and reads these
+ASIDE = ("ticket_marked", "early_look", *HOLDS)     # says something about the work, and moves none of it
 LINEAR_TIMEOUT = 20         # seconds for one command
 HOPELESS = ("linear_rate_limited", "linear_not_connected", "linear_auth_expired", "linear_network_error",
             "linear_timeout", "linear_invalid_workspace")       # Orca's error codes after which the next command fails too
@@ -328,7 +329,8 @@ NO_DESIGN = ("wrapped_up",)
 MAYBE_NO_DESIGN = ("live_checks", "incident_opened", "incident_closed", "all_clear", "policy_refused", "released",
                    "rolled_back", "hotfix_released")
 OWN_SCRIPT = {"card_sent": "card.py send", "card_answered": "card.py answer", "card_closed": "card.py close",
-              "idea_started": "idea.py start", "crew_state": "crew_state.py set", "ledger_repaired": "ledger.py repair"}
+              "idea_started": "idea.py start", "crew_state": "crew_state.py set", "ledger_repaired": "ledger.py repair",
+              "hold_started": "hold.py start", "hold_extended": "hold.py extend", "hold_ended": "hold.py end"}
 
 
 def checked(text):
@@ -357,7 +359,7 @@ def checked(text):
         if event.setdefault("design", None) is not None:
             problems.append("design must be null")
     else:
-        either = kind in MAYBE_NO_DESIGN or (kind, event.get("step")) == ("nudged", "incident")
+        either = kind in MAYBE_NO_DESIGN or kind == "nudged" and event.get("step") in ("incident", "hold")
         look("design", _maybe(_slug) if either else _slug)
     setup = SETUP_START if (kind, event.get("kind")) == ("ticket_started", "setup") else {}
     for name, check in FIELDS[kind].items():

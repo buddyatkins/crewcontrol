@@ -13,7 +13,8 @@ bot and 1 when there's nothing to do. Orca continues interrupted chats itself
 after a restart, so only what was already stuck at the same save point at least
 5 minutes ago counts, and it starts again when the checks were interrupted, the
 crew's state changed or the worker's did. For the same save point it wakes again
-after 20, 40 and then every 80 minutes. It remembers what it saw in
+after 20, 40 and then every 80 minutes. Work on hold (hold.py) isn't stuck; a hold that
+is past its time wakes whoever set it. It remembers what it saw in
 roll-call-<bot>.json next to the ledger. A mistake in the profile wakes the
 Project Manager, unless the crew is stopped or the project paused.
 """
@@ -33,6 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import card  # noqa: E402
 import crewcontrol as cc  # noqa: E402
+import hold  # noqa: E402
 import ledger  # noqa: E402
 import projects  # noqa: E402
 import snapshot as reader  # noqa: E402
@@ -77,7 +79,7 @@ WORDS = {
     "ready_for_staging": "every ticket is finished, not on staging yet", "on_staging": "on staging, to be tried",
     "approved": "approved, not live yet", "released": "live, being watched", "announcing": "tell the owner it's live",
     "undone": "undone, needs a fix", "merge_back": "live, but the quick fix isn't in the next version yet",
-    "next_milestone": "live, the next milestone isn't begun", "incident": "still open",
+    "next_milestone": "live, the next milestone isn't begun", "incident": "still open", "hold": "on hold for longer than planned",
     "check_github": "nobody knows what became of its pull request",
     "cancelling": "being cancelled", "answered": "the owner answered, nothing followed",
 }
@@ -348,6 +350,10 @@ def names_ticket(text, key):
     return re.search(rf"(?<![A-Za-z0-9]){re.escape(key)}(?![A-Za-z0-9])", text or "", re.IGNORECASE)
 
 
+def at_work(workers):
+    return any(w["liveness"] == "live" and w["working"] for w in workers)
+
+
 class RollCall:
     """Works out one row for each idea and ticket. Pure."""
 
@@ -368,6 +374,7 @@ class RollCall:
         self.sent = [(i, e) for i, e in enumerate(events) if e["event"] == "card_sent"]
         self.answered = {e.get("card"): i for i, e in enumerate(events) if e["event"] == "card_answered"}
         # Merged into staging: read_github's longer list, with what read_merged knows on top.
+        self.holds, self.urgent = hold.read(events, now), hold.urgent(events)
         self.into_staging = [*(github or {}).get("into_staging", ()),
                              *(p for p in (github or {}).get("merged", ()) if p["base"] == self.branches.staging)]
         self.recorded = {ledger.whole(e.get("pr")) for e in events
@@ -413,8 +420,8 @@ class RollCall:
                      or (e["event"], e.get("call")) == ("architect_call", "drop")), default=-1)
         return [(i, e) for i, e in lines if i > ended]
 
-    def worker_for(self, dispatch, key=None, number=None):
-        """The worker on a ticket or a pull request. A running one counts before a dead one."""
+    def workers_on(self, dispatch, key=None, number=None):
+        """Every worker on a ticket or a pull request."""
         def on_it(worker):
             if worker["dispatch"] and worker["dispatch"] == dispatch:
                 return True
@@ -422,7 +429,11 @@ class RollCall:
                 return True
             return bool(number) and any(re.search(rf"(?<![a-z0-9])(?:pr|review)-?{number}(?!\d)", n, re.IGNORECASE)
                                         for n in worker["names"])
-        found = [w for w in self.workers or () if on_it(w)]
+        return [w for w in self.workers or () if on_it(w)]
+
+    def worker_for(self, dispatch, key=None, number=None):
+        """The worker on a ticket or a pull request. A running one counts before a dead one."""
+        found = self.workers_on(dispatch, key, number)
         order = ("live", "unverifiable", "exited")
         return min(found, key=lambda w: (order.index(w["liveness"]), w["dispatch"] != dispatch), default=None)
 
@@ -440,6 +451,7 @@ class RollCall:
         return {"idea": idea.slug, "title": idea.title, "ticket": None, "step": step, "holder": holder,
                 "chaser": chaser, "since": since, "last": max(activity, default=None), "restart": restart,
                 "pr": None, "head": None, "worker": None, "wait": None, "running": False, "asked": None,
+                "hold": None, "at_work": False, "going": False,      # going: already on its way to the users
                 "patience": timedelta(minutes=self.profile.stall_minutes),
                 "nudges": self.nudges(step, lines, more.get("ticket"), idea.resumed)} | more
 
@@ -557,7 +569,8 @@ class RollCall:
                   "checks": None, "failed_versions": None}
         number = pr["number"] if pr else None
         worker = self.worker_for(dispatch, key)
-        more = {"ticket": key, "pr": number, "head": pr["head_sha"] if pr else None, "worker": worker}
+        more = {"ticket": key, "pr": number, "head": pr["head_sha"] if pr else None, "worker": worker,
+                "at_work": at_work(self.workers_on(dispatch, key, number))}
         parked = self.workers is not None and (worker is None or worker["liveness"] == "exited")
 
         def row(step, holder, restart, since, chaser=PM, **extra):
@@ -765,7 +778,7 @@ class RollCall:
                            "Ask Release to check it went live, record `released` and tell the Monitor",
                            since=reader.moment(merged[0]["merged_at"]))
             return row("approved", "Release", f"Ask Release to carry on putting `{staging}` live",
-                       wait=self.release_blocked(idea, lines))
+                       wait=self.release_blocked(idea, lines), going=self.going_live(idea, lines))
         if phase == "released":
             return row("released", "Monitor", f"Ask the Monitor to restart the watch of {idea.sha}",
                        patience=timedelta(minutes=self.profile.watch_minutes + self.profile.stall_minutes))
@@ -786,7 +799,7 @@ class RollCall:
         done = max((i for i, e in merges), default=idea.entered)
         if into[production] >= idea.entered and into[production] > max(idea.release or -1, idea.fix_release):
             return row("approved", "Release", "The quick fix is merged. Ask Release to check it went live, record "
-                                              "`hotfix_released` and tell the Monitor", since=into[production])
+                                              "`hotfix_released` and tell the Monitor", since=into[production], going=True)
         staged = max((i for i, e in lines if e["event"] == "staged"), default=-1)
         if into[staging] > staged:
             return row("merged_not_recorded", PM, f"It's merged into {staging}, but `staged` isn't recorded. Record it, "
@@ -823,7 +836,8 @@ class RollCall:
             elif begun == ["review_started"]:
                 worker = self.worker_for(None, number=number)
                 text += " again, from the beginning"
-                extra |= {"patience": REVIEW_FOR, "running": bool(worker) and worker["liveness"] == "live"}
+                extra |= {"patience": REVIEW_FOR, "running": bool(worker) and worker["liveness"] == "live",
+                          "at_work": at_work(self.workers_on(None, number=number))}
         return row("ready_for_staging", PM, text, since=done, wait=self.staging_taken(idea), also=freed, **extra)
 
     def quick_fix(self, idea, tickets, alone):
@@ -863,7 +877,7 @@ class RollCall:
         if not merged and all(t["step"] == "cancelled" for t in tickets if t["ticket"] in idea.fix_tickets):
             return row("building", PM, "The quick fix was cancelled. Ask the Architect what takes its place")
         return row("approved", "Release", "The quick fix is merged. Ask Release to check it went live, record "
-                                          "`hotfix_released` and tell the Monitor", max(merged, default=line))
+                                          "`hotfix_released` and tell the Monitor", max(merged, default=line), going=True)
 
     def came_late(self, idea, lines):
         """Did one of its tickets merge after the rest went to staging or live?"""
@@ -874,12 +888,14 @@ class RollCall:
         return any(i > (max(staged, idea.release or -1) if e.get("into") == staging else carried) for i, e in merges
                    if e.get("into") != self.branches.production and ledger.whole(e.get("pr")) in self.board.owner)
 
+    def going_live(self, idea, lines):
+        return any(i > idea.entered and e["event"] == "merged" and e.get("into") == self.branches.production
+                   for i, e in lines) or idea.slug in reader.shipping_designs(self.events, self.branches.production)
+
     def release_blocked(self, idea, lines):
         if self.profile.releases_paused:
             return "releases are paused in the profile"
-        going = any(i > idea.entered and e["event"] == "merged" and e.get("into") == self.branches.production
-                    for i, e in lines) or idea.slug in reader.shipping_designs(self.events, self.branches.production)
-        if going:
+        if self.going_live(idea, lines):
             return None
         if reader.incident_state(self.events) in ("P0", "P1"):
             return "nothing is released while an incident is open"
@@ -943,8 +959,10 @@ class RollCall:
                 elif ticket["step"] == "not_started" and ticket["ticket"] in idea.unapproved:
                     ticket["wait"] = ticket["wait"] or "its plan isn't approved yet"
                 found.append(ticket)
+        for row in found:
+            self.put_on_hold(row)
         self.take_turns(found)
-        found += self.incidents()
+        found += self.incidents() + self.late_holds(found)
         for row in found:
             self.judge(row)
         for top in found:
@@ -957,6 +975,36 @@ class RollCall:
                     top["wait"] = None if top["moving"] else "see its tickets"
         return found
 
+    def put_on_hold(self, row):
+        """Held work waits, and the time it was on hold is no time without progress. What a hold never covers,
+        and a worker that is still finishing, are judged as usual."""
+        quick = {row["ticket"]} if row["ticket"] else self.ideas[row["idea"]].fix_tickets if row.get("fix") else set()
+        if row["step"] in (*ledger.CLOSED, *CLOSED_IDEA, *hold.GOES_ON) or row["going"] or quick & self.urgent:
+            return
+        about, busy = (row["idea"], row["ticket"]), row["running"] and row["at_work"]
+        if row["last"]:
+            counted = [h for h in self.holds if not (busy and h.active(self.now))]
+            row["last"] += hold.time_held(counted, *about, row["last"], self.now)
+        held = None if busy else hold.on(self.holds, *about, self.now)
+        if held and self.state in ("working", "wrapping_up") and row["holder"] != OWNER and not row.get("parking"):
+            row["hold"], row["wait"] = held.id, f"on hold on purpose ({held.id}, {held.reason})"
+
+    def late_holds(self, rows):
+        """Each hold that is past its time, for whoever set it. One that covers nothing unfinished is over by itself."""
+        found = []
+        for held in self.holds:
+            if not held.overdue(self.now) or not any(
+                    row["step"] not in (*ledger.CLOSED, *CLOSED_IDEA) and held.covers(row["idea"], row["ticket"]) for row in rows):
+                continue
+            idea = Idea(held.design)
+            idea.title = f"The hold on {held.about()}"
+            text = f"It was set because: {held.reason}. End it with `hold.py end` and have the work carried on, or run " \
+                   f"`hold.py extend` if it still needs time. Its id is {held.id}" + (
+                       "" if held.active(self.now) else ". It covers nothing any more, so the work counts as usual")
+            found.append(self.row(idea, "hold", [], held.by, held.by, text, held.until, late_hold=held.id,
+                                  patience=timedelta(0), parked=True) | {"nudges": 0})
+        return found
+
     def take_turns(self, rows):
         """Tickets start one after another, so only the next one can be late. A quick fix waits for none."""
         quick = {key for key, t in self.board.tickets.items() if t["quick_fix"]}
@@ -964,21 +1012,23 @@ class RollCall:
                          key=lambda r: r["ticket"] not in quick)
         busy = next((r for r in tickets if r["wait"] is None and (r["step"] != "not_started" or r["ticket"] in quick)),
                     None)
-        with_owner = {}     # idea -> its ticket that waits for the owner; later ones may need it
+        with_owner = {}     # idea -> its ticket that waits for the owner or is on hold; later ones may need it
         for row in tickets:
             if row["ticket"] in quick:
                 continue
             if row["step"] != "not_started" or row["wait"]:
-                if row["holder"] == OWNER:
+                if row["holder"] == OWNER or row["hold"]:
                     with_owner.setdefault(row["idea"], row)
                 continue
             first = with_owner.get(row["idea"])
+            held = first and next((h for h in self.holds if h.id == first["hold"]), None)
+            began, why = (held.start, "is on hold") if held else (first and first["asked"], "waits for the owner")
             if busy:
                 row["wait"] = f"its turn comes after {busy['ticket']}"
-            elif first and first["asked"] and self.now - first["asked"] < OWNER_FOR:
-                row["wait"] = f"it comes after {first['ticket']}, which waits for the owner"
+            elif first and began and self.now - began < OWNER_FOR:
+                row["wait"] = f"it comes after {first['ticket']}, which {why}"
             elif first:
-                row["restart"] = f"{first['ticket']} has waited for the owner for over a day. If this one doesn't need " \
+                row["restart"] = f"{first['ticket']} has {'been on hold' if held else 'waited for the owner'} for over a day. If this one doesn't need " \
                                  f"it: {row['restart'][0].lower()}{row['restart'][1:]}"
             busy = busy or (None if row["wait"] else row)
 
@@ -1006,6 +1056,7 @@ class RollCall:
             row["restart"] = f"Needs the owner: it was chased {row['nudges']} times and nothing changed. {ask}. " \
                              f"What it was waiting for: {row['restart']}"
         row["id"] = f"incident/{row['incident']}" if "incident" in row else \
+            f"hold/{row['late_hold']}" if "late_hold" in row else \
             f"{row['idea']}/quick-fix" if row.get("fix") and not row["alone"] else \
             "/".join(filter(None, (row["idea"], row["ticket"])))
         row["save_point"] = f"{row['step']} {row['head'] or '-'} {row['last'].isoformat() if row['last'] else '-'}"
