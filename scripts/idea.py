@@ -62,7 +62,7 @@ def ideas(events):
             if not isinstance(slug, str) or not slug:
                 continue
             idea = found.setdefault(slug, {"slug": slug, "title": slug, "step": "started", "bug": False, "plan": False,
-                                          "quick": False})
+                                          "quick": False, "more": False})
             idea["last"] = number
             kind = event.get("event")
             fix = kind == "tickets_created" and event.get("quick_fix") is True or kind == "hotfix_released" \
@@ -80,6 +80,8 @@ def ideas(events):
             if kind in BEGINS:
                 idea["bug"], idea["plan"] = kind == "bug_accepted", kind == "g1_approved"
             idea["plan"] = idea["plan"] and kind != "g2_approved"       # not approved yet
+            if kind == "g2_approved":
+                idea["more"] = bool(event.get("milestone")) and event.get("last") is not True
             undesigned = idea["bug"] or idea["step"] in ("started", STEPS["idea_started"], STEPS["rolled_back"])
             if kind == "tickets_created" and closing and idea["plan"]:
                 idea["step"] = STEPS["g1_approved"]
@@ -88,6 +90,9 @@ def ideas(events):
                 idea["step"] = STEPS["g2_approved"] if closing and not idea["bug"] else "being fixed"
             elif step:
                 idea["step"] = step
+    for slug in ledger.only_set_up(events) & set(found):        # nothing of it goes to staging, so this is the end
+        if found[slug]["step"] in ("started", "being fixed", STEPS["g2_approved"]) and not found[slug]["more"]:
+            found[slug]["step"] = "finished"
     for waiting in card.open_cards(events):
         if waiting.get("design") in found:
             found[waiting["design"]]["waiting"] = waiting.get("title")

@@ -280,6 +280,76 @@ class MainTicket(Case):
         self.assertStuck(self.idea(done), "ready_for_staging", PM)
 
 
+class OnlySetUp(Case):
+    """An idea that was nothing but set-up work has nothing to put on staging."""
+    PLAN = [*PLANNED[:2], event("tickets_created", 280, tickets=["T-1"], setup=["T-1"]), PLANNED[3],
+            event("ticket_started", 200, ticket="T-1", kind="setup", branch=None, dispatch=None)]
+    OVER = [*PLAN, event("ticket_done", 150, ticket="T-1", by="release", note="Made")]
+
+    def test_it_is_finished_once_all_of_it_is_done(self):
+        self.assertEqual(self.idea(self.PLAN)["step"], "building")
+        row = self.idea(self.OVER)
+        self.assertEqual((row["step"], row["finished"], row["stalled"], row["since"]),
+                         ("finished", True, False, NOW - timedelta(minutes=150)))
+        self.assertEqual(set(self.found), {"dark"})
+        self.assertTrue(all(r["finished"] for r in self.rows(
+            [*self.OVER, *(event("nudged", m, step="ready_for_staging", ticket=None) for m in (100, 70))]).values()))
+        self.assertEqual(roll_call.roll_call(self.OVER, None, None, self.profile, NOW)[0]["step"], "finished")
+        bug = [event("bug_accepted", 290), self.OVER[2], *self.OVER[4:]]
+        self.assertEqual(self.idea(bug)["step"], "finished")
+        two = [*self.PLAN[:2], event("tickets_created", 280, tickets=["T-1", "T-2"], setup=["T-1", "T-2"]), *self.OVER[3:]]
+        self.assertEqual(self.idea(two)["step"], "building")
+        self.assertEqual(self.idea([*two, event("ticket_cancelled", 90, ticket="T-2", reason="No")])["step"], "finished")
+
+    def test_one_ticket_that_builds_something_is_judged_as_before(self):
+        both = [*PLANNED[:2], event("tickets_created", 280, tickets=["T-1", "T-2"], setup=["T-2"]), PLANNED[3]]
+        done = event("ticket_done", 85, ticket="T-2", by="release", note="Made")
+        self.assertEqual(self.idea([*both, done])["step"], "building")
+        self.assertStuck(self.ticket([*both, done]), "not_started", PM)
+        self.assertStuck(self.idea([*both, *DONE[4:], done]), "ready_for_staging", PM)
+
+    def test_set_up_work_with_a_pull_request_goes_to_staging(self):
+        self.assertStuck(self.idea([*self.PLAN, *DONE[5:]]), "ready_for_staging", PM)
+        self.assertStuck(self.idea([*self.OVER, event("review_requested", 100, ticket=None, pr=8, head=B)]), "ready_for_staging", PM)
+        self.assertEqual(self.idea(self.OVER, pr(8, title="Dark", head_branch="feature/dark", base="develop"))["step"],
+                         "ready_for_staging")
+        self.assertEqual(self.idea(self.OVER, pr())["step"], "ready_for_staging")
+        self.assertStuck(self.idea([*self.OVER, event("staged", 100, pr=8, sha=C)]), "on_staging", "Monitor")
+
+    def test_a_card_that_waits_still_shows(self):
+        for fields in ({}, {"ticket": "T-1"}):
+            sent = event("card_sent", 100, card="question-1", kind="question", title="Which plan?", by=PM, **fields)
+            row = self.idea([*self.OVER, sent])
+            self.assertEqual((row["finished"], row["holder"], row["wait"]), (False, "the owner", "waiting for the owner: Which plan?"))
+            self.assertNotIn("staging, record", row["restart"])
+            self.assertTrue(self.idea([*self.OVER, sent, event("card_closed", 90, card="question-1", reason="Not needed")])["finished"])
+        old = event("card_sent", 60 * 30, card="blocked-1", kind="blocked", title="No account", by=PM)
+        self.assertStuck(self.idea([old, *self.OVER]), "building", PM)     # asked over a day ago: somebody reminds them
+
+    def test_an_answer_nobody_acted_on_still_shows(self):
+        for fields, name in (({}, "dark"), ({"ticket": "T-1"}, "dark/T-1")):
+            answered = [*self.OVER, event("card_sent", 100, card="question-1", kind="question", title="Which plan?", by=PM, **fields),
+                        event("card_answered", 90, card="question-1", answer="The big one")]
+            rows = self.rows(answered)
+            self.assertStuck(rows[name], ledger.ANSWERED, PO, PO)
+            self.assertEqual([r["id"] for r in rows.values() if r["stalled"]], [name])
+            acted = [*answered, event("ticket_done", 80, ticket="T-1", by="release", note="Changed")]
+            self.assertTrue(all(r["finished"] for r in self.rows(acted).values()))
+
+    def test_a_new_ticket_opens_it_again(self):
+        for setup in ([], ["T-2"]):
+            again = [*self.OVER, event("tickets_created", 60, tickets=["T-2"], setup=setup)]
+            self.assertEqual(self.idea(again)["step"], "building")
+            self.assertStuck(self.found["dark/T-2"], "not_started", PM)
+        self.assertEqual(self.idea([*again, event("ticket_done", 50, ticket="T-2", by="release", note="Made")])["step"], "finished")
+
+    def test_what_else_is_said_about_the_idea_counts(self):
+        self.assertEqual(self.idea([*self.OVER, event("cancel_requested", 60, reason="No")])["step"], "cancelling")
+        self.assertEqual(self.idea([*self.OVER, event("design_reopened", 60)])["step"], "designing")
+        more = [event("g2_approved", 270, milestone="M1") if e["event"] == "g2_approved" else e for e in self.OVER]
+        self.assertStuck(self.idea(more), "next_milestone", PO, PO)      # a first milestone of only set-up work
+
+
 class Workers(Case):
     def test_dead_unknown_and_missing_workers_are_told_apart(self):
         dead = self.ticket(STARTED, workers=[worker("exited")])

@@ -470,6 +470,22 @@ class Board:
         return [(key, state)]
 
 
+def only_set_up(events):
+    """The ideas that were nothing but set-up work, all of it done. No pull request is recorded for them, so nothing of
+    them can go to staging. A cancelled ticket doesn't count, and a new one ends it."""
+    board, tickets, shipped = Board(events), {}, set()
+    for ticket in board.tickets.values():
+        if ticket["state"] != "cancelled":
+            tickets.setdefault(ticket["design"], []).append(ticket)
+    for event in events:
+        if event["event"] not in ASIDE and (whole(event.get("pr")) or event["event"] in ("staged", "released", "hotfix_released")):
+            several = event.get("designs")
+            shipped |= {slug for slug in (event.get("design"), *(several if isinstance(several, list) else ()))
+                        if isinstance(slug, str)}
+    return {slug for slug, mine in tickets.items() if slug and slug not in shipped
+            and all(t["setup"] and t["state"] == "merged" and not t["pr"] for t in mine)}
+
+
 def marks(events):
     """Ticket -> "yes" or "no": whether it needs Xcode. The Architect's latest word counts."""
     return {e["ticket"]: e.get("xcode") for e in events if e["event"] == "ticket_marked" and isinstance(e.get("ticket"), str)}

@@ -380,6 +380,7 @@ class RollCall:
         self.recorded = {ledger.whole(e.get("pr")) for e in events
                          if e["event"] in ("merged", "staged", "released", "hotfix_released")}
         self.open_prs, self.merged_prs = self.match_pull_requests()
+        self.only_set_up = ledger.only_set_up(events)
 
     # ---- finding things
 
@@ -815,6 +816,9 @@ class RollCall:
                  or e["event"] == "merged" and e.get("into") == production]
         whole_pr = next((p for p in (self.github or {}).get("prs", ()) if p["open"] and p["base"] == staging
                          and p["head_branch"] == feature), None)
+        if idea.slug in self.only_set_up and not whole_pr \
+                and not any(t["ticket"] in self.open_prs or t["ticket"] in self.merged_prs for t in tickets):
+            return self.set_up_done(idea, lines, row)
         text, extra = f"Open the pull request from {feature} into {staging}, record `review_requested`, then ask the " \
                       "Reviewer for the integration verdict", {}
         if whole_pr:
@@ -839,6 +843,26 @@ class RollCall:
                 extra |= {"patience": REVIEW_FOR, "running": bool(worker) and worker["liveness"] == "live",
                           "at_work": at_work(self.workers_on(None, number=number))}
         return row("ready_for_staging", PM, text, since=done, wait=self.staging_taken(idea), also=freed, **extra)
+
+    def set_up_done(self, idea, lines, row):
+        """All it had was set-up work, and that's done: it's over, once no card of it waits for anybody."""
+        def its_own(sent):
+            return sent.get("design") == idea.slug and not sent.get("ticket")
+
+        def any_of_it(sent):        # a finished ticket has no row left to show its card
+            return sent.get("design") == idea.slug or self.board.tickets.get(sent.get("ticket"), {}).get("design") == idea.slug
+        since = max((i for i, e in lines if e["event"] == "ticket_done"), default=idea.entered)
+        waits = row("building", PM, "Its set-up work is done, and nothing of it goes to staging. Only a card of it is still "
+                                    "open: ask the Product Owner to remind the owner", since=since, cards=False)
+        for mine in (its_own, any_of_it):
+            if mine is any_of_it and not any(map(mine, self.open_cards)):
+                continue            # its answers show on the ticket's own row
+            made = self.with_cards(waits | {"nudges": 0}, lines, mine)
+            if made["wait"] or made["asked"] or made["step"] == ledger.ANSWERED:
+                return self.with_cards(waits, lines, mine)
+        if idea.more:
+            return row("next_milestone", PO, "Record `next_milestone` and ask the Architect", PO, since=since)
+        return row("finished", None, None, None, since=since, cards=False)
 
     def quick_fix(self, idea, tickets, alone):
         """Its own row, beside whatever else the idea is at. alone: there's nothing else."""

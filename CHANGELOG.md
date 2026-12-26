@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · An idea with only set-up work ends when that is done
+
+- When all of an idea's tickets are set-up tickets, all done and without a pull request, the roll call, the idea list and crew view show it as finished. Before, it stayed "ready for staging" with nothing to put there, and bots were woken for it again and again.
+- A card of it that waits for the owner, or an answer nobody acted on, still shows. A new ticket opens it again.
+
 ## 2026-12-26 · The security rule counts in the Screens first trial too
 
 - The trial's rules still asked for the security reader on every code change, and they win over the Reviewer's instructions. Now D-086 counts there too.

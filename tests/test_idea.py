@@ -69,6 +69,33 @@ class IdeaTest(unittest.TestCase):
         self.log("tickets_created", "from-the-monitor", tickets=["T-2"])
         self.assertIn("(from-the-monitor): being fixed", self.run_idea("list")[1])
 
+    def test_an_idea_with_only_set_up_work_is_finished_once_thats_done(self):
+        for before in (("g1_approved", "g2_approved"), ("bug_accepted",)):
+            with self.subTest(before):
+                self.ledger.unlink(missing_ok=True)
+                self.start()
+                for event in before:
+                    self.log(event)
+                self.log("tickets_created", tickets=["T-1"], setup=["T-1"])
+                self.assertIn(": being ", self.run_idea("list")[1])
+                self.log("ticket_done", ticket="T-1", by="release", note="Made")
+                self.assertEqual(self.run_idea("list")[1], "Dark mode (dark-mode): finished\n")
+                self.log("card_sent", card="question-1", kind="question", title="Which plan?")
+                self.assertIn(": finished · waiting for you: Which plan?", self.run_idea("list")[1])
+                self.log("tickets_created", tickets=["T-2"])
+                self.assertIn(": being ", self.run_idea("list")[1])
+                self.log("merged", ticket="T-2", pr=7, into="feature/dark-mode")
+                self.assertIn(": being ", self.run_idea("list")[1])
+                self.log("staged", pr=8)
+                self.assertIn(": ready for your final OK", self.run_idea("list")[1])
+
+    def test_a_finished_first_part_of_set_up_work_isnt_the_end(self):
+        self.start()
+        self.log("g2_approved", milestone="M1")
+        self.log("tickets_created", tickets=["T-1"], setup=["T-1"])
+        self.log("ticket_done", ticket="T-1")
+        self.assertIn(": being built", self.run_idea("list")[1])
+
     def test_tickets_for_a_plan_do_not_change_its_step(self):
         self.start()
         self.log("g1_approved")
