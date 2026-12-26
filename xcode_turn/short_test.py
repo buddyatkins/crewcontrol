@@ -174,7 +174,8 @@ LOOKED_AT = (.12, .17, .22, .27, .32)       # parts of the width: beside the cam
 
 
 def number_in(picture):
-    """The number a picture of that page shows, or None when it's no such page."""
+    """The number a picture of that page shows, or None when it's no such page. A white page with something dark at the
+    bottom looks like 255, so that isn't a number here."""
     small = Path(picture).with_suffix(".bmp")
     try:
         subprocess.run(["/usr/bin/sips", "-s", "format", "bmp", "-z", "200", "100", str(picture), "--out", str(small)],
@@ -193,7 +194,7 @@ def number_in(picture):
         bars.append(sum(light) >= 3)
     if not bars[0] or bars[9]:
         return None
-    return sum(1 << (8 - bar) for bar in range(1, 9) if bars[bar])
+    return None if all(bars[:9]) else sum(1 << (8 - bar) for bar in range(1, 9) if bars[bar])
 
 
 # more work for the compiler than Xcode can have done before. It's new each time, so no cache knows it
