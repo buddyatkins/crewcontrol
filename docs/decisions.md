@@ -1251,6 +1251,22 @@ Tried with the real Claude Code 2.1.355: which of the files counts in a worktree
 
 Affects: `xcode_turn/claude_agents.py`, `crew_shell`, `workspace.py`, `switch.py`, `seat.py`, `door.py` and `turn.py`, `xcode_mark.py`, `heavy_run.py`, `local_checks.py`, `bots/shared/xcode-rules.json`, `worker.md`, and the instructions of the Architect, Builder, Release and Reviewer. Extends D-081 to D-083.
 
+### D-085 · Two screen tickets may be open at once, for different screens
+Accepted, for the trial of D-082 · 2026-12-26 · owner
+
+The owner wants a ticket for a screen under way whenever one can start. With one at a time, nothing was built for a screen while the last such ticket waited for its review.
+
+- **At most two tickets marked "Xcode: yes" are open at once,** over all ideas of the trial, and only for different screens. The second may start once the first is in review. Two of the same screen stay one after the other, the next after the merge.
+- **Still one agent in Xcode at a time** (D-081). The review and the fixes of the first go before the second ticket. The line for the seat had that order already.
+- **A screen ticket that can start goes before every other ticket,** and one place within the limits is kept for it.
+- **The trial covers every idea that the app's project facts name,** no longer one feature.
+
+The price: other tickets get one place less while a screen ticket still has to start, and the second screen may have to take in what the first one changed.
+
+No script counts the two or keeps the place. The Project Manager goes by the rule.
+
+Affects: `bots/shared/screens-first.md`. Changes D-082.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
