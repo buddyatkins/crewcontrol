@@ -991,12 +991,20 @@ class Rules(unittest.TestCase):
         test = self.one()
         there = socket.create_server(("127.0.0.1", test.test["port"]))
         self.addCleanup(there.close)
-        test.copy = mock.Mock(helper=mock.Mock(read_bytes=lambda: b"x"), copy="c")
-        with mock.patch.object(approve, "check_permissions", lambda *_: None), mock.patch.object(approve, "entries", lambda _data: [
-                ("permission", "a"), ("permission", "b")]), mock.patch.object(approve, "paths", lambda entry: {
-                    "a": {str(test.copy.helper)}, "b": {"c"}}[entry]), \
-                mock.patch.object(approve.build_helper, "compiled", lambda _copy: b"x"), self.assertRaisesRegex(short_test.Stop, "listener"):
-            short_test.ready_for_apple(test)
+        # what is in the way, and what the test says then: the approval, the owner's own helper, and last the listener
+        for helper, folder, problem, belongs, said in (
+                ([], ["b"], None, True, "approval"), (["a"], [], None, True, "approval"),
+                (["a"], ["b"], "it isn't the signed one", True, "approved one"), (["a"], ["b"], None, False, "approved one"),
+                (["a"], ["b"], None, True, "listener")):
+            with self.subTest(said=said, helper=helper, folder=folder, problem=problem), \
+                    mock.patch.object(approve, "check_permissions", lambda *_: None), \
+                    mock.patch.object(approve, "status", lambda *_: {}), \
+                    mock.patch.object(approve, "of_the_helper", lambda *_: helper), \
+                    mock.patch.object(approve, "of_the_folder", lambda *_: folder), \
+                    mock.patch.object(approve.build_helper, "problem", lambda _copy: problem), \
+                    mock.patch.object(approve.build_helper, "belongs", lambda _copy: belongs), \
+                    self.assertRaisesRegex(short_test.Stop, said):
+                short_test.ready_for_apple(test)
 
     # the small ones, and the try without the helper
 
