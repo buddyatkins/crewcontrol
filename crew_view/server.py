@@ -31,12 +31,12 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "scripts")]
 import crewcontrol as cc  # noqa: E402
 import roll_call  # noqa: E402
 import snapshot  # noqa: E402
-from crew_view import launch, model, phone, sources  # noqa: E402
+from crew_view import launch, mac, model, phone, sources  # noqa: E402
 
 FILES = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"), "/dial.css": ("dial.css", "text/css"),
          "/icon.png": ("../faces/Builder.png", "image/png"),
          **{f"/{name}.js": (f"{name}.js", "text/javascript") for name in (
-             "crew-lib", "theme", "robots", "inspectors", "now", "dial", "live",
+             "crew-lib", "theme", "robots", "inspectors", "now", "dial", "mac", "live",
              *(f"crew/{kind}" for kind in ("owner", "design", "plan", "manage", "build", "fresh", "review", "release",
                                             "watch")))}}
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
@@ -139,6 +139,7 @@ class Watcher:
         self.copies, self.counted_at = 1, None
         self.refused, self.not_before = {}, {}
         self.memory, self.picture, self.places, self.version = {}, None, {}, 0
+        self.meter = mac.Meter()        # beside the picture: a dial that moves is no reason to draw it again
         # name: (what people call it, seconds between readings, how to read it)
         self.jobs = {
             "ledger": ("the ledger", 3, lambda: sources.read_ledger(self.project / ".crewcontrol" / "ledger.jsonl")),
@@ -338,6 +339,8 @@ class Watcher:
                 self.look.wait(min(due - now, 30))      # in short stretches, because these stand still while the Mac sleeps
 
     def run(self):
+        self.meter.run()
+
         def loop(name):
             while True:
                 epoch = self.epoch
@@ -359,7 +362,8 @@ class Watcher:
         if back:        # someone looks again: whatever is late is read at once
             self.start_afresh()
         with self.lock:
-            return {"version": self.version, "now": int(time.time() * 1000), "picture": self.picture}
+            return {"version": self.version, "now": int(time.time() * 1000), "picture": self.picture,
+                    "mac": self.meter.now()}
 
     # ------------------------------------------------------------ the only thing a click can do
 

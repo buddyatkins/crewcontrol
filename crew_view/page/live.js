@@ -7,8 +7,8 @@ async function poll(){
   try{
     const r=await fetch('state',{cache:'no-store',signal:AbortSignal.timeout(1e4)}), got=await r.json();
     if(!r.ok||!got.picture) throw 0;
-    lost=0; if(got.version!==version){version=got.version;take(got.picture)}
-  }catch{ if(M&&++lost===3){version=-1;take({...lastPicture,down:[{source:'crew view',since:Date.now()-lost*EVERY,why:afar?'This page can’t reach your Mac. Is it on and awake, and is crew view running?':'The page lost its connection. Is crew view still running?'},...list(lastPicture.down)]},true)} else if(!M&&++lost===5) $('#waiting').textContent=afar?'Can’t reach your Mac':'Crew view isn’t running' }
+    lost=0; showMac(got.mac||null); if(got.version!==version){version=got.version;take(got.picture)}
+  }catch{ if(M&&++lost===3){version=-1;showMac(null);take({...lastPicture,down:[{source:'crew view',since:Date.now()-lost*EVERY,why:afar?'This page can’t reach your Mac. Is it on and awake, and is crew view running?':'The page lost its connection. Is crew view still running?'},...list(lastPicture.down)]},true)} else if(!M&&++lost===5) $('#waiting').textContent=afar?'Can’t reach your Mac':'Crew view isn’t running' }
   setTimeout(poll,EVERY);
 }
 let lost=0;

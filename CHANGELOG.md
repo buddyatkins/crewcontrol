@@ -2,6 +2,12 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · Crew view shows how busy the Mac is
+
+- Three small dials beside the spend, on the iPhone too: processor, memory and disk. Point at them, or tap, for the last hour (D-091).
+- A dial turns red only when the Mac really runs short, and the panel says of what.
+- **To see it:** run `./crew-view` again.
+
 ## 2026-12-26 · Correctness on Codex whenever the Xcode lock allows it
 
 - While the Xcode lock is on, a reader can run on another model, and it goes back by itself when the lock is off (D-087).

@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol as cc  # noqa: E402
-from crew_view import model, sources  # noqa: E402
+from crew_view import mac, model, sources  # noqa: E402
 
 MIN = 60
 DAY = 24 * 60 * MIN
@@ -291,6 +291,10 @@ def quick(day):
     day.review("Mend the date filter", 8 * MIN)
 
 
+def tight(day):
+    """Only the Mac is short of memory. The crew doesn't notice."""
+
+
 def quiet(day):
     day.silent["Read shared links"] = 14 * MIN
 
@@ -329,7 +333,7 @@ def broken(day):
 
 
 SCENES = {"bug": bug, "quick": quick, "quiet": quiet, "stale": stale, "wrapup": wrapup, "stopped": stopped,
-          "cancel": cancel, "unhosted": unhosted, "ledger": broken}
+          "cancel": cancel, "unhosted": unhosted, "ledger": broken, "tight": tight}
 
 
 def picture_of(day, now, memory=None):
@@ -350,11 +354,24 @@ def at(name, now):
     raise KeyError(name)
 
 
+def this_mac(now, short=False):
+    """An invented Mac's last hour, busier when a build runs. short: its memory has run out."""
+    minute, past = int(now // 60), []
+    for at in range(minute - 59, minute + 1):
+        building = at % 23 < 9
+        past.append([at * 60_000, (71 if building else 24) + at * 7 % 13,
+                     min(96, 62 + (at - minute + 59) * 3 // 5) if short else 55 + (5 if building else 0) + at % 3, 54])
+    _, cpu, memory, disk = past[-1]
+    return mac.told({"cpu": cpu, "memory": memory, "disk": disk}, (memory / 100 * 32 * mac.GIB, 32 * mac.GIB),
+                    (540 * 10**9, 460 * 10**9, 10**12), past, {"memory": "Xcode"} if short else {})
+
+
 class Demo:
     """Stands in for the server's Watcher."""
 
     def __init__(self, moment="play"):
         self.playing, self.version, self.lock = moment == "play", 1, threading.Lock()
+        self.short = moment == "tight"
         self.picture = None if self.playing else at(moment, time.time())
 
     def play(self):
@@ -373,7 +390,8 @@ class Demo:
 
     def state(self):
         with self.lock:
-            return {"version": self.version, "now": int(time.time() * 1000), "picture": self.picture}
+            return {"version": self.version, "now": int(time.time() * 1000), "picture": self.picture,
+                    "mac": this_mac(time.time(), self.short)}
 
     def open(self, what, name):
         return "This is the demo, so there's no chat to open"

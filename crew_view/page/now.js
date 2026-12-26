@@ -350,8 +350,9 @@ function render(){
   sta.querySelector('.look').onclick=()=>recolour({auto:'light',light:'dark',dark:'auto'}[choice]);
   const vs=node('views','div','',`<div id="views"><div class="seg" role="group" aria-label="View"><button data-v="now" aria-pressed="${page==='now'}">Now</button><button data-v="project" aria-pressed="${page==='project'}">Project</button><i></i></div></div>`);
   vs.onclick=e=>{const v=e.target.dataset.v; if(v) go(v)};
+  const dials=phone||W>=1000; if(dials) seatMac(phone?vs.firstChild:sta.firstChild,phone?null:sta.firstChild.lastChild); else macButton.remove();
   geo.seg=[...vs.querySelectorAll('.seg button')].map(b=>[b.offsetLeft,b.offsetWidth]); geo.segBar=vs.querySelector('.seg i');
-  const stw=phone?230:(off?276:228)*s+(s<.95?20:0), crewW=phone?W-2*pad:W-2*pad-stw-6*s-pw-152*s-(s<.95?20:0); let cr;
+  const stw=phone?230:(off?276:228)*s+(s<.95?20:0)+(dials?Math.max(94,90*s):0), crewW=phone?W-2*pad:W-2*pad-stw-6*s-pw-152*s-(s<.95?20:0); let cr;
   for(let mute=0;mute<9;mute++){cr=node('crews','div','','<div id="crews">'+crews(mute).map(c=>{const said=c.text&&!c.muted, on=c.pose!=='rest';
       return `<button class="crew${said?'':on?' idle on':' idle'}" data-k="${c.k}" title="${CHAT[c.k]}. ${esc(c.tip?c.tip+'. ':said||on?'':'Has nothing to do. ')}${c.red?'Open its chat about this':'Open '+CHAT[c.k]} in Orca"><span class="face"></span>${said||phone?`<span><b>${c.name}${c.time?`<i class="for">${c.time}</i>`:''}${DOOR}</b><span class="sub${c.red?' bad':''}">${c.paused?HELD:''}${esc(c.text||(resting()?'Resting':'Idle'))}${c.bad?`, <span class="bad">${c.bad}</span>`:''}</span></span>`:''}</button>`}).join('')+'</div>');
     size(cr,crewW,phone?180:42*s); const bar=cr.firstChild; if(phone||bar.lastChild.offsetLeft+bar.lastChild.offsetWidth-bar.firstChild.offsetLeft<=crewW) break}

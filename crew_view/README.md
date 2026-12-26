@@ -62,6 +62,18 @@ Under the title it says how far the review is, such as "Checking 2 claims". A re
 
 Point at one to see which it is. Not every change needs all five.
 
+## How busy the Mac is
+
+The three dials beside the spend are the Mac's processor, memory and disk, in that order. Point at them to see the last hour. On the iPhone, tap them: they show the Mac, not the phone.
+
+| A red dial | It means |
+|---|---|
+| Processor | At 95% or more for ten minutes. Work goes on, but slower. |
+| Memory | The Mac itself says it's running short. Closing a big app helps. |
+| Disk | Less than 20 GB free |
+
+A dial can be almost full without being red. That's normal for memory, and for the processor during a build. The hour starts when crew view starts, and has a hole where the Mac slept. In a narrow window the dials are left out.
+
 ## Working, quiet, stale
 
 | | |

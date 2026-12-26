@@ -1291,6 +1291,21 @@ The Reviewer takes a reader's model from what `check` prints, not from the profi
 
 Affects: `crewcontrol.py`, `xcode_turn/switch.py`, `examples/profile.toml`, the Reviewer's soul, policy.md, design.md. Changes D-084 and D-086.
 
+### D-091 · Crew view shows how busy the Mac is
+Accepted · 2026-12-26 · owner
+
+Three small dials beside the spend: processor, memory and disk. Pointing at them opens the last hour. On the iPhone they stand beside Now and Project, and a tap opens the same. They show the Mac the crew runs on, never the phone.
+
+- **Red only when it matters.** Memory: when macOS itself says it runs short, because a full memory is normal on a Mac. Processor: ten minutes at 95% or more, because a build may use all of it for a while. Disk: less than 20 GB free. The panel then says what's short, and for memory and the processor which app uses the most.
+- **Read by the page's own server,** every 10 seconds, from the Mac's counters. It keeps the hour in memory only, so the charts start empty. After sleep there's a hole.
+- **It only shows.** No bot acts on it, and it changes nothing about how many builders run.
+
+Rejected: bars or graphs that are always visible, and a sentence without numbers. The owner wanted it small.
+
+In a window narrower than 1,000 points that isn't a phone, the dials are left out, so the crew keeps its room.
+
+Affects: `crew_view/mac.py`, `crew_view/page/mac.js`, `server.py`, `now.js`, `sample.py`, crew view's README, design.md and design.html. Extends D-060 and D-080.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
