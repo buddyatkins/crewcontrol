@@ -3,6 +3,7 @@
 import json
 import os
 import plistlib
+import re
 import shutil
 import signal
 import socket
@@ -113,6 +114,34 @@ class Fence(Folder):
         self.assertTrue((self.home / "here").exists())
         done = subprocess.run([FENCE, "/bin/echo", "a", "b  c"], capture_output=True, text=True)
         self.assertEqual(done.stdout, "a b  c\n")
+
+    def test_a_search_of_the_whole_disk_or_home_folder_isnt_started(self):
+        def claude(command, quoted=None):
+            """The line that Claude Code really hands over. It writes a quote inside in one of two ways."""
+            quoted = quoted or "'" + command.replace("'", "'\"'\"'") + "'"
+            return ("source /dev/null 2>/dev/null || true && { \\builtin shopt -u extglob failglob 2>/dev/null || true; } && "
+                    f"eval {quoted} < /dev/null && pwd -P >| '{self.home}/cwd'")
+
+        # The test's home folder is empty, and -quit ends a search of the disk at once if one gets through.
+        for command in ("find / -quit", "/usr/bin/find / -name try.md -quit 2>/dev/null | head", "find ~ -quit", "find ~/ -quit",
+                        "find $HOME -quit", 'find "$HOME" -quit', "find ${HOME}/ -quit", f"find {self.home} -quit",
+                        "find -x / -quit", "find /Users -quit", "cd . && find / -quit", "echo a; find / -quit",
+                        "echo a\nfind / -quit", "x=$(find / -quit)", "timeout 60 find / -quit", "nice find / -quit",
+                        "find '/' -quit", "find /", "find ~"):
+            double = '"' + re.sub(r'([\\"$`])', r"\\\1", command) + '"'
+            for line in (command, claude(command), claude(command, double)):
+                with self.subTest(line=line):
+                    done = self.inside(line)
+                    self.assertEqual((done.returncode, done.stdout), (2, ""))
+                    self.assertIn("Name the folder", done.stderr)
+        (self.home / "work").mkdir()
+        for command in ("find . -name a", "find work -name a", "find ~/work -name a", f"find {self.home}/work -name a",
+                        "find $HOME/work", "find / -maxdepth 0", "find ./work | grep /", "echo find / it", "grep 'find / ' /dev/null; true",
+                        "find '/dev/null'", 'find "$HOME/work"', 'find "$HOME"/work', 'find ~/"work"'):
+            for line in (command, claude(command)):
+                with self.subTest(line=line):
+                    done = self.inside(line)
+                    self.assertEqual((done.returncode, done.stderr), (0, ""))
 
     @unittest.skipUnless(TOOLS.exists(), "needs Xcode")
     def test_make_and_swift_work_inside_on_a_mac_that_never_looked_them_up(self):

@@ -34,7 +34,7 @@ For an app divided into sides, such as server and app, `local_checks.py` runs on
 2. Record `review_started` again just before (see Record), because it can wait long for its turn.
 3. Run it in the background, and follow it to the end:
    - **Checks on this Mac** (the project facts say so): the `local_checks.py` command there, without `heavy_run.py` in front. It merges, waits its turn, runs, scores and posts the result. The same code that passed before isn't run again. Its last line says what passed: "everything", or one side "only". Put that in the verdict.
-   - **Any other app:** fetch, merge the newest target branch into your workspace again, and run `python3 <crewcontrol>/scripts/heavy_run.py <profile> -- <check command>` there, with `--exclusive` if it uses a simulator or the screen. Then score it again: `python3 <crewcontrol>/scripts/code_score.py <profile> <workspace> --base <base_sha>`.
+   - **Any other app:** fetch, merge the newest target branch into your workspace again, and run `python3 <crewcontrol>/scripts/heavy_run.py <profile> --minutes 180 -- <check command>` there, with `--exclusive` if it uses a simulator or the screen. Without `--minutes 180`, a long check would be stopped after 60 minutes. Then score it again: `python3 <crewcontrol>/scripts/code_score.py <profile> <workspace> --base <base_sha>`.
 4. The target commit it ran with is the verdict's `base_sha`, in full. Other work may have landed while it waited.
 5. **It passed:** look at what the score still asks you to confirm, then give the `PASS` at once. The next full check waits a few minutes for this merge.
 6. **It failed:** find each failed test in the log, and why. Then give a `FIX` that starts with "Failed the full check". Report whether `local_checks.py` posted that result on the pull request: then the round number stays.
@@ -50,6 +50,23 @@ For an app divided into sides, such as server and app, `local_checks.py` runs on
 
 - A run that uses a simulator, a browser, the screen or anything else only one run may use gets `--exclusive`.
 - "heavy_run: stopped, because…" means it broke this rule. Correct the command. It says nothing about the change.
+- **Every test of your own gets `--minutes 10`,** before the `--`. That's the normal case, for a walk through the screens too. Give more only if you know that it needs more, such as when it builds the app first, and then only a little more than you expect. One that never ends holds a place while others wait, and without this it's stopped only after 60 minutes. "heavy_run: stopped after … minutes" is no result: find out whether your test or the change hangs. A change that hangs is a blocker.
+- **Give a container you start a name of its own, and remove it yourself when you're done,** also after a stopped run: stopping the run leaves it on. Never remove one that isn't yours.
+- **Never search the whole disk or the home folder,** such as with `find /`, `find ~` or `grep -r` there. It takes several processors for minutes, and goes on after your command has ended. Search in your workspace, `<project>` or `<crewcontrol>`.
+- **Never read a running command's own output file from inside a command,** such as with `cat` or `tail -f`: that can go on for good. Use your Read tool, or wait for the notice that it's done.
+
+## A ticket with screens
+
+Everybody waits for the simulator and the processor, so look once, and well. This is for one ticket. A whole feature gets every acceptance example, as below.
+
+1. **Walk what the ticket needs, on one device:** its acceptance criteria, and your ways to break it. Take the device the ticket names, or else the one its users have most. Write the whole walk first, and put it into one run.
+2. **Look at the other devices once,** where the ticket shows on them: open the changed screen on each, and take the pictures. Walk there only what works differently on that device.
+3. **Repeat only what failed or changed,** and only on the device where it did. After a mistake in your own test, repeat that step, not the walk. A later round looks at what the fix touched. Another device comes again only if the fix changes how it looks or works there.
+4. **Leave to the full check what it does anyway:** its tests, its builds and the tested lines. Don't run tests again to measure lines. Read them in the score that the full check prints. For files listed there as not measured, read the code and find the test that runs them.
+
+**A tweak, a bug or a quick fix goes straight on,** so no walk through a whole feature comes later. For these, also walk the acceptance examples on each device where the change shows.
+
+**None of this shortens a check of safety or private data.** What `review.md` says always blocks, food safety and other harm to people, sign-in, permissions and private data: try all of it, on every device where it works differently, as often as you need to be sure. The full check stays whole, for each ticket and for the whole feature.
 
 ## Kinds of review
 

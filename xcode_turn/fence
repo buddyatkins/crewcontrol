@@ -17,6 +17,17 @@ if [ $# -eq 1 ]; then
     *"swift build"* | *"swift test"* | *"swift run"* | *"swift package"*)
       echo "The crew's fence: Swift needs --disable-sandbox here, as in 'swift test --disable-sandbox'. Without it, it ends with \"sandbox_apply: Operation not permitted\"." >&2 ;;
   esac
+  # A search of the whole disk or home folder keeps several cores busy for minutes, and goes on when its caller is gone
+  # (D-095). One with -maxdepth is small. This only reads the command line: a search inside a script isn't seen.
+  # Claude hands over a long line that ends with eval '<command>', and a quote inside it is written '"'"' or \".
+  before='(^|eval ["'"'"']|[;&|(`]|[[:cntrl:]])[[:space:]]*((sudo|nohup|nice|time|command|timeout [0-9]+[smh]?)[[:space:]]+)*'
+  quote="('\"'\"'|\\\\?[\"'])?"
+  everywhere="$quote(/|/Users/?|~/?|\\\\?\\\$HOME/?|\\\\?\\\$\\{HOME\\}/?|${HOME//./\\.}/?)$quote"
+  search="$before(/usr/bin/)?find([[:space:]]+-[HLPEXdsx]+)*[[:space:]]+$everywhere([[:space:]][^;&|]*)?([;&|)]|[\"']([[:space:]]|\$)|[[:cntrl:]]|\$)"
+  if [[ "$1" =~ $search && "${BASH_REMATCH[0]}" != *-maxdepth* ]]; then
+    echo "The crew's fence: not started, because it searches the whole disk or home folder, which slows down everybody on this Mac. Name the folder: your workspace, the project or CrewControl, whose full paths are in your brief. If you don't know where something is, ask the coordinator." >&2
+    exit 2
+  fi
   set -- /bin/bash -c "$1"
 fi
 
