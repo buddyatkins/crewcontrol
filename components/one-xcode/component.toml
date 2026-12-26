@@ -1,0 +1,5 @@
+title = "One agent at a time in Xcode"
+offer = "Several of the crew's agents want to use Xcode at once, and that slows your Mac down or breaks their work. A lock can let them in one by one. It covers this whole Mac, it takes some setting up, and your own use of Xcode stays as it is."
+fits = "An Apple app where agents overloaded the Mac or broke each other's builds or simulators more than once, although they used the queue. Not before that has happened: the queue is enough for most apps."
+needs = ["apple"]
+proof = "~/.crewcontrol/xcode/on"

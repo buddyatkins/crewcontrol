@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stands before Apple's xcodebuild and xcrun for the commands of heavy_run.py, under their names (D-091). One that starts
+# Stands before Apple's xcodebuild and xcrun for the commands of heavy_run.py, under their names (D-092). One that starts
 # a simulator asks heavy_run.py first, and waits until no other heavy run is left. Everything else goes straight on.
 # Then it becomes Apple's program, with the same process number, and nothing of this is left.
 

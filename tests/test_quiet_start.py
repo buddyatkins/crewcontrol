@@ -1,4 +1,4 @@
-"""A simulator that starts has the queue to itself (D-091). With stand-ins only: no Xcode and no simulator."""
+"""A simulator that starts has the queue to itself (D-092). With stand-ins only: no Xcode and no simulator."""
 
 import json
 import os

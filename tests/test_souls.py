@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import ledger  # noqa: E402
 
-BOT_FILES = sorted((ROOT / "bots").rglob("*.md"))
+BOT_FILES = sorted([*(ROOT / "bots").rglob("*.md"), *(ROOT / "components").rglob("*.md")])
 FILES = BOT_FILES + sorted((ROOT / "templates").rglob("*.md"))
 HERE = r"(?:<crewcontrol>|\{\{CREWCONTROL\}\})"
 COMMAND = re.compile(rf"python3 {HERE}/([\w/-]+\.py)((?:\\\n|[^`\n])*)")

@@ -280,7 +280,7 @@ FIELDS = {
     "design_reopened": {"by": _one("product_owner"), "reason": _text},
     "next_milestone": {"by": _one("product_owner")},
     "tickets_created": {"tickets": _keys, "by": _one("architect")},
-    "ticket_marked": {"ticket": _key, "xcode": _one("yes", "no"), "by": _one("architect")},
+    "ticket_marked": {"ticket": _key, "by": _one("architect")},
     "early_look": {"ticket": _key, "pictures": _text, "by": _one("product_owner")},
     "architect_call": {"ticket": _key, "call": _one("change_approach", "split", "accept_with_followup", "drop")},
     "ticket_started": {"ticket": _key, "kind": _one("build", "fix", "retry", "setup"), "branch": _text, "dispatch": _text},
@@ -315,7 +315,7 @@ OPTIONAL = {
     "hotfix_approved": {"incident": _maybe(_text)}, "architect_call": {"followup": _maybe(_key)},
     "tickets_created": {"parent": _maybe(_key), "setup": _keys, "quick_fix": _switch, "milestone": _maybe(_text),
                         "incident": _maybe(_text)},
-    "ticket_marked": {"for": _text},
+    "ticket_marked": {"screen": _one("yes", "no"), "xcode": _one("yes", "no"), "for": _text},     # one of the first two
     "review_requested": {"integration": _switch, "retest": _switch}, "merged": {"merge_back": _switch},
     "verdict": {"integration": _switch, "check_failed": _switch},
     "released": {"backup": _maybe(_text)}, "rolled_back": {"incident": _maybe(_text)},
@@ -373,8 +373,10 @@ def checked(text):
     if kind in ("verdict", "review_requested") and event.get("ticket", "") is None \
             and event.get("integration") is not True:
         problems.append('ticket can only be null with "integration": true')
-    if kind == "ticket_marked" and (event.get("xcode") == "yes") != ("for" in event):
-        problems.append('"xcode": "yes" needs "for", what has to be seen or touched and on which screen, and "no" has none')
+    if kind == "ticket_marked" and ("screen" in event) == ("xcode" in event):
+        problems.append('give "screen", or "xcode" where the project facts ask for that mark, and not both')
+    elif kind == "ticket_marked" and (mark_of(event) == "yes") != ("for" in event):
+        problems.append('"yes" needs "for", what has to be seen or touched and on which screen, and "no" has none')
     if kind == "dropped" and event.get("stage") == "staging" and event.get("pr", "") is None:
         problems.append("pr must be the take-out's number at stage staging. Only the Release bot records that one")
     if kind == "tickets_created" and not problems and not set(event.get("setup", ())) <= set(event["tickets"]):
@@ -470,6 +472,11 @@ class Board:
         return [(key, state)]
 
 
+def mark_of(event):
+    """The mark in a `ticket_marked` line. It was called xcode first (D-082), and is screen for any kind of app."""
+    return event.get("screen", event.get("xcode"))
+
+
 def set_up_only(events):
     """Idea -> (how it stands, was it live before?), for each idea whose work is over and was nothing but set-up tickets
     since it was last live. Nothing of it can go to staging, because no pull request is recorded for it. How it stands:
@@ -523,8 +530,8 @@ def _set_up_state(slug, board, settled, reasons, followups, last, shown, undone)
 
 
 def marks(events):
-    """Ticket -> "yes" or "no": whether it needs Xcode. The Architect's latest word counts."""
-    return {e["ticket"]: e.get("xcode") for e in events if e["event"] == "ticket_marked" and isinstance(e.get("ticket"), str)}
+    """Ticket -> "yes" or "no": whether it needs a screen. The Architect's latest word counts."""
+    return {e["ticket"]: mark_of(e) for e in events if e["event"] == "ticket_marked" and isinstance(e.get("ticket"), str)}
 
 
 def check_main(event, events):
