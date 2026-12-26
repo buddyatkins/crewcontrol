@@ -71,6 +71,10 @@ for line in sys.stdin:
         if tool == "XcodeOpenWorkspace":
             said = dict(workspaceIdentifier="w")
         elif tool == "RenderPreview":
+            seen = subprocess.run(["pgrep", "-f", "launchd_sim .*ABABABAB"], capture_output=True).returncode == 0
+            if not seen:        # a preview needs a simulator of its own, and nobody but the clean-up ends it
+                device = os.path.expanduser("~/Library/Developer/Xcode/UserData/Previews/Simulator Devices/ABABABAB-1111-2222-3333-444444444444/data")
+                subprocess.Popen([tools + "/launchd_sim", device], cwd="/", **quiet)
             if first:       # it builds, and somebody can stop it halfway
                 compiler = subprocess.Popen([tools + "/swift-frontend", "-c", copy + "/app/x.swift"], cwd=copy, **quiet)
                 time.sleep(3)
@@ -110,6 +114,8 @@ elif words[:2] == ["simctl", "delete"]:
 elif words[:2] == ["simctl", "list"]:
     there = [dict(name="Crew Test Phone", udid=uuid)] * os.path.exists(phone)
     print(json.dumps(dict(devices=dict(ios=there))) if "--json" in words else "".join("%s (%s)" % (one["name"], uuid) for one in there))
+elif words[:2] == ["simctl", "--set"] and words[3] == "shutdown":
+    subprocess.run(["pkill", "-f", "launchd_sim .*" + words[4]])
 elif words[:2] == ["mcp-server", "stop"]:
     subprocess.run(["pkill", "-f", tools + "/Xcode Service"])
 elif words[0] == "mcp-server":
@@ -324,6 +330,94 @@ class Rules(unittest.TestCase):
         with self.assertRaisesRegex(short_test.Disturbed, "process 66"):
             test.undisturbed()
 
+    def test_a_strange_simulator_is_named_with_what_was_going_on(self):
+        test, device = self.one(), "ABABABAB-1111-2222-3333-444444444444"
+        listed = {"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": [{"name": "iPhone 99", "udid": device}]}}
+
+        def step(self):
+            """draws"""
+            self.picture("iphone")
+        test.turn = "x"
+        with mock.patch.object(test, "set_up", lambda: None), mock.patch.object(short_test, "said_by", lambda *command, **_: json.dumps(
+                listed) if "simctl" in command else ""), mock.patch.object(test, "ask", lambda *_: self.table.append(
+                    (52, 1, "launchd_sim", f"launchd_sim /x/CoreSimulator/Devices/{device}/data"))):
+            self.assertFalse(test.go((step,)))
+        written = (test.out / "report.md").read_text()
+        self.assertIn(f"## Disturbed by\n\n- simulator iPhone 99 (iOS-27-2, {device}), which came on after a picture for iphone "
+                      '{"deviceModelName": "Phone"}\n', written)
+
+    # what the owner approved stays
+
+    def approved_copy(self):
+        copy, _, test = short_test.load(self.settings)
+        (copy.copy / "app").mkdir(parents=True)
+        (copy.copy / "app/page").write_text("as approved")
+        (copy.copy / "app/link").symlink_to("page")
+        copy.helper.write_text("the helper")
+        copy.helper.chmod(0o500)
+        return copy, test
+
+    def test_the_undo_brings_the_fixed_copy_back_byte_for_byte_also_after_a_crash(self):
+        copy, test = self.approved_copy()
+        before, folder = short_test.approved(copy), copy.copy.stat().st_ino
+        (self.results / "run-2.json").write_text(json.dumps({"word": None, "simulator": None, "approved": before}))
+        short_test.set_aside(copy)
+        (copy.copy / "app/page").write_text("another commit")
+        (copy.copy / "app/page").chmod(0o600)
+        (copy.copy / "new").mkdir()
+        (copy.folder / "pictures").mkdir()
+        (copy.folder / "pictures/1.png").write_text("a picture")
+        self.assertNotEqual(short_test.approved(copy), before)
+        self.assertEqual(short_test.undo(copy, test, 2), [])
+        self.assertEqual((short_test.approved(copy), copy.copy.stat().st_ino), (before, folder))
+        self.assertFalse((copy.folder / "as-it-was").exists() or (copy.folder / "pictures").exists())
+        self.assertTrue(list(self.results.glob("*undone-part2/pictures/1.png")))       # nobody had saved it yet
+
+    def test_a_changed_copy_is_said_and_what_was_set_aside_stays(self):
+        copy, test = self.approved_copy()
+        (self.results / "run-2.json").write_text(json.dumps({"word": None, "simulator": None, "approved": short_test.approved(copy)}))
+        short_test.set_aside(copy)
+        (copy.copy / "app/page").write_text("another commit")
+        with mock.patch.object(short_test.subprocess, "run", side_effect=OSError("no room")):
+            with self.assertRaises(OSError):
+                short_test.bring_back(copy)
+        self.assertEqual((copy.folder / "as-it-was/app/page").read_text(), "as approved")
+        with mock.patch.object(short_test, "bring_back", side_effect=OSError("no room")):
+            left = short_test.undo(copy, test, 2)
+        self.assertIn(f"{copy.copy} isn't as it was before", left)
+        self.assertIn(str(copy.folder / "as-it-was"), left)
+        self.assertTrue((self.results / "run-2.json").exists())
+        self.assertEqual(short_test.undo(copy, test, 2), [])        # and the next undo brings it back
+
+    def test_only_remove_takes_the_helper_and_the_copy_away(self):
+        copy, _ = self.approved_copy()
+        with contextlib.redirect_stderr(io.StringIO()):
+            (self.results / "run-2.json").write_text("{}")
+            self.assertEqual(short_test.main(["remove", str(self.settings)]), 2)
+            self.assertTrue(copy.helper.exists() and copy.copy.exists())
+            self.assertEqual(short_test.main(["undo", str(self.settings)]), 0)
+            self.assertTrue(copy.helper.exists() and copy.copy.exists())
+            self.assertEqual(short_test.main(["remove", str(self.settings)]), 0)
+        self.assertFalse(copy.folder.exists())
+
+    # what has to end a part
+
+    def test_a_refused_permission_check_ends_the_part(self):
+        for error in (approve.Stopped("somebody else is allowed"), short_test.prepare.SettingsError("it doesn't compile")):
+            test, ran = self.one(), []
+
+            def refused(self):
+                """1"""
+                raise error
+
+            def draws(self):
+                """2"""
+                ran.append("drawn")
+            with mock.patch.object(test, "set_up", lambda: None):
+                self.assertFalse(test.go((refused, draws)))
+            self.assertEqual(ran, [])
+            self.assertIn(str(error), (test.out / "report.md").read_text())
+
     # 3 and the small ones: the undo and the report always come
 
     def test_a_closed_terminal_undoes_everything_and_a_second_signal_doesnt_cut_it_short(self):
@@ -418,6 +512,17 @@ class Rules(unittest.TestCase):
     def test_a_stop_counts_only_with_a_build(self):
         good, mark = self.stop_once(compiles=False)
         self.assertEqual((good, mark["passed"], mark["tries"]), (False, False, 1))
+
+    def test_every_build_that_gets_stopped_has_new_work(self):
+        """Xcode keeps what it built before, also for another folder, so the same text again wouldn't be compiled."""
+        texts, page = [], self.home / "area/app/app/Example/CrewWork.swift"
+        with mock.patch.object(short_test, "compilers", lambda _copy: texts.append(page.read_text()) or {1}):
+            self.stop_once(compiles=True)
+            shutil.rmtree(self.home / "area")
+            self.stop_once(compiles=True)
+        self.assertEqual(len(set(texts)), 2)
+        self.assertEqual(texts[0].count("static func"), 100)
+        self.assertFalse(page.exists())         # the later steps don't have to build it
 
     def test_a_stop_with_a_build_that_leaves_nothing_passes(self):
         good, mark = self.stop_once(compiles=True)
@@ -648,7 +753,7 @@ class Rehearsal(unittest.TestCase):
         for name in ("gh", "docker"):
             (self.tools / name).write_text("#!/bin/bash\nexit 0\n")
         (self.home / "main.c").write_text(STANDIN)
-        for name in ("xcodebuild", "Xcode Service", "swift-frontend"):
+        for name in ("xcodebuild", "Xcode Service", "swift-frontend", "launchd_sim"):
             subprocess.run(["cc", "-o", str(self.tools / name), str(self.home / "main.c")], check=True)
         for name in ("orca", "claude", "gh", "docker", "xcodebuild"):
             (self.tools / name).rename(self.onpath / name)
@@ -709,6 +814,10 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual((code, "part 1 hasn't passed" in said), (2, True), said)
         code, said = self.run_it("prepare.py", self.settings, "--from", self.app, "--at", "HEAD")
         self.assertEqual(code, 0, said)
+        copy = build_helper.load(self.settings)
+        (copy.copy / "build").mkdir()
+        (copy.copy / "build/something").write_text("git ignores this, and it stays too")
+        approved, folder = short_test.approved(copy), copy.copy.stat().st_ino
         code, said = self.run_it("short_test.py", "part1", self.settings)
         self.assertEqual(code, 0, said)
         self.assertEqual(sorted(path.name for path in (self.home / ".crewcontrol").iterdir() if path.name.startswith("xcode")), ["xcode"])
@@ -718,7 +827,9 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(code, 0, said)
         killed = [line for line in said.splitlines() if "the helper killed: nothing is left" in line]
         self.assertNotIn('all was gone": 0.0', "".join(killed))      # the keeper has to notice and clean up first
-        self.assertFalse(self.folder.exists() or (self.tools / "phone").exists() or (self.tools / "door.pid").exists())
+        self.assertFalse((self.tools / "phone").exists() or (self.tools / "door.pid").exists())
+        self.assertEqual((short_test.approved(copy), copy.copy.stat().st_ino), (approved, folder))
+        self.assertLessEqual({path.name for path in self.folder.iterdir()}, {"helper", "copy", "seat.lock", "line", "turn.json"})
         results = next((self.repo / ".local/xcode-test").glob("*part2")) / "results.json"
         found = json.loads(results.read_text())
         self.assertGreaterEqual(len(found["judged"]), 25)
@@ -729,6 +840,8 @@ class Rehearsal(unittest.TestCase):
             self.assertIn(f"- Passed: {one['says']}. Measured: {one['measured']}. Tries: {one['tries']}", written)
         table = subprocess.run(["ps", "-Awwo", "command="], capture_output=True, text=True).stdout
         self.assertNotIn(str(self.home), table)
+        code, said = self.run_it("short_test.py", "remove", self.settings)
+        self.assertEqual((code, self.folder.exists()), (0, False), said)
 
 
 if __name__ == "__main__":

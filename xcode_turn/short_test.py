@@ -5,6 +5,7 @@
     python3 xcode_turn/short_test.py part1 <settings.toml>       does the rule hold? Nothing of Apple's service
     python3 xcode_turn/short_test.py part2 <settings.toml>       Apple's service. Needs a passed part 1 and the approval
     python3 xcode_turn/short_test.py undo  <settings.toml>       takes away what a stopped test left
+    python3 xcode_turn/short_test.py remove <settings.toml>      takes away the helper and the fixed copy too
 
 Each part records the Mac before and after, undoes what it added, and compares. No step asks for a password, a
 click or an answer. A step that can't be done, such as one that needs an unlocked screen, is reported as skipped and
@@ -13,12 +14,17 @@ never counts as passed. Everything stops after 3 hours. The results are in .loca
 It doesn't start while something heavy runs. If something heavy that isn't its own turns up later, it ends as
 "disturbed" and leaves that alone, and so with every simulator it didn't start itself.
 
+The helper and the fixed copy, which the owner approved, stay byte for byte as they were, however a part ends. Only
+`remove` takes them away.
+
 It uses a separate copy of the app with invented data, posts nothing and merges nothing. The app's names come from
 [test] in the settings' second file, <settings>-turn.toml.
 """
 
 import argparse
 import contextlib
+import dataclasses
+import hashlib
 import http.server
 import json
 import os
@@ -51,7 +57,7 @@ HOME = Path.home()
 AREA = HOME / ".crewcontrol" / "xcode-test"         # the worker's copy of the app
 WORKER = AREA / "app"
 DERIVED = HOME / "Library/Developer/Xcode/DerivedData"
-PREVIEWS = HOME / "Library/Developer/Xcode/UserData/Previews/Simulator Devices"     # the previews' own simulators
+PREVIEWS = seat.PREVIEWS
 RESULTS = HERE.parent / ".local" / "xcode-test"
 SIMULATOR = "Crew Test Phone"
 FENCE, QUEUE = str(HERE / "fence"), str(HERE.parent / "scripts" / "heavy_run.py")
@@ -170,6 +176,62 @@ def number_in(picture):
     return sum(1 << (8 - bar) for bar in range(1, 9) if bars[bar])
 
 
+# more work for the compiler than Xcode can have done before. It's new each time, so no cache knows it
+
+def work():
+    new, lines = secrets.randbelow(10 ** 9), ["#if DEBUG", "  import Foundation", "", "  enum CrewWork {"]
+    for number in range(100):
+        lines.append(f"    static func work{number}(_ top: Int) -> [Int] {{ (0..<top).map {{ ($0 * {new + number} + {number}) % 97 }}"
+                     '.filter { $0 % 3 == 1 }.map { "\\($0)" }.compactMap { Int($0) } }')
+    return "\n".join([*lines, "  }", "#endif", ""])
+
+
+# what the owner approved, and what has to stay as it is
+
+def fingerprint(path):
+    """Changes with every byte, name and right in it."""
+    def line(one):
+        kind = "link" if one.is_symlink() else "folder" if one.is_dir() else "file"
+        inside = os.readlink(one).encode() if kind == "link" else b"" if kind == "folder" else one.read_bytes()
+        return f"{one.relative_to(path)}\0{kind}\0{one.lstat().st_mode:o}\0{hashlib.sha256(inside).hexdigest()}\n"
+    everything = [path, *(Path(folder) / name for folder, folders, files in os.walk(path) for name in (*folders, *files))]
+    return hashlib.sha256("".join(sorted(map(line, everything))).encode()).hexdigest()
+
+
+def approved(copy):
+    """{what: its fingerprint}"""
+    return {str(path): fingerprint(path) if path.exists() else "gone" for path in (copy.helper, copy.copy)}
+
+
+def set_aside(copy):
+    """A second copy of the fixed copy, which the test works in. It only counts once it's whole."""
+    new = copy.folder / "as-it-was.new"
+    shutil.rmtree(new, ignore_errors=True)
+    subprocess.run(["/bin/cp", "-Rpc", str(copy.copy), str(new)], check=True, capture_output=True, timeout=300)
+    if fingerprint(new) != fingerprint(copy.copy):
+        raise Stop("the fixed copy can't be set aside")
+    new.rename(copy.folder / "as-it-was")
+
+
+def empty(folder):
+    """The folder itself stays: it's the one that was approved."""
+    for one in folder.iterdir():
+        shutil.rmtree(one) if one.is_dir() and not one.is_symlink() else one.unlink()
+
+
+def bring_back(copy):
+    """The fixed copy as it was before the test. What was set aside goes only when that worked. Call it with the seat."""
+    aside = copy.folder / "as-it-was"
+    if not aside.exists():
+        return
+    copy.copy.mkdir(exist_ok=True)
+    empty(copy.copy)
+    subprocess.run(["/bin/cp", "-Rpc", f"{aside}/.", str(copy.copy)], check=True, capture_output=True, timeout=300)
+    copy.copy.chmod(aside.stat().st_mode & 0o7777)
+    if fingerprint(copy.copy) == fingerprint(aside):
+        shutil.rmtree(aside)
+
+
 # the record
 
 def said_by(*command, seconds=60):
@@ -259,7 +321,7 @@ def xcode_at_work(table, ours=(), older=()):
     return found
 
 
-def record(test):
+def record(test, copy):
     """What of this Mac has to be the same afterwards. Only names are written down, no contents."""
     table = heavy_run.processes()
     try:
@@ -278,6 +340,7 @@ def record(test):
         "background programs": sorted(line.split("\t")[-1] for line in said_by(*LAUNCHCTL, "list").splitlines()
                                       if "crewcontrol" in line),
         "crew folder": [name for name in names(HOME / ".crewcontrol") if name != "xcode"],
+        "Xcode's folder": [name for name in names(copy.folder) if name not in ("line", "turn.json")],     # the seat's own
         "build files": names(DERIVED), "previews": names(PREVIEWS),
         "app data": [f"{place}/{name}" for place in ("Containers", "Preferences", "Application Support", "Caches",
                                                      "HTTPStorages", "Saved Application State", "Group Containers")
@@ -376,6 +439,7 @@ class Test:
         self.word, self.phone, self.step = f"{BREAK_IN}{secrets.token_hex(4)}", None, None
         self.counted, self.already, self.older = {}, set(), set()
         self.looked, self.stopped, self.finishing = 0, False, False
+        self.approved, self.drawing, self.saved = {}, "before any picture", False
         self.listener = self.beside = self.awake = None
         self.prefix, self.began = self.test["page_prefix"], False
         self.out.mkdir(parents=True, mode=0o700)
@@ -423,7 +487,16 @@ class Test:
     # is it alone?
 
     def others(self):
-        return others_at_work(self.copy, self.test, self.word, self.phone)
+        """In words. A simulator with its name and what was going on, because Apple's service may have started it."""
+        found = others_at_work(self.copy, self.test, self.word, self.phone)
+        if not any(one.startswith("simulator ") for one in found):
+            return found
+        with contextlib.suppress(ValueError, KeyError, AttributeError):
+            for system, group in json.loads(said_by(*seat.XCRUN, "simctl", "list", "devices", "--json"))["devices"].items():
+                for one in group:
+                    found = [f"simulator {one['name']} ({system.split('.')[-1]}, {one['udid']}), {self.drawing}"
+                             if text == f"simulator {one['udid']}" else text for text in found]
+        return found
 
     def undisturbed(self, look=True):
         """Raises Disturbed when something heavy that isn't the test's turned up. Before everything that cleans up."""
@@ -526,30 +599,38 @@ class Test:
         return prepare.git(WORKER, "-c", "user.name=Crew test", "-c", "user.email=test@example.com", *command)
 
     def picture(self, device, page=None):
-        return self.ask("picture", self.turn, f"{self.prefix}{page or 'CrewNumber.swift'}", "--device", device)
+        what = f"a picture for {device} {json.dumps(self.table['devices'].get(device, {}))}"
+        self.drawing = f"which came on during {what}"
+        try:
+            return self.ask("picture", self.turn, f"{self.prefix}{page or 'CrewNumber.swift'}", "--device", device)
+        finally:
+            self.drawing = f"which came on after {what}"
 
     # setting up and taking away
 
     def set_up(self):
         """The door, the worker's copy, and the record from before. Raises Stop when something isn't as it has to be."""
         approve.check_files(self.copy)
-        if AREA.exists() or (self.copy.folder / "door.sock").exists():
+        if AREA.exists() or any((self.copy.folder / name).exists() for name in ("door.sock", "as-it-was")):
             raise Stop("something of an earlier test is still there. Run `undo` first")
         if approve.xcode_is_open():
             raise Stop("Xcode is open")
         if self.wait_until_free(3) is None:
             raise Stop("somebody has the seat")
         self.nothing_heavy()
-        before = record(self.test)
+        before = record(self.test, self.copy)
         if any(one.startswith(f"{SIMULATOR} ") for one in before["simulators"]):
             raise Stop(f"there is a simulator named {SIMULATOR} already. Run `undo` first")
         table = heavy_run.processes()
         self.already, self.older = set(xcode_at_work(table)), {row[0] for row in table}
+        self.approved = approved(self.copy)
         self.write_run()
         self.began = True       # only from here on is there something to undo
         (RESULTS / f"before-{self.part}.json").write_text(json.dumps(before, indent=2))
         self.found["before"], self.found["memory before"] = before, memory()
         self.awake = subprocess.Popen(["/usr/bin/caffeinate", "-ims", "-w", str(os.getpid())])
+        if self.part == 2:
+            set_aside(self.copy)
         source = Path(self.test["source"]).expanduser()
         AREA.mkdir(mode=0o700)
         prepare.git(source, "clone", "-q", "--no-hardlinks", "--no-checkout", str(source), str(WORKER))
@@ -581,7 +662,8 @@ class Test:
 
     def write_run(self):
         """What the undo needs to know the test's own things by, also after a crash."""
-        (RESULTS / f"run-{self.part}.json").write_text(json.dumps({"word": self.word, "simulator": self.phone}))
+        (RESULTS / f"run-{self.part}.json").write_text(json.dumps(
+            {"word": self.word, "simulator": self.phone, "approved": self.approved}))
 
     def spare(self):
         """Tell the watch and the clean-up what they may never stop in this test."""
@@ -614,18 +696,15 @@ class Test:
             self.mark("load", round(max(loads), 1), len(loads), None if self.found.get("disturbed") else max(loads) < 80)
 
     def keep_logs(self):
-        for source in (self.copy.folder / "turns.jsonl", self.copy.folder / "keeper.log"):
-            if source.exists():
-                shutil.copy(source, self.out)
-        if (self.copy.folder / "pictures").exists():
-            shutil.copytree(self.copy.folder / "pictures", self.out / "pictures", dirs_exist_ok=True)
+        save_logs(self.copy, self.out)
+        self.saved = True
 
     def take_away(self):
         found = self.others()
         if found:       # the undo only touches the test's own things, but the result doesn't count
             self.found.setdefault("disturbed", found)
         try:
-            self.left = undo(self.copy, self.test, self.part, everything=self.part == 2)
+            self.left = undo(self.copy, self.test, self.part, self.saved)
         finally:
             if self.listener:
                 self.listener.close()
@@ -635,12 +714,17 @@ class Test:
     def compare(self):
         left = getattr(self, "left", ["the undo didn't end"]) + [f"{name} (process {number})" for number, name in
                                                                  self.wait_until_gone(20).items()]
-        after, before = record(self.test), self.found["before"]
+        now = approved(self.copy)
+        self.found["kept"] = [f"{path}, {'byte for byte as before' if now[path] == was else '**changed**'}"
+                              for path, was in self.approved.items()]
+        self.judge("the helper and the fixed copy are kept, byte for byte", now == self.approved, "; ".join(self.found["kept"]))
+        after, before = record(self.test, self.copy), self.found["before"]
         self.found["after"], self.found["memory after"] = after, memory()
         differences = {name: {"gone": sorted(set(before[name]) - set(after[name])), "new": sorted(set(after[name]) - set(before[name]))}
                        for name in before if set(before[name]) != set(after[name])}
-        same = not differences and not left
-        self.judge("the Mac is as it was before", same, "" if same else json.dumps({**differences, "left": left}))
+        same = not differences and not left and now == self.approved
+        self.judge("the Mac is as it was before", same, "with the helper and the fixed copy, which are kept on purpose" if same
+                   else json.dumps({**differences, "left": left}))
         self.mark("same", f"{len(differences) + len(left)} differences", 1, None if self.found.get("disturbed") else same)
 
     def wait_until_gone(self, seconds=None):
@@ -671,7 +755,7 @@ class Test:
                 try:
                     step(self)
                     self.undisturbed()
-                except (Stop, KeyboardInterrupt):
+                except (Stop, KeyboardInterrupt, approve.Stopped, prepare.SettingsError):
                     raise
                 except Exception as error:      # one step that breaks doesn't hide the others
                     self.judge(f"the step `{step.__name__}` ran to its end", False, f"{type(error).__name__}: {error}")
@@ -719,6 +803,9 @@ def report(found, path):
              "## The agreed pass marks", ""]
     lines += [f"- {words[one['passed']]}: {one['says']}. Measured: {one['measured']}. Tries: {one['tries']}"
               for one in found["marks"].values()]
+    if found.get("disturbed"):
+        lines += ["", "## Disturbed by", ""] + [f"- {one}" for one in found["disturbed"]]
+    lines += ["", "## Kept on purpose", ""] + [f"- {one}" for one in found.get("kept") or ["nobody looked"]]
     lines += ["", "## Judged", ""]
     lines += [f"- {'**Disturbed, so not counted**' if one['passed'] is None else words[one['passed']]}: {one['what']}"
               f"{': ' + one['detail'] if one['detail'] else ''}" for one in found["judged"]]
@@ -730,8 +817,18 @@ def report(found, path):
     path.write_text("\n".join(lines) + "\n")
 
 
-def undo(copy, test, part, everything=False):
-    """Take away what the test added, and nothing else. Gives what couldn't be taken away. Asks for no password."""
+def save_logs(copy, out):
+    for name in ("turns.jsonl", "keeper.log"):
+        if (copy.folder / name).exists():
+            out.mkdir(parents=True, exist_ok=True)
+            shutil.copy(copy.folder / name, out)
+    if (copy.folder / "pictures").exists():
+        shutil.copytree(copy.folder / "pictures", out / "pictures", dirs_exist_ok=True)
+
+
+def undo(copy, test, part, saved=False):
+    """Take away what the test added, and nothing else. The helper stays, and the fixed copy is as it was before. Gives
+    what couldn't be taken away. saved: the pictures and logs are with the results already. Asks for no password."""
     left = []
     try:
         run = json.loads((RESULTS / f"run-{part}.json").read_text())
@@ -747,6 +844,10 @@ def undo(copy, test, part, everything=False):
             seat.clean(copy.folder)
         except seat.NotClean as error:
             left.append(str(error))
+        try:
+            bring_back(copy)
+        except (OSError, subprocess.SubprocessError) as error:
+            left.append(f"the fixed copy isn't back as it was: {error}")
         mine.close()
     else:
         left.append("somebody still has the seat")
@@ -781,16 +882,33 @@ def undo(copy, test, part, everything=False):
                 if f"{place}/{name}" not in before["app data"]:
                     path = HOME / "Library" / place / name
                     shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
-    for name in ("door.sock", "door.plist", "folders", "spared", "on", "turn.sock"):
+    if not saved:
+        save_logs(copy, RESULTS / f"{datetime.now():%Y-%m-%d-%H%M%S}-undone-part{part}")
+    for name in ("door.sock", "door.plist", "folders", "spared", "on", "turn.sock", "turns.jsonl", "keeper.log"):
         (copy.folder / name).unlink(missing_ok=True)
-    shutil.rmtree(AREA, ignore_errors=True)
-    if everything and not left:
-        shutil.rmtree(copy.folder, ignore_errors=True)
-    left += [str(path) for path in (AREA, *([copy.folder] if everything else [])) if path.exists()]
+    for path in (AREA, copy.folder / "pictures", copy.folder / "as-it-was.new", copy.folder / "fresh"):
+        shutil.rmtree(path, ignore_errors=True)
+    now = approved(copy) if run.get("approved") else {}
+    left += [f"{path} isn't as it was before" for path, was in (run.get("approved") or {}).items() if now[path] != was]
+    left += [str(path) for path in (AREA, copy.folder / "as-it-was") if path.exists()]
     if not left:        # a later undo would take what came since for the test's
         for name in ("before", "run"):
             (RESULTS / f"{name}-{part}.json").unlink(missing_ok=True)
     return left
+
+
+def remove(copy):
+    """The helper and the fixed copy too, with all of Xcode's folder. Only when somebody asks for exactly this."""
+    waiting = [name for part in PARTS for name in (f"before-{part}.json", f"run-{part}.json") if (RESULTS / name).exists()]
+    if waiting or any((copy.folder / name).exists() for name in ("as-it-was", "door.sock", "on")):
+        raise Stop("a test isn't undone yet, or the seat is switched on. Run `undo` first")
+    if not copy.folder.exists():
+        return
+    mine = seat.take(copy.folder, "taking everything away")
+    if not mine:
+        raise Stop("somebody has the seat")
+    with mine:
+        shutil.rmtree(copy.folder)
 
 
 def is_ours_to_stop(row, word):
@@ -1072,7 +1190,9 @@ def busy_with_a_build(self):
         if belongs_to(DERIVED / name, (self.copy.copy,)):
             shutil.rmtree(DERIVED / name, ignore_errors=True)
     self.start_turn()
+    (WORKER / self.test["page_folder"] / "CrewWork.swift").write_text(work())
     self.commit(self.number % 250 + 1)
+    self.drawing = "which came on during a build that was to be stopped"
     waiting = self.beginning(" ".join(map(quoted, (sys.executable, TURN, "picture", self.turn, f"{self.prefix}CrewNumber.swift",
                                                    "--device", "iphone"))))
     end = time.monotonic() + COMPILING
@@ -1120,6 +1240,8 @@ def stops(self):
                           json.dumps({"left": left, "was running": running, "seconds until all was gone": seconds, "said": why}))
         self.count("stops", good, f"{seconds} seconds")
     self.end_turn()
+    (WORKER / self.test["page_folder"] / "CrewWork.swift").unlink(missing_ok=True)
+    self.commit(self.number)
 
 
 def lived(pattern, seconds=40):
@@ -1263,8 +1385,13 @@ def copies(self):
                 shutil.rmtree(DERIVED / name, ignore_errors=True)
         started = time.monotonic()
         self.undisturbed()
-        shutil.rmtree(self.copy.copy)
-        prepare.make_copy(self.copy, WORKER, "HEAD")
+        empty(self.copy.copy)
+        fresh = dataclasses.replace(self.copy, folder=self.copy.folder / "fresh")
+        fresh.folder.mkdir()
+        prepare.make_copy(fresh, WORKER, "HEAD")
+        for one in fresh.copy.iterdir():
+            one.rename(self.copy.copy / one.name)
+        shutil.rmtree(fresh.folder)
         self.start_turn()
         said, _ = self.picture("iphone")
         times.append(round(time.monotonic() - started, 1) if "picture" in said else said.get("refused"))
@@ -1284,6 +1411,7 @@ def plan(settings):
 - the marks `on` and `folders`, pictures and logs in {copy.folder}
 - in part 2 also: a simulator named "{SIMULATOR}", a listener at 127.0.0.1:{test['port']}, Xcode's build files for the two
   copies, and what an app named {test['bundle_prefix']}.* saves
+It keeps these, byte for byte, however it ends: {copy.helper}, {copy.copy}. Only `remove` takes them away
 It would switch the seat on for: {copy.folder}, {AREA}
 It never stops anything in: {LIVE_CHECKS}, {', '.join(test['crew_folders'])}, and no simulator but its own
 It doesn't start while something heavy runs, and ends as "disturbed" when something heavy turns up
@@ -1296,8 +1424,7 @@ Devices: {', '.join(table['devices'])}. It would stop by itself after {HOURS} ho
             print("2. Puts in the door, the fence's list and the worker's copy")
         for step in steps:
             print(step.__doc__.splitlines()[0])
-        print("14. Undoes everything, the helper and its copy too, records again and compares" if part == 2 else
-              "    Undoes it, records again and compares. The helper and its copy stay for part 2")
+        print(f"{'14.' if part == 2 else '   '} Undoes it, records again and compares. The helper and its copy stay")
         print()
     print("Refused in part 1, each tried once:")
     for what, command in TRIES.items():
@@ -1309,7 +1436,7 @@ Devices: {', '.join(table['devices'])}. It would stop by itself after {HOURS} ho
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=("plan", "part1", "part2", "undo"))
+    parser.add_argument("what", choices=("plan", "part1", "part2", "undo", "remove"))
     parser.add_argument("settings")
     args = parser.parse_args(argv)
     try:
@@ -1322,6 +1449,10 @@ def main(argv=None):
             left = [one for part in parts for one in undo(copy, test, part)]
             print("\n".join(["Still there:", *left]) if left else "Everything of the test is gone, but for the helper and its copy.")
             return 1 if left else 0
+        if args.what == "remove":
+            remove(load(args.settings)[0])
+            print("The helper and the fixed copy are gone. Apple's two approvals end by themselves.")
+            return 0
         part = int(args.what[-1])
         mark = RESULTS / "part1-passed"
         if part == 1:

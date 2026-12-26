@@ -368,6 +368,8 @@ class Turn:
             time.sleep(0.25)
         if mine or not killed:
             try:
+                if self.watch:
+                    self.watch.note_previews()      # one that came on since its last look
                 seat.clean(self.copy.folder, self.folders)
                 left = None
             except seat.NotClean as error:

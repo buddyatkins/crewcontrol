@@ -240,6 +240,45 @@ class Watching(Programs):
         self.assertIsNone(ours.poll())
         self.assertIsNone(owners.poll())
 
+    def test_the_previews_simulators_of_a_turn_are_shut_down_and_no_others(self):
+        self.folder.mkdir()
+        old, new, ran = DEVICE, DEVICE.replace("0F", "AB"), []
+
+        def row(number, device):
+            return number, 1, "launchd_sim", f"launchd_sim {seat.PREVIEWS}/{device}/data/var/run/launchd_bootstrap.plist"
+        base = [(1, 0, "launchd", "/sbin/launchd"), row(5, old)]
+
+        def xcrun(*command, **_):
+            ran.append(command)
+            table[:] = [one for one in table if command[-1] not in one[3]]
+        apps = {"Xcode": (8, 1, "Xcode", f"{seat.XCODE}Contents/MacOS/Xcode"), "Simulator": (8, 1, "Simulator", "Simulator")}
+        for app in (None, *apps):
+            for opened in ("before", "after") if app else ("never",):       # it came on, or it is to be cleaned up
+                table, ran[:] = list(base), []
+                with mock.patch.object(heavy_run, "processes", lambda: list(table)), mock.patch.object(seat, "xcrun", xcrun):
+                    seat.note(self.folder)
+                    watch = seat.Watch(self.folder, [], knows=True)
+                    table.append(row(6, new))
+                    if opened == "before":
+                        table.append(apps[app])
+                    watch.look()
+                    if opened == "after":
+                        table.append(apps[app])
+                    watch.note_previews()
+                    seat.clean(self.folder)
+                self.assertEqual(ran, [] if app else [("simctl", "--set", str(seat.PREVIEWS), "shutdown", new)], (app, opened))
+                self.assertIn(row(5, old), table)
+                self.assertNotIn("previews", seat.noted(self.folder))
+
+    def test_a_killed_turns_previews_are_shut_down_by_the_next_one(self):
+        self.folder.mkdir()
+        table = [(1, 0, "launchd", "/sbin/launchd"), (6, 1, "launchd_sim", f"launchd_sim {seat.PREVIEWS}/{DEVICE}/data")]
+        with mock.patch.object(heavy_run, "processes", lambda: list(table)), \
+                mock.patch.object(seat, "xcrun", lambda *command, **_: table.pop()):
+            seat.note(self.folder, devices=["other"], previews=[DEVICE])
+            seat.clean(self.folder)
+        self.assertEqual(len(table), 1)
+
     def test_what_the_short_test_spares_is_never_stopped(self):
         """Not by the watch and not by the clean-up: a build in a spared folder, and a simulator that isn't the test's."""
         live = self.folder / "local-checks"

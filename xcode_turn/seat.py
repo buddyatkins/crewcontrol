@@ -33,6 +33,7 @@ TOOLS = {"xcodebuild", "simctl", "mcpbridge", "mcp-server"}
 ONLY_TELLS = re.compile(r"\s-(version|help|list|showsdks|usage|license|find|find-library)\b")     # xcodebuild, without building
 STATUS = re.compile(r"\s(status|show-logs|list|help|--help|-h)(\s|$)")          # the other tools
 DEVICE = re.compile(r"/CoreSimulator/Devices/([0-9A-F-]{36})/")
+PREVIEWS = Path.home() / "Library/Developer/Xcode/UserData/Previews/Simulator Devices"      # the previews' own simulators
 
 
 class NotClean(Exception):
@@ -166,6 +167,18 @@ def devices(table):
             if program == "launchd_sim" and (found := DEVICE.search(command))}
 
 
+def previews(table):
+    """The previews' own simulators that are on now."""
+    found = re.compile(re.escape(f"{PREVIEWS}/") + r"([0-9A-F-]{36})(/|\s|$)")
+    return {one[1] for _, _, program, command in table if program == "launchd_sim" and (one := found.search(command))}
+
+
+def somebody_looks(table):
+    """Whether Xcode or the Simulator app is open. Then a simulator of the previews may be the owner's."""
+    app = re.compile(re.escape(f"{XCODE}Contents/MacOS/Xcode") + r"(\s|$)")
+    return any(program == "Simulator" or app.match(command) for _, _, program, command in table)
+
+
 def crew_folders(folder=FOLDER):
     """Where the crew's agents work: its own folder, and what the file `folders` beside the seat lists. Not all of
     Orca's workspaces, because the owner works there too. A seat somewhere else is a test's, and sees only itself."""
@@ -233,8 +246,16 @@ def noted(folder):
         return {}
 
 
+def note_more(folder, name, devices):
+    """Add simulators to what is noted."""
+    known = noted(folder)
+    if set(devices) - set(known.get(name, [])):
+        note(folder, **{**known, name: sorted({*known.get(name, []), *devices})})
+
+
 def left_over(folder, folders):
-    """(processes, whether Apple's service runs, simulators): what an ended turn left running. For whoever has the seat."""
+    """(processes, whether Apple's service runs, simulators, the previews' simulators): what an ended turn left running.
+    For whoever has the seat."""
     table = heavy_run.processes()
     if not table:
         raise NotClean("this Mac doesn't say what is running, so nobody can be sure to be alone")
@@ -245,7 +266,13 @@ def left_over(folder, folders):
     copy = in_folders([row for row in others if row[3].startswith(XCODE)], [Path(folder) / "copy"])
     service = Path(folder) == FOLDER and any(row[2] == SERVICE and living(row[0]) for row in others)
     booted = devices(table) & set(noted(folder).get("devices", []))
-    return sorted({row[0] for row in tools + copy}), service, sorted(booted)
+    drawn = set() if somebody_looks(table) else previews(table) & set(noted(folder).get("previews", []))
+    return sorted({row[0] for row in tools + copy}), service, sorted(booted), sorted(drawn)
+
+
+def in_words(processes, service, booted, drawn):
+    return ", ".join([f"process {process}" for process in processes] + ["Apple's service"] * service
+                     + [f"simulator {device}" for device in booted] + [f"the previews' simulator {device}" for device in drawn])
 
 
 def xcrun(*command, seconds=60):
@@ -257,24 +284,22 @@ def clean(folder, folders=None, say=None):
     """Stop what an earlier turn left, and be sure it's gone. Call it with the seat, before and after using it."""
     folders = crew_folders(folder) if folders is None else folders
     for _ in range(3):
-        processes, service, booted = left_over(folder, folders)
-        if not (processes or service or booted):
+        processes, service, booted, drawn = left = left_over(folder, folders)
+        if not any(left):
             note(folder)
             return
         if say:
-            say("cleaning up what an earlier turn left: " + ", ".join(
-                [f"process {process}" for process in processes] + ["Apple's service"] * service
-                + [f"simulator {device}" for device in booted]))
+            say(f"cleaning up what an earlier turn left: {in_words(*left)}")
         if service:
             xcrun("mcp-server", "stop")
         for device in booted:
             xcrun("simctl", "shutdown", device)
+        for device in drawn:        # after the service, or it could start them again
+            xcrun("simctl", "--set", str(PREVIEWS), "shutdown", device)
         stop(processes)
-    processes, service, booted = left_over(folder, folders)
-    if processes or service or booted:
-        raise NotClean("something of an earlier turn doesn't end: " + ", ".join(
-            [f"process {process}" for process in processes] + ["Apple's service"] * service
-            + [f"simulator {device}" for device in booted]))
+    left = left_over(folder, folders)
+    if any(left):
+        raise NotClean(f"something of an earlier turn doesn't end: {in_words(*left)}")
     note(folder)
 
 
@@ -287,7 +312,8 @@ class Watch:
         so there they are only written down."""
         self.folder, self.roots, self.knows, self.open = Path(folder), roots, knows, 0
         self.folders = crew_folders(folder) if folders is None else folders
-        self.before = devices(heavy_run.processes())
+        table = heavy_run.processes()
+        self.before, self.previews_before = devices(table), previews(table)
         self.seen, self.told = set(), set()
 
     def look(self):
@@ -295,6 +321,7 @@ class Watch:
         table = heavy_run.processes()
         if not table:
             return []
+        self.note_previews(table)
         ours = {row[0] for root in self.roots for row in heavy_run.started_by(root, table)}
         others = [row for row in table if row[0] not in ours and uses_xcode(row)]
         crew = crews(others, self.folders, self.folder)
@@ -308,6 +335,13 @@ class Watch:
                 found.append((f"{row[2]} (process {row[0]}) outside the crew's folders", False))
         return found + self.simulators(table)
 
+    def note_previews(self, table=None):
+        """Write down the previews' simulators that came on since this began, for the clean-up. Call it once more right
+        before that. One that was on before is never noted, and none while Xcode or the Simulator app is open."""
+        table = heavy_run.processes() if table is None else table
+        if not somebody_looks(table):
+            note_more(self.folder, "previews", previews(table) - self.previews_before)
+
     def simulators(self, table):
         """New ones are written down for the clean-up. A stranger is shut down, but never with the Simulator app
         open: then it may be the owner's."""
@@ -316,14 +350,13 @@ class Watch:
         if test:
             self.seen |= new
             mine = new & set(test["simulators"])
-            if mine:
-                note(self.folder, devices=sorted(set(noted(self.folder).get("devices", [])) | mine))
+            note_more(self.folder, "devices", mine)
             return [(f"simulator {device}, which isn't the test's", False) for device in sorted(new - mine)]
         by_owner = any(program == "Simulator" for _, _, program, _ in table)
         ours = not self.knows or time.monotonic() < self.open
         self.seen |= new
         if new and (ours or not by_owner):
-            note(self.folder, devices=sorted(set(noted(self.folder).get("devices", [])) | new))
+            note_more(self.folder, "devices", new)
         if ours:
             return []
         for device in new:
