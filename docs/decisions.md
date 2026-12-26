@@ -1611,7 +1611,7 @@ Limits: GitHub runs the tests on Linux only. The tests about Xcode run on the ow
 Affects: `scripts/release.py`, `.github/workflows/`, `scripts/update.py`, AGENTS.md, SETUP.md, runbook.md, design.md, design.html.
 
 ### D-099 · An update of the crew's rules doesn't take the staging slot
-Proposed · 2026-12-26 · waiting for the owner
+Accepted · 2026-12-26 · owner
 
 A pull request into staging takes no slot, and is finished once it's merged, when both are true:
 
