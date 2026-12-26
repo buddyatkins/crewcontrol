@@ -1291,6 +1291,25 @@ The Reviewer takes a reader's model from what `check` prints, not from the profi
 
 Affects: `crewcontrol.py`, `xcode_turn/switch.py`, `examples/profile.toml`, the Reviewer's soul, policy.md, design.md. Changes D-084 and D-086.
 
+### D-088 · Work held on purpose is paused, not stale
+Accepted · 2026-12-26 · owner
+
+The Project Manager or the Product Owner can put work on hold, with a reason and a time to look again. Crew view shows it as **Paused**, in a calm color, with the reason and since when. It's in no list of stale work, the roll call and the review sweep leave it alone, and the time on hold doesn't count as time without progress.
+
+- **What it covers:** named tickets, one feature or the whole project. Three ledger lines, `hold_started`, `hold_extended` and `hold_ended`, written only by `scripts/hold.py`.
+- **Who:** the Project Manager for tickets and features, the Product Owner for ideas too, and for the whole project only on the owner's own words. Only whoever set a hold, or the Product Owner, changes it. It isn't a crew state: stopping and starting the crew stays with the owner's words (D-045).
+- **It can't be forgotten.** Each hold runs 24 hours at most before it needs extending. Past its time, the page says "overdue" and the roll call wakes whoever set it. Two hours later it covers nothing, and the work counts as usual.
+- **What it never covers:** an incident and its quick fix, a question for the owner, cancelling, a release that is already going live and what follows it, and a worker that is still busy. Everything else beside it is judged as usual.
+- A ticket that hasn't started waits behind a held one of the same idea, for a day at most, as it does behind one that waits for the owner.
+
+Why: the crew held work on purpose, but nothing recorded it. So the page called it stale, in red, and the roll call kept waking bots about it. Stretching the time before something counts as stale would have hidden work that is really stuck.
+
+The policy doesn't enforce a hold: the bots keep to it by their instructions.
+
+Not proven yet: that the live bots record a hold each time, and end it (T21).
+
+Affects: `scripts/hold.py`, `ledger.py`, `roll_call.py`, `review_waiting.py`, crew view, the Product Owner's, Project Manager's, Builder's and Architect's souls, `roll-call.md`, design.md, design.html, runbook.md. Changes D-043.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
@@ -1315,6 +1334,7 @@ Affects: `crewcontrol.py`, `xcode_turn/switch.py`, `examples/profile.toml`, the 
 | T18 | With two ideas being planned at once, does each message reach the right Architect chat? | Not run | |
 | T19 | With several builders at once, does each version get one full check, do app builds stay in the queue, and does the load stay below the limit? | Partly. On the first day a review ran two simulators in one run, and the load reached about 1,000. Corrected in D-079, not tried again yet. | 2026-12-25 |
 | T20 | With sides, how long does a ticket's check take, and how often does the whole feature fail on a side its tickets didn't run? | Not run | |
+| T21 | When work has to wait on purpose, does the bot record a hold, end it, and have the work carried on? | Not run | |
 
 ## Reviews before the first live run
 

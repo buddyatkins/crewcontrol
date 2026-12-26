@@ -5,7 +5,8 @@
 
 The precheck for the Reviewer's 30-minute sweep. Exits 0 (wake the Reviewer)
 when something is waiting, 1 when nothing is, and always 1 while the crew is
-stopped or the project is paused. Cancelled work isn't listed. Neither is a
+stopped or the project is paused. Cancelled work and work on hold (hold.py)
+aren't listed. Neither is a
 version whose checks fail or still run, unless its review was asked for. If it can't tell, it exits 0, so a broken
 check is noticed instead of quietly switching the sweep off.
 """
@@ -19,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol  # noqa: E402
+import hold  # noqa: E402
 import ledger  # noqa: E402
 import snapshot  # noqa: E402
 
@@ -27,9 +29,9 @@ ABANDONED = timedelta(minutes=60)    # a review started this long ago with no ve
 FIELDS = "number,title,body,headRefOid,headRefName,baseRefName,isDraft,updatedAt"
 
 
-def is_cancelled(pr, events, branches):
-    """Does this pull request belong to a ticket or a design that was cancelled? Taking the design out of
-    staging still needs a review, and so does the live app's quick fix. Same rules as the policy."""
+def left_alone(pr, events, branches, now):
+    """Does this pull request belong to a ticket or a design that was cancelled, or that is on hold? Taking the
+    design out of staging still needs a review, and so does the live app's quick fix. Same rules as the policy."""
     head, base = pr["headRefName"], pr["baseRefName"]
     title, body = pr.get("title") or "", pr.get("body") or ""
     if snapshot.titled_take_out({"number": pr["number"], "title": title, "body": body, "base": base,
@@ -41,9 +43,11 @@ def is_cancelled(pr, events, branches):
     ticket = board.tickets.get(key, {})
     if key in snapshot.cancelled_tickets(events):
         return True
+    slug = snapshot.branch_design(branches, base, head) or ticket.get("design")
+    if (key in board.tickets or base != branches.production) and key not in hold.urgent(events) and hold.on(hold.read(events, now), slug, key, now):
+        return True
     if ticket.get("quick_fix"):
         return False
-    slug = snapshot.branch_design(branches, base, head) or ticket.get("design")
     return snapshot.design_states(events).get(slug, snapshot.NEW_DESIGN)["cancelled"]
 
 
@@ -81,7 +85,7 @@ def waiting(prs, events, branches, now):
             and (pr["headRefName"], pr["baseRefName"]) not in already_reviewed
             and now - crewcontrol.parse_time(pr["updatedAt"], "updatedAt") >= SETTLE
             and (pr["number"], pr["headRefOid"]) not in handled
-            and not is_cancelled(pr, events, branches)]
+            and not left_alone(pr, events, branches, now)]
 
 
 def main(argv=None):

@@ -3,9 +3,9 @@
    The style sheets read them as --name, the drawings as theme.name. */
 const MORE={
   light:{chip:'#e6eaf0',panel:'#ffffff',rule:'#dce1e9',ring:'#d5dbe4',goSoft:'#d3e8e0',goInk:'#1f5a49',stop:'#b23b2e',stopInk:'#9b2b20',stopSoft:'#f6ddd8',onStop:'#ffffff',undone:'#cf9a92',
-    backInk:'#5f4a99',planInk:'#2f5a92',planSoft:'#d9e5f4',freshInk:'#5b6112',freshSoft:'#e8ebc6',backSoft:'#e5dff3',tip:'#242b3c',onTip:'#f7f9fb'},
+    backInk:'#5f4a99',planInk:'#2f5a92',planSoft:'#d9e5f4',freshInk:'#5b6112',freshSoft:'#e8ebc6',backSoft:'#e5dff3',tip:'#242b3c',onTip:'#f7f9fb',pauseSoft:'#d6e6ea',pauseInk:'#24525f'},
   dark:{chip:'#3a3c43',panel:'#34363c',rule:'#3d3f46',ring:'#45474f',goSoft:'#2f4f45',goInk:'#a9d8c6',stop:'#b8473a',stopInk:'#f0958a',stopSoft:'#54302d',onStop:'#ffffff',undone:'#8f5f59',
-    backInk:'#b9abe0',planInk:'#9cbbe2',planSoft:'#33445a',freshInk:'#c4c98e',freshSoft:'#474a2b',backSoft:'#433c59',tip:'#e6e2d8',onTip:'#292a2f'}};
+    backInk:'#b9abe0',planInk:'#9cbbe2',planSoft:'#33445a',freshInk:'#c4c98e',freshSoft:'#474a2b',backSoft:'#433c59',tip:'#e6e2d8',onTip:'#292a2f',pauseSoft:'#2b454d',pauseInk:'#a9d3de'}};
 const theme={}, nightfall=matchMedia('(prefers-color-scheme:dark)');
 /* On a phone or another computer, chats can't be opened: they are in Orca, on the crew's Mac */
 const afar=/^http/.test(location.protocol)&&!/^(127\.0\.0\.1|localhost)$/.test(location.hostname); document.documentElement.classList.toggle('afar',afar);

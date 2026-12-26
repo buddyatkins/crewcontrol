@@ -62,12 +62,13 @@ Under the title it says how far the review is, such as "Checking 2 claims". A re
 
 Point at one to see which it is. Not every change needs all five.
 
-## Working, quiet, stale
+## Working, quiet, paused, stale
 
 | | |
 |---|---|
 | Working | Someone is busy with it now |
 | Quiet | No sign of life for 10 minutes. That can be fine, such as during a long test. |
+| Paused | The crew holds it on purpose. The page says why and since when. "Overdue" means it takes longer than planned, and whoever paused it is reminded. Two hours later it counts as usual again. |
 | Stale | It has taken too long without progress. The crew chases it by itself. You can open the chat to see why. |
 
 Work that waits for you, for its turn or for other work is none of these. The page says what it waits for. While the crew is stopped, nothing is stale.

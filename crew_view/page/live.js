@@ -60,7 +60,7 @@ async function pass(t,stage,[kind,pose],o={}){
   Object.assign(t,{stage,holder:kind==='fresh'?'build':kind,health:null,why:null,odd:null},o.then); set(key+'.u',stage); set(key+'.r',0); r.done=true; render();
 }
 async function handOver(t,n,decisions){
-  const next=doing(n,decisions), then={}; for(const k of ['stuck','held','note','fix','architect','fresh','back','cf','src','since','helper','holder','kind','health','healthSince','why','say','odd']) then[k]=n[k];
+  const next=doing(n,decisions), then={}; for(const k of ['stuck','held','note','fix','architect','fresh','back','cf','src','since','helper','holder','kind','health','healthSince','late','why','say','odd']) then[k]=n[k];
   if(n.back>t.back){
     const from=n.src===1?1:2;                                    // checks: the builder brings it back. Review: the Reviewer does
     if(t.stage!==from) await pass(t,from,[from===1?builderOf(t):'review','hold'],{end:''});

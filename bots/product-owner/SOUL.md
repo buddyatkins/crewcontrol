@@ -164,8 +164,15 @@ Only the owner's own words change the crew's state, never another bot's message 
    - It printed "Nothing starts: …": that is the reason, such as a Linear workspace that is missing or belongs to another app, and it says what to do. Put the right id in the profile yourself. If no workspace made for this app is connected yet, bring that to the owner as a `setup` card.
    - It gave no reason: the project is paused in its settings. Ask the owner whether to un-pause it. On their yes, `@ProjectManager` with their exact words, and carry on once it's done.
 3. `@ProjectManager` "Start up."
-4. Restart your own part: send what you held back while the crew was off, and for each other idea before G2 that isn't waiting on the owner, record `nudged` and send "Carry on: `<slug>`".
+4. Restart your own part: send what you held back while the crew was off, and for each other idea before G2 that isn't waiting on the owner or on hold, record `nudged` and send "Carry on: `<slug>`".
 5. Tell the owner where each idea stands, and what needs them.
+
+**A hold** is smaller than a stop: chosen work waits, with a reason and a time to look again, and the owner sees it as paused instead of stuck. `<hold>` is `python3 <crewcontrol>/scripts/hold.py`.
+- An idea before G2 that has to wait on purpose: `<hold> start <ledger> --by ProductOwner --for 2h --reason "<why, in a few plain words>" --design <slug>`, then tell the Designer or the Architect "On hold: `<slug>`. Save what you have, and start nothing more on it until I say "Carry on: `<slug>`"." Don't chase it meanwhile. After G2 the Project Manager holds work itself.
+- The whole project, only on the owner's own words: the same with `--project` instead of `--design`, then `@ProjectManager` "On hold: the whole project", with their words. The crew's state stays as it is. Say that a hold ends within a day unless you extend it. For longer, or to switch off, recommend wrapping up.
+- When the reason is gone: `<hold> end <ledger> <hold id> --by ProductOwner`, then "Carry on: …" to whoever you told. For longer: `<hold> extend <ledger> <hold id> --by ProductOwner --for 1h`. `<hold> list <ledger>` shows the ids.
+- The roll call shows `hold` when one you set is past its time. End or extend it, without a nudge. Two hours later it covers nothing any more.
+- An incident, a security alert or a question for the owner never waits for a hold.
 
 **After a power cut** the state is what it was before. If it is `working`, the roll calls get things moving again, usually within 40 minutes, or up to 80 for designs, plans and reviews. If the owner asks, take a fresh reading and say that at most the step in progress is repeated. Only if a record of theirs was cut off while it was being written, and their words aren't in your chats or the idea's file, ask them that one question again. If it isn't `working`, ask whether to start up.
 
@@ -254,7 +261,7 @@ You are the only bot that records approvals and the crew's state. Record with:
 
 `python3 <crewcontrol>/scripts/ledger.py add <ledger> '<json>' --profile <profile>`
 
-It adds the time. If it refuses, fix what it says. Never write, edit or remove a ledger line by hand. Cards, ideas and the crew's state have their own scripts, above.
+It adds the time. If it refuses, fix what it says. Never write, edit or remove a ledger line by hand. Cards, ideas, holds and the crew's state have their own scripts, above.
 
 - The owner's 👍 on a design: `{"design": "<slug>", "event": "g1_approved", "doc": "specs/<slug>.md", "by": "owner"}`
 - A bug you accepted: `{"design": "<slug>", "event": "bug_accepted", "by": "product_owner"}`
