@@ -1079,6 +1079,125 @@ Not proven yet: a real iPhone, and Tailscale. The Project view has no phone layo
 
 Affects: `crew-view`, `crew_view/`, AGENTS.md, README.md, the runbook, design.md Oversight and the Product Owner's soul. Extends D-060.
 
+### D-081 · One agent at a time in Xcode, held by five layers
+Accepted, being built · 2026-12-25 · owner
+
+Only one agent on this Mac may use Xcode at a time, whatever the app or the crew: Apple's agent service, an app build, a simulator or the Mac app. The owner asked for a rule that is as strict as this Mac allows, saw what it can't do, and chose it: "go with the strict one-agent rule".
+
+- **The seat.** One lock for the whole Mac. macOS holds it, so it's free again when its holder crashes. Every turn starts and ends by looking for work that was left behind.
+- **The line.** A check that a merge waits for goes first, then a fix, then new screen work.
+- **The helper.** A small compiled program, and the only one Apple's service gets an approval for. It takes the seat itself, starts nothing but Apple's connection, and lets through only a list of tools for one fixed copy of the app. That copy has a name and a server address of its own, compiled into the helper, so a picture never comes from the owner's app or its server.
+- **The fence.** A macOS rule around an agent's shell commands. Xcode's tools can't be started inside it, not from a script either. Nor can `open`, `launchctl` and `osascript`, which would start something outside it.
+- **The door.** Allowed work is handed to a small program outside the fence, which runs it through the queue.
+- **The watch.** While somebody has the seat, app builds and simulators in the crew's folders that don't belong to it are stopped and reported. With the Simulator app or Xcode open, a new simulator may be the owner's. Then it stays on, and the watch says so. If it was the crew's own after all, it stays on for good and takes memory. One that was surely the crew's stays in the list, and is shut down once both apps are closed.
+- **The order of the locks is fixed:** the seat, then the app's turn, then a place in the queue. So no two runs wait for each other.
+
+What it can't do, and the owner accepted: something started outside the fence, through a new Orca terminal, can run for up to 5 seconds before the watch stops it. An agent that goes round it on purpose isn't stopped by this either.
+
+**Build plug-ins, for the test.** Apple's service doesn't build an app with a package plug-in until the owner has trusted that plug-in in Xcode, and nobody else may decide that. So `xcode_turn/ready_made.py` lets the app's normal build make the code, puts it into the fixed copy as ordinary files and takes the plug-in out of that copy. The app itself stays as it is. It's enough for the short test only: an agent's own commit would bring the plug-in back.
+
+**The previews' simulators stay.** Apple's service makes a simulator of its own for each kind of device, and its first start is slow and heavy. So those the crew's turns made are kept, switched off, and remembered in the crew's folder. The short test's own simulator stays in the same way. `turn.py remove-simulators` deletes exactly those. In the short test one uncounted picture for each kind of device comes first. The load of that first start stands on its own line in the report, and the limit of 80 counts for everything else.
+
+**One heavy thing after the other.** A turn waits until the load is below 20, for at most 5 minutes. Before its first build, the turn waits until Apple's service has read the project, for at most a minute. The service has no answer for that, so the turn looks at two things: whether the app's packages are there, and whether the service has had nothing to do for 3 seconds. When the app has to be built from nothing, it's built before a simulator of the previews starts. A turn's first build that fails is tried once more, after at least 10 seconds of the same wait. The answer and the report say that there were two tries. The report also says how long all these waits took, because that's their price in real work.
+
+**A turn chooses the app's scheme, and reads back that it's chosen.** The fixed copy has no saved choice, so Apple's service picks one by itself. In the test of 2026-12-26 it picked a wrong one, very likely a package's, and no page of that turn could be drawn. When the scheme can't be chosen or read back, the turn doesn't begin, and it says why. A page that is refused because of the scheme says so in the test's report.
+
+**Two programs never fetch the app's packages at once.** The question for the build settings fetches them, and so does Apple's service while it reads the project. In the same test they broke each other's. So a turn asks for the build settings only when the service is ready. When it isn't after a minute, nothing is drawn, and the agent asks again.
+
+**Two simulators never start at once, and each start waits for a calm Mac.** The previews' iPhone and iPad may stay on together. The simulator that the app is tried in runs without the others: the turn first switches off those it started itself, and never anybody else's, nor one that was on before the turn. The reason is the test of 2026-12-26. With the two of the previews on, the load was about 8 to 13, but starting a third one beside them took it to 108. Strictly one at a time was the other choice. Then every change between iPhone and iPad pictures would have cost an estimated 60 to 90 seconds.
+
+**Xcode's small programs end with the turn.** Some, such as `ibtoold`, go into the background and outlive a build that was stopped. The clean-up ends those that the turn started. The proof is macOS's own mark of who started a program, or that macOS holds the turn's own service responsible for it and it began while that service ran. One that can't be proven stays, and so do all of them while Xcode is open or somebody else builds. The clean-up looks a second time after a second, and the next turn's clean-up once more.
+
+**DeviceHub is closed after a turn,** Apple's window with the simulators, which its service opens by itself. That happens only when macOS says that the turn's own service opened it. One that was open before stays, and so does one while Xcode is open. It's only asked to quit, never forced. While it doesn't quit, it's named as left over and the next turn doesn't begin.
+
+**The watch asks macOS itself what runs.** It used the program `ps`, and on a very busy Mac that alone took up to 12 seconds, so the 5 seconds couldn't be kept. Measured side by side for 150 seconds with first starts of simulators and a load of up to 91: at most 2.0 seconds between two looks, against 5.3 with `ps`. An empty answer from macOS counts as a look that didn't happen, not as a quiet Mac, and without a list no turn begins.
+
+**What Apple's service starts for a turn belongs to the turn,** but only when its number proves it: the one real service, started by macOS during this turn, started it in or for the fixed copy, while a request of the turn was open and nobody else was connected. Two agents connected to the service at the same moment can't be told apart there, so everything it newly starts then counts as a stranger's and is stopped.
+
+**The test stops a turn in the middle of its own build.** Apple's service starts compilers of its own while it reads the project. So a stop counts only after the turn has asked for its build, and with a compiler that began after that.
+
+**A pass mark needs a smallest number of tries.** With fewer it's "not measured", unless what was seen is enough to fail it.
+
+**Not every page can be drawn.** Apple's service rewrites a page for its preview. A button that is handed a function by its name, as in `Button("Go", action: go)`, then doesn't compile, and whether a picture still comes is a race. `Button("Go") { go() }` works.
+
+Rejected:
+- **Only a rule in the instructions.** D-077's queue was got round on its first day (D-079).
+- **The seat without the fence.** Simpler, but any script could start a build for some seconds.
+- **A second Mac or a virtual machine.** The only real wall, at the price of money or memory.
+- **A hook that rewrites commands, or Claude's own sandbox.** The block list would judge the rewritten command, and an agent can run a command again outside that sandbox.
+
+Not proven yet: everything about Apple's service, and the fence around a real worker. A short test on a separate copy of an app comes first. Nothing of this is switched on before the owner has seen its result, and the instructions and design.md change only then.
+
+Affects: `xcode_turn/`, `heavy_run.py`, `local_checks.py`. Extends D-077 and D-079. From I-057.
+
+### D-082 · Screens first: work without a screen needs no Xcode, and the owner sees a rough page early
+Accepted, as a trial for one feature · 2026-12-25 · owner
+
+Hidden parts used to be built first and the screen last, so the owner waited hours for something to look at. For one feature the crew now works the other way round, by rules in one file, `bots/shared/screens-first.md`. One line in the app's project facts switches them on, and taking it out switches them off.
+
+- **A mark on each ticket:** "Xcode: no" or "Xcode: yes, for …", in the ticket, the plan and the ledger (`ticket_marked`). The seat asks the ledger. A ticket marked no doesn't get in, for its building or its review. Nor does one without a mark, once its idea has any. An idea without marks works as before, one agent at a time.
+- **Nobody gets the seat without saying for what,** once the file `marks` lies beside it: `--ticket`, or `--feature` for the review of a whole feature.
+- **The check goes by the changed files, not by the mark** (D-079). An app's facts can say which sides need Xcode, and which side includes another. Two sides without Xcode, or the contract with them, get everything but the screens. A forgotten word means "needs Xcode". **This counts for every feature of that app,** not only for the trial's: a ticket that changes nothing for a screen gets no app build before it's merged into its feature branch. The owner asked for all of the app's open tickets to be split this way. A whole feature, whatever its name, always gets everything on its way to staging.
+- **The full check takes the seat first,** then the app's turn, then a place in the queue. A check without a screen waits for none of the first.
+- **One worker builds a whole screen,** a rough page with invented data first, then in normal-sized steps with a review each.
+- **An early look is a plain message with pictures.** It's recorded, but every reader of the ledger passes over it: it's no approval, no sign of progress and no answer to a card.
+- **What stays:** the independent readers, every limit, the protection of private data, and everything on the whole feature before staging.
+
+The price: a contract or shared-code change that breaks the app shows up in the next ticket with Xcode, or on the whole feature.
+
+**Switching it on,** in this order, at a quiet moment:
+1. The app's facts with the new words. From then on its checks take the seat.
+2. The strict rule of D-081, all in one step: the files `on` and `marks` beside the seat, and this line in `worker.md` and in the Reviewer's instructions, which still say `--exclusive` for a simulator: "With the seat on, an app build, a simulator or the Mac app takes `--xcode --ticket <KEY>` instead of `--exclusive`." Without the facts from step 1, every check that builds the app is stopped. Without the line, so is work outside the trial.
+3. The line in the app's project facts that names the rules.
+
+**Undoing it,** in this order:
+1. The line in the project facts.
+2. The files `marks` and `on`, together with the line in `worker.md` and the Reviewer's instructions.
+3. The old facts. With `on` still there, the app's checks would be stopped and "couldn't run".
+4. Only then an older `local_checks.py`, which refuses the new words.
+
+`ledger.ASIDE` and what reads it stay for good, in `ledger.py`, `roll_call.py` and crew view: older code takes the lines `ticket_marked` and `early_look` for progress, so a stalled idea looks busy and an answer of the owner that nobody acted on disappears.
+
+Rejected:
+- **An early look as a card.** An open card says that the owner has something to do.
+- **The mark decides the check.** A wrong word would skip tests without anybody noticing.
+- **New rules in every bot's instructions at once.** The trial has to show first that they help.
+
+Not proven yet: whether one Orca worker can take several tickets in a row, and all of it on a real feature. `scripts/screens_report.py` gives the numbers.
+
+Affects: `local_checks.py`, `take_over.py`, `ledger.py`, `roll_call.py`, `crew_view/model.py`, `xcode_mark.py`, `screens_report.py`, `bots/shared/screens-first.md`, ticket and plan templates, the takeover's guides. Extends D-079 and D-081.
+
+### D-083 · Codex agents of the crew run inside the fence too
+Accepted, built and not switched on · 2026-12-25 · owner
+
+Some of the crew's readers run on Codex, with full access. The fence of D-081 wraps only the commands of Claude's agents. The owner agreed to change how Orca starts Codex, once the short test of D-081 has passed, on two promises: their own Codex chats keep working as they do now, and it can be undone.
+
+- **The starter,** `xcode_turn/codex`. Orca's Command setting for Codex names it. In a crew folder, or with `-C`, `--cd` or `--add-dir` naming one, it starts the whole of Codex inside the fence, and `CREW_MAY_OPEN` changes nothing there. Anywhere else it becomes the real Codex: same process, words, surroundings and result.
+- **The crew's folders** are the ones the watch uses: `~/.crewcontrol`, and the list in `~/.crewcontrol/xcode/folders`.
+- **The seat looks before every turn,** and after it. While a Codex agent works in a crew folder without the fence, or was told to by one of those options, nobody gets the seat, and the message says which one it is. It isn't stopped, and the message asks nobody to end it: nothing can tell for sure that it isn't the owner's. The Project Manager brings it to the Product Owner, who asks the owner. macOS itself is asked whether a process is fenced, not a mark that could be copied.
+- **It fails to the safe side.** An update of Orca may drop the setting, the list may be broken, or one Codex may serve several chats at once from the home folder: each keeps the seat closed.
+- **Where it doesn't.** A Codex for several chats is known only by one word that Orca gives it, `thread_unload_delay_secs`. If an update of Orca changes that word, it isn't seen, so look after every update. An agent in a folder that isn't on the crew's list, such as an Orca worker's, stays outside the fence and unseen. So does a session that is resumed from another folder, or a Codex that is told its folder only after it started.
+- **It looks only when the strict rule is on** (the file `on` beside the seat).
+
+**Switching it on,** after the crew's folders are listed and before `on` is made:
+1. In Orca's settings, under Agents, give Codex the full path of `xcode_turn/codex` in CrewControl's main folder as its Command. A path with a space in it wasn't tried. Write down first what was there. Empty is the normal state.
+2. Quit Orca and open it again at a quiet moment. A chat that was already running keeps its old Codex until then.
+3. Check it: one Codex chat in a crew folder can't run `launchctl version` ("Operation not permitted"), and one in a folder of the owner can.
+
+**Undoing it:** take `marks` and `on` away, put back what was in the Command setting, and open Orca again. Only then delete or move the starter: while the setting names a file that isn't there, no Codex chat starts, the owner's included.
+
+What changes for the owner's chats: Orca can let several Codex chats share one program. With any command of one's own it doesn't, so each chat has its own, which takes a little more memory. That was read in Orca 1.4.316, not tried. Two more things to tell the owner before it's switched on:
+- A chat of their own in a folder on the crew's list, or told to work in one, is fenced too. It can't open Xcode or other programs there.
+- If Codex is ever installed where neither the path nor `/opt/homebrew/bin`, `/usr/local/bin` or `~/.local/bin` has it, no Codex chat starts.
+
+Rejected:
+- **Codex's own limits.** Orca starts the crew's agents with full access, which overrules them.
+- **Stopping an agent that is outside.** It could be in the middle of a review, and the seat staying closed is enough.
+
+Not proven yet: all of it with the real Orca and the real Codex. Tested with a stand-in. A Codex agent that starts outside the fence *during* a turn is seen only at the turn's end; until then the watch stops what it builds.
+
+Affects: `xcode_turn/codex`, `xcode_turn/codex_agents.py`, `xcode_turn/seat.py`. Extends D-081.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

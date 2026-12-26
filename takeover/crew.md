@@ -24,6 +24,7 @@ Only if the facts say so. `python3 <crewcontrol>/takeover/local_checks.py <proje
 | One without a review: a release, or production back into staging | Release | After opening it and after every push |
 
 - **One side or everything.** If the facts divide the app into sides, a pull request into `feature/<slug>` gets only the side it changes, plus the check that compares the contract. Everything runs when it changes more than one side, the contract, the set-up or a file no side names, and for every other target branch. The script decides from the changed files, and the result says which it was. Nobody can ask for less, and a pass of one side never lets anything into staging or production.
+- **An app with `checks.xcode`.** A check that needs Xcode waits for the one seat for it on this Mac, and one that doesn't goes on beside it. Two sides without Xcode, or the contract with them, get "the parts without screens": the screens are then checked in the next ticket that changes them, and on the whole feature.
 - **Nobody else runs it, and nobody waits for its result before asking for a review.** A pull request without a result is ready for its review.
 - The one exception: Release may run it on a set-up ticket that changes the check itself, to prove it. The review then uses that result.
 - It also scores the change against the `[quality]` limits in the profile, and fails over a limit. The last line it prints names the file with the score, and the target commit it ran with.

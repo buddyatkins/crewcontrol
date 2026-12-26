@@ -114,4 +114,10 @@ Give another reader, on another model if there is one, `app.md` and the code, no
   - A folder is only a side's own if nothing on the other side reads it, tests included. The set-up and the checks themselves belong to no side.
   - `check` builds from nothing. The commands of a side may use what an earlier check built.
   - A side with code in the profile's `coverage_folders` has to write the coverage report too.
+- **`checks.xcode`** is optional, and only for `local`: `true` when the full check builds the app with Xcode, or uses a simulator. Leave it out during a takeover too. A check that needs Xcode then waits for the one seat for it on this Mac. With it, `checks.sides` can have four more words:
+  - `"xcode": false` on a side, when its command and `always` need neither. Without the word, a side needs Xcode. A command that uses Xcode all the same is stopped once the seat is switched on.
+  - `"includes": ["kit"]` on a side whose own command checks that other side completely. A change to both then gets this one.
+  - `without_xcode`: one command that checks every side that needs no Xcode. It runs when two or more of those changed.
+  - `contract`: the contract's files. A change to them gets `without_xcode`, or `check` when a side with Xcode changed too. Put them here or under `everything`, not in both: `everything` wins. The price: an app that no longer fits the contract shows up in the next ticket with Xcode, or on the whole feature.
+  - A file that two sides with a command name still means `check`, even when one includes the other. So name each folder once.
 - `first_feature` comes later: the guide says how to choose it.

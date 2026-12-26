@@ -1,0 +1,23 @@
+; The fence around a crew agent's shell commands (D-081). Everything is allowed, except starting Xcode's tools
+; and what would start something outside the fence. Whatever a command starts stays inside, scripts included.
+(version 1)
+(allow default)
+
+(define (xcode path) (regex (string-append "^/Applications/Xcode[^/]*\\.app/Contents/" path "$")))
+(deny process-exec*
+  (xcode "MacOS/Xcode")
+  (xcode "Developer/usr/bin/(xcodebuild|simctl|mcpbridge|mcp-server|devicectl)")
+  (xcode "Developer/Library/Xcode/Agents/Xcode Service\\.app/Contents/MacOS/.*")
+  (regex "/Simulator\\.app/Contents/MacOS/Simulator$")
+  (literal "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/bin/simctl")
+  (literal "/bin/launchctl"))
+
+; The Product Owner's bot opens crew view with these two. It builds nothing.
+(if (not (equal? (param "MAY_OPEN") "yes"))
+  (deny process-exec* (literal "/usr/bin/open") (literal "/usr/bin/osascript")))
+
+; The seat, the helper and the fixed copy are only changed from outside, through the door.
+(deny file-write* (subpath (param "XCODE_FOLDER")))
+
+; The queue looks at what runs. ps belongs to the system's owner, and macOS refuses that inside any fence.
+(allow process-exec (literal "/bin/ps") (with no-sandbox))

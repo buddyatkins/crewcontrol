@@ -890,7 +890,7 @@ def facts_problems(facts):
     inner = {"commands": {"install", "check", "run"}, "checks": {"where", "names", "today"}}
     for where, value, keys in (("the file", facts, shape), *(
             (name, facts.get(name) if isinstance(facts, dict) else None, keys) for name, keys in inner.items())):
-        if not isinstance(value, dict) or set(value) - ({"minutes", "env", "sides"} if where == "checks" else set()) != keys:
+        if not isinstance(value, dict) or set(value) - ({"minutes", "env", "sides", "xcode"} if where == "checks" else set()) != keys:
             return [f"{where} needs exactly these: {', '.join(sorted(keys))}"]
     problems, checks = [], facts["checks"]
 
@@ -918,9 +918,11 @@ def facts_problems(facts):
     names = checks.get("env", [])
     need(isinstance(names, list) and all(isinstance(name, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name)
                                          for name in names), "checks.env is a list of names of settings, without values")
-    sides = local_checks.sides_problem(checks.get("sides"))
+    need(type(checks.get("xcode", False)) is bool, "checks.xcode is true or false")
+    sides = local_checks.sides_problem(checks.get("sides"), checks.get("xcode", False))
     need(not sides, sides)
-    need("sides" not in checks or checks["where"] == "local", "checks.sides is only for local checks")
+    for name in ("sides", "xcode"):
+        need(name not in checks or checks["where"] == "local", f"checks.{name} is only for local checks")
     if not problems:
         need(checks["where"] != "github" or checks["names"], "checks.names needs the checks that run on GitHub")
         need(checks["where"] != "local" or facts["commands"]["check"], "commands.check is needed for local checks")
@@ -1277,7 +1279,8 @@ def exceptions(folder, state, facts, hidden):
                  f"{shlex.quote(str(folder))} --pr <n>` runs them and posts the result on "
                  f"the pull request. The Reviewer runs it, at the end of the review. {today}."
                  + (" A ticket going into a feature branch gets only the side it changes; the script decides."
-                    if checks.get("sides") else ""),
+                    if checks.get("sides") else "")
+                 + (" What needs Xcode waits for the one seat for it on this Mac." if checks.get("xcode") else ""),
         "none": "nowhere yet. The first ticket adds them, because nothing can be merged without checks."}[checks["where"]]
     commands = "; ".join(f"{name} `{command}`" for name, command in facts["commands"].items() if command)
     lines = [
