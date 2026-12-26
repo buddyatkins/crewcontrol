@@ -451,6 +451,13 @@ class Helper(unittest.TestCase):
         self.assertEqual((code, typed), (1, ["sudo -k"]))
         self.assertIn("Every program", said)
 
+    def test_our_own_folder_with_a_slash_at_the_end_is_no_stranger(self):
+        ours = str(self.copy.copy)
+        for folder, count in ((ours, 0), (ours + "/", 0), (f"file://{ours}/", 0), (ours + "-other/", 1), ("/", 1),
+                              (str(self.folder) + "/", 1)):
+            data = {"permission": {"folderPermissions": [{"id": "F", "subtreeRoot": folder}]}}
+            self.assertEqual(len(approve.strangers(data, self.copy)), count, folder)
+
     def test_the_password_isnt_used_for_a_copy_that_isnt_right(self):
         self.mode("ask")
         other = self.folder / "other"

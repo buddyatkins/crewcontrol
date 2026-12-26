@@ -62,13 +62,14 @@ def entries(data, under=""):
 
 
 def paths(entry):
-    """Every path an entry names, as it is."""
+    """Every path an entry names."""
     if isinstance(entry, dict):
         return set().union(*map(paths, entry.values()))
     if isinstance(entry, list):
         return set().union(*map(paths, entry))
     if isinstance(entry, str) and entry.startswith(("/", "file:")):
-        return {unquote(entry.removeprefix("file://"))}
+        path = unquote(entry.removeprefix("file://"))
+        return {path.rstrip("/") or "/"}        # a folder may be written with a slash at the end
     return set()
 
 
