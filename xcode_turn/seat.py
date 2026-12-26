@@ -595,6 +595,7 @@ class Watch:
         self.services_before = {row[0] for row in table if row[2] == SERVICE}
         self.hubs_judged = {number: 0 for number in hubs(table)}      # {process: how often it may still be asked about}
         self.seen, self.told, self.turns, self.stranger = set(), set(), set(), float("-inf")
+        self.strangers = set()      # (process, when it began) of what once wasn't the turn's. It never becomes the turn's
 
     def look(self):
         """[(what it was, whether it was stopped)] for everything new that doesn't belong here."""
@@ -604,6 +605,7 @@ class Watch:
         ours = {row[0] for root in self.roots for row in heavy_run.started_by(root, table)}
         ours |= self.for_the_turn(table, ours)
         others = [row for row in table if row[0] not in ours and uses_xcode(row)]
+        self.strangers |= {(row[0], mac_processes.began(row[0])) for row in others}
         crew = crews(others, self.folders, self.folder)
         self.note_previews(table)
         self.note_started(table)
@@ -633,7 +635,8 @@ class Watch:
         number = self.service_of_the_turn(table)
         if not number:
             return self.turns
-        started = [row for row in heavy_run.started_by(number, table) if uses_xcode(row) and row[0] not in self.turns]
+        started = [row for row in heavy_run.started_by(number, table) if uses_xcode(row) and row[0] not in self.turns
+                   and (row[0], mac_processes.began(row[0])) not in self.strangers]
         self.turns |= {row[0] for row in in_folders(started, [self.folder / "copy"])} if started else set()
         return self.turns
 

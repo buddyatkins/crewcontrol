@@ -520,6 +520,22 @@ class Watching(Programs):
                     watch.look()
                     self.assertIn(33, stopped)
 
+    def test_a_strangers_build_that_cant_be_stopped_never_becomes_the_turns(self):
+        self.folder.mkdir()
+        build = (30, 10, "xcodebuild", f"xcodebuild -project {self.folder}/copy/app/X.xcodeproj build")
+        table = [(1, 0, "launchd", "x"), (900, 1, "python3", "turn.py")]
+        with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), mock.patch.object(seat, "AFTERWARDS", 0.3), \
+                mock.patch.object(mac_processes, "path_of", lambda _number: seat.XCODE + seat.SERVICE_IS), \
+                mock.patch.object(mac_processes, "folder_of", lambda _number: "/"), \
+                mock.patch.object(seat, "stop", lambda processes: processes):
+            watch = seat.Watch(self.folder, [900], [self.folder], knows=True)
+            watch.open = float("inf")
+            table += [(10, 1, seat.SERVICE, "x"), build, (21, 1, "mcpbridge", "mcpbridge")]
+            self.assertIn("process 30", str(watch.look()))
+            table.pop()         # its agent is gone, and so is the time in which nothing is certain
+            time.sleep(0.4)
+            self.assertIn(("xcodebuild (process 30) in a crew folder", False), watch.look())
+
     def test_a_real_program_of_the_service_is_spared_and_a_pretender_is_stopped(self):
         """With real processes: who started whom comes from macOS."""
         service = self.tools / "Xcode Service"
