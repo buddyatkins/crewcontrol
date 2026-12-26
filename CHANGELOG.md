@@ -4,7 +4,8 @@ Newest first. Each entry names the decisions it applies.
 
 ## 2026-12-26 · The crew updates itself
 
-- Once an hour it looks for a new version on GitHub, and takes it when its tests passed there and the crew is quiet, or after a day. It never overwrites changes of your own. The Product Owner tells you only when something stays in the way (D-097).
+- Improvements are collected and go out together, as a release on GitHub, every Monday or when the owner says so. There's none when nothing is new, or when the tests fail (D-098).
+- Once an hour each crew looks for a new release, and takes it when the crew is quiet, or after a day. It never overwrites changes of your own. The Product Owner tells you only when something stays in the way (D-097).
 - **Do this once:** tell the agent "Update the crew", and then "Set up the crew". It switches the automatic updates on.
 
 ## 2026-12-26 · Plan usage may be 11 minutes old

@@ -44,7 +44,7 @@ class UpdateTest(unittest.TestCase):
         self.git(here, "clone", "-q", "--bare", str(self.maker), str(self.github))
         self.git(self.maker, "remote", "add", "origin", str(self.github))
         self.git(here, "clone", "-q", str(self.github), str(self.copy))
-        self.passed()
+        self.newest()
 
     def git(self, folder, *command):
         return subprocess.run(["git", *command], cwd=folder, check=True, capture_output=True, text=True).stdout.strip()
@@ -64,9 +64,14 @@ class UpdateTest(unittest.TestCase):
         (self.maker / "scripts" / "setup_crew.py").write_text(
             f"open('set-up-ran', 'a').write('x')\nprint({json.dumps(json.dumps(data))})\n")
 
-    def passed(self, *versions, code=0):
-        """gh's answer: the versions that passed, newest first."""
-        (self.bin / "gh").write_text(f"#!/bin/sh\nprintf '%s\\n' {' '.join(versions)}\nexit {code}\n")
+    def release(self, version, name="2026.12.28"):
+        self.git(self.maker, "tag", "-f", name, version)
+        self.git(self.maker, "push", "-qf", "origin", f"refs/tags/{name}")
+        self.newest(name)
+
+    def newest(self, name="", code=0):
+        """gh's answer: the name of the newest release."""
+        (self.bin / "gh").write_text(f"#!/bin/sh\necho '{name}'\nexit {code}\n")
         (self.bin / "gh").chmod(0o755)
 
     def run_it(self, command="check"):
@@ -82,10 +87,11 @@ class UpdateTest(unittest.TestCase):
         path = self.copy / "set-up-ran"
         return len(path.read_text()) if path.exists() else 0
 
-    def test_takes_a_version_that_passed_and_wakes_nobody(self):
+    def test_takes_a_release_and_wakes_nobody(self):
         self.assertEqual(self.run_it(), (1, "CrewControl is up to date\n"))
         new = self.push("two")
-        self.passed(new)
+        self.assertEqual(self.run_it()[1], "CrewControl is up to date\n")       # not released yet
+        self.release(new)
         code, said = self.run_it()
         self.assertEqual((code, self.here(), self.set_up_ran()), (1, new, 1))
         self.assertIn("was updated", said)
@@ -93,34 +99,36 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.set_up_ran(), 1)
         self.assertEqual((update.read()["last"]["from"], update.read()["last"]["to"]), (self.first, new))
 
-    def test_takes_the_newest_that_passed_not_the_newest(self):
+    def test_takes_the_release_and_not_what_came_after_it(self):
         good = self.push("two")
+        self.release(good)
         self.push("three")
-        self.passed(good, self.first)
         self.run_it()
         self.assertEqual(self.here(), good)
-        code, said = self.run_it()
-        self.assertEqual((code, self.here()), (1, good))
-        self.assertIn("hasn't passed", said)
+        self.assertIn("up to date", self.run_it()[1])
+        self.assertEqual(self.here(), good)
 
-    def test_ignores_a_version_that_isnt_on_main(self):
+    def test_ignores_a_release_that_isnt_on_main_or_has_an_odd_name(self):
         self.git(self.maker, "checkout", "-qb", "other")
         stray = self.commit("stray")
-        self.git(self.maker, "push", "-q", "origin", "other")
         self.git(self.maker, "checkout", "-q", "main")
         self.push("two")
-        self.git(self.copy, "fetch", "-q", "origin", "other")
-        self.passed(stray, "not-a-version")
-        self.assertIn("hasn't passed", self.run_it()[1])
+        self.release(stray)
+        self.assertIn("isn't part of", self.run_it()[1])
+        self.newest("--upload-pack=x")
+        self.assertIn("a name that isn't", self.run_it()[1])
         self.assertEqual(self.here(), self.first)
 
     def test_nothing_happens_when_github_doesnt_say(self):
-        self.passed(self.push("two"), code=1)
+        self.release(self.push("two"))
+        self.newest(code=1)
         self.assertIn("didn't say", self.run_it()[1])
+        self.newest("2027.01.01")
+        self.assertIn("couldn't be fetched", self.run_it()[1])
         self.assertEqual(self.here(), self.first)
 
     def test_own_changes_are_kept(self):
-        self.passed(self.push("two"))
+        self.release(self.push("two"))
         (self.copy / "file").write_text("mine")
         self.assertIn("aren't saved in git", self.run_it()[1])
         self.assertEqual((self.here(), (self.copy / "file").read_text()), (self.first, "mine"))
@@ -135,14 +143,14 @@ class UpdateTest(unittest.TestCase):
         self.assertIn("up to date", self.run_it()[1])
 
     def test_another_branch_is_left_alone(self):
-        self.passed(self.push("two"))
+        self.release(self.push("two"))
         self.git(self.copy, "checkout", "-qb", "trying")
         self.assertIn("changes of its own", self.run_it()[1])
         self.assertEqual(self.here(), self.first)
 
     def test_a_file_in_the_way_leaves_nothing_half_done(self):
         (self.maker / "extra").write_text("theirs")
-        self.passed(self.push("two"))
+        self.release(self.push("two"))
         (self.copy / "extra").write_text("mine")
         for command in ("now", "check"):
             self.assertIn("couldn't add", self.run_it(command)[1])
@@ -151,7 +159,7 @@ class UpdateTest(unittest.TestCase):
 
     def test_waits_for_a_quiet_crew_but_not_for_ever(self):
         new = self.push("two")
-        self.passed(new)
+        self.release(new)
         self.busy = ["Builder"]
         code, said = self.run_it()
         self.assertEqual((code, self.here()), (1, self.first))
@@ -164,12 +172,12 @@ class UpdateTest(unittest.TestCase):
 
     def test_now_doesnt_wait(self):
         new = self.push("two")
-        self.passed(new)
+        self.release(new)
         self.busy = ["Builder"]
         self.assertEqual((self.run_it("now")[0], self.here()), (0, new))
 
     def test_without_orca_nothing_changes_even_after_a_day(self):
-        self.passed(self.push("two"))
+        self.release(self.push("two"))
         self.busy = None
         self.run_it()
         self.now += 2 * update.WAIT_FOR_QUIET
@@ -178,22 +186,23 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.here(), self.first)
 
     def test_tells_the_owner_once_when_something_stays_in_the_way(self):
-        self.push("two")
+        self.release(self.push("two"))
+        (self.copy / "file").write_text("mine")
         self.assertEqual(self.run_it()[0], 1)
         self.now += update.TELL_AFTER
         self.assertEqual(self.run_it()[0], 0)
-        self.assertIn("hasn't passed", self.run_it("status")[1])
+        self.assertIn("aren't saved", self.run_it("status")[1])
         self.now += update.HOUR
         self.assertEqual(self.run_it()[0], 1)
         self.now += update.TELL_AGAIN
         self.assertEqual(self.run_it()[0], 0)
-        self.passed(self.git(self.maker, "rev-parse", "HEAD"))
+        self.git(self.copy, "checkout", "file")
         self.assertEqual(self.run_it()[0], 1)
         self.assertNotIn("why", update.read())
 
     def test_an_update_that_was_cut_off_is_finished(self):
         new = self.push("two")
-        self.passed(new)
+        self.release(new)
         with mock.patch.object(update, "finish", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.run_it()
         self.assertEqual((self.here(), self.set_up_ran()), (new, 0))
@@ -204,7 +213,7 @@ class UpdateTest(unittest.TestCase):
     def test_a_crew_that_isnt_ready_after_it_is_told_at_the_second_try(self):
         self.set_up_says({"ready": False, "steps": [{"id": "orca", "title": "Orca is too old", "state": "todo"},
                                                     {"id": "updates", "title": "no updates", "state": "todo"}]})
-        self.passed(self.push("two"))
+        self.release(self.push("two"))
         code, said = self.run_it()
         self.assertEqual(code, 1)
         self.assertIn("isn't ready: Orca is too old\n", said)
@@ -214,18 +223,18 @@ class UpdateTest(unittest.TestCase):
 
     def test_a_missing_automation_doesnt_keep_an_update_unfinished(self):
         self.set_up_says({"ready": False, "steps": [{"id": "updates", "title": "no updates", "state": "todo"}]})
-        self.passed(self.push("two"))
+        self.release(self.push("two"))
         self.assertEqual(self.run_it("now")[0], 0)
         self.assertNotIn("unfinished", update.read())
 
     def test_a_set_up_that_breaks_is_reported(self):
         (self.maker / "scripts" / "setup_crew.py").write_text("raise SystemExit(2)\n")
-        self.passed(self.push("two"))
+        self.release(self.push("two"))
         self.assertIn("stopped with a mistake", self.run_it()[1])
         self.assertIn("unfinished", update.read())
 
     def test_tells_the_owner_about_an_apps_older_block_list(self):
-        self.passed(self.push("two"))
+        self.release(self.push("two"))
         with mock.patch.object(update, "older_lists", lambda: ["Notes"]):
             self.assertEqual(self.run_it()[0], 0)
             self.assertEqual(self.run_it()[0], 1)       # once

@@ -1579,7 +1579,7 @@ Proposed · 2026-12-26 · owner asked for it
 
 Every computer with the crew gets new versions by itself. An Orca automation runs `scripts/update.py check` every hour, without AI. `./setup` has the agent make it, after telling the person what it means.
 
-- **Only a version that passed.** It takes the newest commit on GitHub's `main` whose tests passed there. That is Linux only: the tests about Xcode run on the maker's Mac, before the push.
+- **Only a release** (D-098), and only one that is part of GitHub's `main`.
 - **Never over somebody's own work.** With local changes, saved or not, or on another branch, the folder stays as it is.
 - **At a quiet moment:** when no bot of the crew and no worker is busy. After a day it goes ahead, as "Update the crew" always did.
 - **The new version sets itself up.** The update runs that version's own `./setup --yes`, and starts crew view again if it was on. If the computer stops halfway, the next check finishes it.
@@ -1587,13 +1587,28 @@ Every computer with the crew gets new versions by itself. An Orca automation run
 
 Why: the owner goes on improving CrewControl and has it on more than one computer. "Update the crew" only helps when somebody thinks of it.
 
-What it means: whoever can push to `main` decides what the bots do on every one of those computers, with full access. So the person is told before it's switched on, and can switch it off.
+What it means: whoever can make a release decides what the bots do on every one of those computers, with full access. So the person is told before it's switched on, and can switch it off.
 
-Rejected: a separate branch for finished versions, because it adds a step to every change, and the tests already hold back a broken one. It's the next step if a bad version gets through. Cloud or login services of the computer itself, because Orca's automations already run where the bots do. Changing the apps' block lists as well, because those are in the apps' repositories and go through review.
+Rejected: every change on `main` at once, because one bad merge would reach everybody within the hour. Cloud or login services of the computer itself, because Orca's automations already run where the bots do. Changing the apps' block lists as well, because those are in the apps' repositories and go through review.
 
 Not proven yet: a real update on a Windows PC (T23).
 
 Affects: `scripts/update.py`, `scripts/setup_crew.py`, AGENTS.md, SETUP.md, windows.md, runbook.md, design.md, design.html.
+
+### D-098 · Improvements go out together, as a release
+Proposed · 2026-12-26 · owner asked for it
+
+- **The gate.** GitHub's `main` only takes pull requests whose tests passed. Nobody has to approve them, because one person looks after CrewControl.
+- **The stack.** What is merged waits on `main`. The owner's own Mac runs it already, so it gets tried before others have it.
+- **The release.** Every Monday GitHub tests `main` once more and makes a release of what is new. Nothing new, or a failed test, means none. The owner can start one at any time.
+
+Why: the owner wants to improve CrewControl often without disturbing the other computers each time, and with a moment in between to notice a mistake.
+
+Rejected: a yes from the owner for every release, because then a forgotten click means no updates. Two branches, as the apps have, because one branch with releases does the same with less to keep in step.
+
+Limits: GitHub runs the tests on Linux only. The tests about Xcode run on the owner's Mac, before a merge.
+
+Affects: `scripts/release.py`, `.github/workflows/`, `scripts/update.py`, AGENTS.md, SETUP.md, runbook.md, design.md, design.html.
 
 ## Phase 0 test results
 

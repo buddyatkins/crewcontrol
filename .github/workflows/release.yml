@@ -1,0 +1,36 @@
+# Makes a release of CrewControl: every Monday, or when somebody presses "Run workflow" (docs/runbook.md, Releases).
+# Every crew installs the newest release by itself. With nothing new on main, there is none.
+#
+# GitHub switches a schedule off after 60 days without any activity in a public repository, and mails the owner.
+
+name: Release
+
+on:
+  schedule:
+    - cron: "0 14 * * 1"     # UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/tests.yml
+
+  release:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: making-a-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0         # the releases before this one
+          persist-credentials: false
+      - run: python3 scripts/release.py make
+        env:
+          GH_TOKEN: ${{ github.token }}

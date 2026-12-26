@@ -13,12 +13,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:        # release.yml runs them once more
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  group: ${{ github.workflow }}-tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

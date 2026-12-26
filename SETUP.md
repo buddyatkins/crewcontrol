@@ -88,7 +88,7 @@ Who does what is in [docs/crew.md](docs/crew.md). What you can say from day to d
 
 ## Later
 
-**Updates come by themselves.** Once an hour the crew looks for a new version on GitHub. It takes only one that passed its tests, and waits for a quiet moment, a day at most. You notice nothing. If something stays in the way, the Product Owner tells you.
+**Updates come by themselves.** Improvements go out together, usually on Mondays, after they passed their tests. Once an hour the crew looks for such a release on GitHub. It waits for a quiet moment, a day at most. You notice nothing. If something stays in the way, the Product Owner tells you.
 
 - **Now:** tell the agent "Update the crew."
 - **Off, or on again:** tell the agent "Switch off automatic updates", or "on".

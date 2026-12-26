@@ -42,9 +42,21 @@ python3 scripts/install_bots.py block <project folder>
 `./setup` has the agent make one automation, `crewcontrol-updates` (D-097). It runs `scripts/update.py check` at 17 minutes past every hour. No AI, and it wakes the Product Owner only when the owner has to know something.
 
 - `python3 scripts/update.py status` says which version is here and what's in the way of a newer one. `orca automations runs --id <id>` shows what each check said.
-- It takes a version from `main` on GitHub only when its tests passed there. It never overwrites: with changes of its own, saved or not, or on another branch, this folder stays as it is.
+- It takes only the newest release, and only when that is part of GitHub's `main`. It never overwrites: with changes of its own, saved or not, or on another branch, this folder stays as it is.
 - It waits until no bot or worker is busy, for a day at most.
-- If a version is bad, push a commit to `main` that undoes it. The computers that have the bad one get that the same way.
+
+### Releases
+
+For whoever looks after CrewControl on GitHub (D-098).
+
+1. **Collect.** Each improvement comes to `main` as a pull request. GitHub refuses the merge until the tests passed. The tests about Xcode only run on a Mac, so run those there first.
+2. **Release.** Every Monday at 14:00 UTC, GitHub runs the tests on `main` once more and makes a release, named after the date, with the new parts of the changelog. Nothing new, or a failed test, means no release.
+3. **Out.** Every crew takes it within about an hour, once it's quiet, or after a day.
+
+- **Not waiting for Monday:** on GitHub, **Actions → Release → Run workflow**. Or tell the agent "Release now".
+- **Skipping one:** on GitHub, **Actions → Release → ⋯ → Disable workflow**. Enable it again afterwards.
+- **A bad release:** merge a change that undoes it, and release that. Deleting a release doesn't take it back from a computer that has it.
+- GitHub stops the schedule after 60 days without any activity, and sends an email.
 
 ## Setting up an app
 
@@ -285,4 +297,4 @@ It leaves out the private files and the history, and signs with nobody's name. I
 
 Make `.local/private-words.txt` first, with one on each line: your names, your company, your other apps. Without it the script stops. Nothing to keep private? Add `--no-list`. In a git worktree it uses the main folder's list.
 
-Put that folder on GitHub if the person agrees. The other person always gets its GitHub address, never the loose folder: updates come through it, by themselves too. They follow SETUP.md. For a new version, run it again with the same folder and push to `main`. They get it by themselves, once its tests passed on GitHub. A new repository may need its Actions switched on for that.
+Put that folder on GitHub if the person agrees. The other person always gets its GitHub address, never the loose folder: updates come through it, by themselves too. They follow SETUP.md. For a new version, run it again with the same folder, push to `main`, and make a release. They get it by themselves. A new repository may need its Actions switched on for that.

@@ -6,7 +6,7 @@
     python3 scripts/update.py status      which version is here, and what is in the way of a newer one
     python3 scripts/update.py automation  print the command that turns the automatic updates on
 
-A new version is one on GitHub's main branch whose tests passed there. It is only ever added on top of what is here:
+A new version is a release on GitHub (scripts/release.py), made after its tests passed. It is only ever added on top of what is here:
 a copy with changes of its own is left alone. After it, the bots get their new instructions and crew view is started
 again if it was on.
 
@@ -30,9 +30,9 @@ import install_bots  # noqa: E402
 import projects  # noqa: E402
 import this_computer  # noqa: E402
 from new_project import python_command  # noqa: E402
+from release import NAME  # noqa: E402
 
 BRANCH = "main"
-TESTS = "tests.yml"             # the workflow that has to pass
 HOUR = 3600
 WAIT_FOR_QUIET = 24 * HOUR      # a crew that never rests still gets its update after this
 TELL_AFTER = 72 * HOUR          # most things in the way go away by themselves
@@ -79,7 +79,7 @@ def contains(newer, older):
 
 
 def new_version():
-    """The newest version that passed its tests, or None when there's nothing newer than what is here."""
+    """The commit of the newest release, or None when there's nothing newer than what is here."""
     if install_bots.main_copy():
         raise InTheWay("This is a temporary copy of CrewControl. Only the main folder is updated")
     source = repository()
@@ -88,21 +88,30 @@ def new_version():
     if git("fetch", "--quiet", "origin", f"+refs/heads/{BRANCH}:refs/remotes/origin/{BRANCH}")[0] != 0:
         raise InTheWay("GitHub couldn't be reached")
     newest = f"refs/remotes/origin/{BRANCH}"
-    if contains("HEAD", newest):
+    release = newest_release(source)
+    if release is None or contains("HEAD", release):
         return None
-    if git("symbolic-ref", "--short", "HEAD")[1] != BRANCH or not contains(newest, "HEAD"):
+    if not contains(newest, release):
+        raise InTheWay("The newest release isn't part of CrewControl's main version")
+    if git("symbolic-ref", "--short", "HEAD")[1] != BRANCH or not contains(release, "HEAD"):
         raise InTheWay("This copy of CrewControl has changes of its own, and a new version would clash with them")
-    # Only pushes count: somebody else's pull request can come from a branch that is called main as well.
-    code, said = run("gh", "api", f"repos/{source}/actions/workflows/{TESTS}/runs?branch={BRANCH}&event=push"
-                     "&status=success&per_page=30", "--jq", ".workflow_runs[].head_sha")
+    return release
+
+
+def newest_release(source):
+    """Its commit, or None when there's no release yet."""
+    code, name = run("gh", "api", f"repos/{source}/releases?per_page=30", "--jq",
+                     '[.[] | select((.draft or .prerelease) | not)] | max_by(.published_at) | .tag_name // ""')
     if code != 0:
-        raise InTheWay("GitHub didn't say whether the new version passed its tests")
-    for version in said.split():
-        if re.fullmatch(r"[0-9a-f]{40}", version) and contains(newest, version):
-            if contains("HEAD", version):       # everything after it still waits for its tests, or failed them
-                break
-            return version
-    raise InTheWay("There is a new version, but it hasn't passed its tests on GitHub")
+        raise InTheWay("GitHub didn't say which release is the newest")
+    if not name:
+        return None
+    if not NAME.fullmatch(name):
+        raise InTheWay("The newest release has a name that isn't one of CrewControl's")
+    tag = f"refs/tags/{name}"
+    if git("fetch", "--quiet", "origin", f"+{tag}:{tag}")[0] != 0:
+        raise InTheWay("The newest release couldn't be fetched from GitHub")
+    return git("rev-parse", f"{tag}^{{commit}}")[1]
 
 
 def at_work():
