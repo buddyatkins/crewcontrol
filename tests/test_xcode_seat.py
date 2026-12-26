@@ -576,7 +576,7 @@ class Watching(Programs):
 
     def test_a_real_program_of_the_service_is_spared_and_a_pretender_is_stopped(self):
         """With real processes: who started whom comes from macOS."""
-        service = self.tools / "Xcode Service"
+        service = self.tools / "Pretend Service"       # not the real name: a real turn would take it for Apple's
         (self.tools / "service.c").write_text(
             "#include <unistd.h>\n#include <sys/wait.h>\nint main(int n, char **a) { if (!fork()) { execv(a[1], a + 1); _exit(1); }"
             " wait(0); return 0; }\n")
@@ -589,7 +589,8 @@ class Watching(Programs):
                                   capture_output=True, text=True)
             self.addCleanup(lambda: seat.living(int(done.stdout)) and os.kill(int(done.stdout), signal.SIGKILL))
             return int(done.stdout)
-        with mock.patch.object(seat, "XCODE", f"{self.tools}/"), mock.patch.object(seat, "SERVICE_IS", "Xcode Service"), \
+        with mock.patch.object(seat, "XCODE", f"{self.tools}/"), mock.patch.object(seat, "SERVICE_IS", "Pretend Service"), \
+                mock.patch.object(seat, "SERVICE", "Pretend Service"), \
                 mock.patch.object(heavy_run, "processes", lambda *_, real=heavy_run.processes: [
                     row for row in real() if row[0] == 1 or f"{self.tools}/" in row[3]]):
             watch = seat.Watch(self.folder, [], [self.folder], knows=True)

@@ -2,6 +2,14 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · Signing the crew's helper waits for Apple's question at the right moment
+
+- The first real signing put everything back, because Apple's service asks when the helper opens a project, not when it connects. Both commands for the approval now do that (D-089).
+- Signing leaves today's permission for the crew's copy of the app alone until the helper is allowed, and gives it back for 24 hours if it gets lost.
+- They keep what happened in a file in `.local/`, so the owner doesn't have to copy the window.
+- Part 2 of the short test knows a signed helper as the crew's own.
+- The tests' stand-in for Apple's service has a name of its own. Under the real name it could stop a real turn.
+
 ## 2026-12-26 · Each ticket gets a level, and the level picks the models
 
 - The Architect rates each ticket low, medium or high by how hard it is. Easier ones are built and reviewed by cheaper models, so more fit in the same plan (D-091, step 1).
