@@ -1,0 +1,30 @@
+#!/bin/bash
+# Runs a command inside the fence (D-081).
+#
+#   xcode_turn/fence '<whole command line>'      as CLAUDE_CODE_SHELL_PREFIX uses it
+#   xcode_turn/fence <program> <argument>...     one program with everything it starts
+#
+# CREW_MAY_OPEN=yes lets it use `open` and `osascript`. CREW_FENCED tells the queue's own scripts that they
+# have to hand their work to the door. Taking that away doesn't open the fence: they just fail.
+here="$(cd "$(dirname "$0")" && pwd -P)" || exit 126
+[ $# -gt 0 ] || { echo "fence: which command?" >&2; exit 2; }
+[ $# -gt 1 ] || set -- /bin/bash -c "$1"
+
+# make, git and swift are found through xcrun, which remembers where they are. When it doesn't remember, it asks
+# xcodebuild, and that is refused inside. So once a day, out here, it is reminded. This only looks them up.
+known="${TMPDIR:-/tmp}/crew-xcrun-$(id -u)${HOME//\//-}"
+if [ -z "$CREW_FENCED" ] && [ -x /usr/bin/xcrun ] && [ -z "$(find "$known" -mmin -1440 2>/dev/null)" ]; then
+  for tool in make git swift swiftc swift-format swift-build swift-test clang clang++ cc c++ ld ar ranlib libtool nm strip \
+              otool lipo dsymutil llvm-cov llvm-profdata xctest install_name_tool python3; do
+    /usr/bin/xcrun --find "$tool"
+  done >/dev/null 2>&1
+  for kind in macosx iphonesimulator iphoneos; do
+    for what in path version platform-path platform-version; do /usr/bin/xcrun --sdk "$kind" "--show-sdk-$what"; done
+  done >/dev/null 2>&1
+  for what in path version platform-path; do /usr/bin/xcrun "--show-sdk-$what"; done >/dev/null 2>&1
+  : > "$known"
+fi
+
+may_open="${CREW_MAY_OPEN:-no}"
+export CREW_FENCED=1
+exec /usr/bin/sandbox-exec -D "MAY_OPEN=$may_open" -D "XCODE_FOLDER=$HOME/.crewcontrol/xcode" -f "$here/fence.sb" "$@"

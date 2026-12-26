@@ -30,7 +30,7 @@ XCRUN = ["/usr/bin/xcrun"]
 SERVICE = "Xcode Service"
 XCODE = "/Applications/Xcode.app/"
 TOOLS = {"xcodebuild", "simctl", "mcpbridge", "mcp-server"}
-ONLY_TELLS = re.compile(r"\s-(version|help|list|showsdks|usage|license)\b")     # xcodebuild, without building
+ONLY_TELLS = re.compile(r"\s-(version|help|list|showsdks|usage|license|find|find-library)\b")     # xcodebuild, without building
 STATUS = re.compile(r"\s(status|show-logs|list|help|--help|-h)(\s|$)")          # the other tools
 DEVICE = re.compile(r"/CoreSimulator/Devices/([0-9A-F-]{36})/")
 

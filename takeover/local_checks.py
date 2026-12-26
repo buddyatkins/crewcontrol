@@ -584,6 +584,10 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--limited"]:
         return limited(float(argv[1]), argv[2])
+    door = None
+    if "CREW_FENCED" in os.environ or "CREW_FROM_DOOR" in os.environ:       # not switched on yet (D-081)
+        sys.path.insert(0, str(ROOT / "xcode_turn"))
+        import door
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--pr", type=int, required=True)
@@ -593,9 +597,17 @@ def main(argv=None):
     parser.add_argument("--settle", type=float, default=heavy_run.SETTLE, help=argparse.SUPPRESS)
     parser.add_argument("--merge-wait", type=float, default=MERGE_WAIT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if door and door.fenced():      # as a whole, because the app's lock can't be handed on
+        try:
+            names = settings(args.folder.expanduser().resolve())[7]
+        except Refused:
+            names = []              # it says so itself, on the other side
+        return door.ask("local_checks.py", argv, names)
 
     stopped = []
     before = {number: signal.signal(number, lambda number, _frame: stopped.append(number)) for number in STOP}
+    if door:
+        door.follow_the_door()
     try:
         code, sentence = check(args.folder.expanduser().resolve(), args.pr, args.again, args.dry_run, stopped,
                                args.busy, args.settle, args.merge_wait)

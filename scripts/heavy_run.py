@@ -211,6 +211,13 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False):
 
 
 def main(argv=None):
+    from_door = False
+    if "CREW_FENCED" in os.environ or "CREW_FROM_DOOR" in os.environ:       # not switched on yet (D-081)
+        sys.path.insert(0, str(ROOT / "xcode_turn"))
+        import door
+        if door.fenced():
+            return door.ask("heavy_run.py", sys.argv[1:] if argv is None else argv)
+        from_door = door.follow_the_door()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("profile")
     parser.add_argument("--exclusive", action="store_true", help="it uses a simulator, the screen or the like")
@@ -248,7 +255,8 @@ def main(argv=None):
     seat = seat_module() if args.xcode else None
     watch = seat.Watch(args.seat_dir, []) if seat else None
     try:
-        code = run(args.command, stopped, loads, args.exclusive, watch, not seat and (args.seat_dir / "on").exists())
+        code = run(args.command, stopped, loads, args.exclusive, watch,
+                   not seat and (from_door or (args.seat_dir / "on").exists()))
     except OSError as error:
         print(f"error: can't run {args.command[0]} ({error.strerror})", file=sys.stderr)
         return 127

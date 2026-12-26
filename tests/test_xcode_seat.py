@@ -151,7 +151,7 @@ class Seat(WithSeat):
     def test_which_commands_use_xcode(self):
         for command, expected in {
                 "xcodebuild -scheme App build": True, "xcodebuild test -destination x": True, "xcodebuild": True,
-                "xcodebuild -version": False, "xcodebuild -list -project X": False, "simctl boot X": True,
+                "xcodebuild -version": False, "xcodebuild -sdk /x -find make": False, "xcodebuild -list -project X": False, "simctl boot X": True,
                 "simctl list devices": False, "mcpbridge": True, "mcp-server status --format json": False,
                 "mcp-server open X": True, "git log -- xcodebuild": False, "swift test": False}.items():
             self.assertEqual(seat.uses_xcode((1, 1, command.split()[0], command)), expected, command)
