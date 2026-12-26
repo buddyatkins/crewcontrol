@@ -53,6 +53,10 @@ KNOWN = {"id", "trust", "signed", "teamIdentifier", "signingIdentifier", "subtre
 # In Apple's own log, for one permission: what is said when the helper gets in, and when the folder is allowed
 LETS_IN = r"agent access permitted \(([^)]*)\) \| grant: %s\b"
 ALLOWS = r"folder (?:allowed|approved) \(([^)]*)\).* \| grant: %s\b"
+# Who signed something: a team, or "Apple Development: a name (the team)". And the fingerprint of a certificate
+SIGNER = re.compile(r'("teamIdentifier": ")[^"]*'
+                    r'|(signed by: )(?!crewcontrol)(?:[^|(\n]*: [^|(\n]*(?:\([^)\n]*\)\s?)*|\S+)'
+                    r'|\b[0-9A-F]{40}\b')
 XCODE = "/Applications/Xcode.app/Contents/MacOS/Xcode"
 A_WINDOW = "If a window asks whether it may use Xcode, wait a moment: this answers it by itself."
 
@@ -86,9 +90,10 @@ def note(what):
         return
     for secret in Words.hidden:
         what = what.replace(secret, "(hidden)")
-    what = re.sub(r'("teamIdentifier": ")[^"]*|(signed by: )(?!crewcontrol)\S+|\b[0-9A-F]{40}\b', r"\1\2(hidden)", what)
+    what = SIGNER.sub(r"\1\2(hidden)", what)
     with contextlib.suppress(OSError):
         with open(os.open(Words.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600), "a") as file:
+            os.fchmod(file.fileno(), 0o600)     # it may be there already, and readable for others
             file.write(f"{time.strftime('%H:%M:%S')} {what.strip()}\n")
 
 
@@ -184,7 +189,7 @@ def is_the_unsigned_helper(entry, copy):
 
 def permissions(data):
     """Every one that was given. Something without a name in the answer's list is kept too, as a stranger."""
-    return [entry for under, entry in entries(data) if "permission" in under and not is_request(under)]
+    return [entry for under, entry in entries(data) if "permission" in under and not is_request(under) and not was_refused(under)]
 
 
 def of_the_helper(data, copy, team=None):
@@ -200,6 +205,11 @@ def of_the_helper(data, copy, team=None):
 
 def of_the_folder(data, copy):
     return [entry for entry in permissions(data) if paths(entry) == {str(copy.copy)}]
+
+
+def counts(found, seconds=0):
+    """Whether one of these permissions still counts, and will for this many seconds."""
+    return any(end is None or end > time.time() + seconds for end in map(ends, found))
 
 
 def ends(entry):
@@ -288,6 +298,11 @@ def clock(when):
 
 def is_request(under):
     return "pending" in under or "request" in under
+
+
+def was_refused(under):
+    """Apple's service also lists what it refused, and who tried to open a project. Neither lets anybody in."""
+    return "denied" in under or "attempt" in under
 
 
 def requests(data):
@@ -474,6 +489,12 @@ def is_our_request(waiting, copy, team):
     one = waiting[0]
     elsewhere = {path for path in paths(one) if path != str(copy.copy) and (
         not path.startswith(f"{copy.copy}/") or ".." in path)}
+    folders = [entry for entry in waiting if paths(entry) == {str(copy.copy)} and not list(under_name(entry, "trust"))]
+    if folders and len(waiting) == 2:
+        other = next((entry for entry in waiting if entry not in folders), None)
+        if other and is_our_request([other], copy, team):
+            raise Stopped("Apple's service asks about the crew's helper and about the crew's own copy of the app at the same "
+                          "time. Both questions are the crew's own, but this command can only answer one, so nothing was allowed.")
     if len(waiting) == 1 and not elsewhere and not any(list(under_name(one, name)) for name in ("signed", "unsigned")):
         return False
     who = [{"trust": trust} for trust in under_name(one, "trust")] or [one]

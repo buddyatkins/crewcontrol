@@ -54,6 +54,10 @@ tool call: XcodeOpenWorkspace"""
 # A helper that only connected and went away again, on 26 December at 10:21:30, left no line at all: Apple's bridge answered
 # before the service even ran.
 
+# The shape of `status` is the one that Apple's own types in Xcode 27.3 read and write: what is allowed, asked and denied, for
+# programs and for folders, and who tried to open a project. When Apple fills which list wasn't seen. The stand-in keeps every
+# question that got no yes as an attempt and everything denied as denied, because that is the hardest case for the code.
+
 # One program for all of Apple's parts. What it knows is in apple.json, and `mode` lets a test make it misbehave.
 APPLE = '''#!{python}
 import contextlib, fcntl, hashlib, json, os, subprocess, sys, time
@@ -71,8 +75,9 @@ def known():
         try:
             yield data
         finally:
-            with open(here + "/apple.json", "w") as file:
+            with open(here + "/apple.json.new", "w") as file:       # it may be ended at any moment
                 json.dump(data, file)
+            os.replace(here + "/apple.json.new", here + "/apple.json")
 def typed():
     with open(here + "/typed", "a") as file:
         file.write(" ".join(words) + "\\n")
@@ -91,6 +96,10 @@ def tell(words, one=None):
 def allow(data, one, end):
     for kind, facts in one["trust"].items():
         data["agents"].append(dict(id=one["id"], trust={{kind: dict(facts, **end)}}))
+    data["pending"] = []
+def no_answer(data):
+    for one in data["pending"]:
+        data["attempts"].append(dict(id=one["id"], agent=dict(name="x", trust=one["trust"]), endpoints=[]))
     data["pending"] = []
 def how(end):
     return "always" if not end else "24 hours"
@@ -127,7 +136,12 @@ elif words[0] == "server":
         words = words[2:]       # the stand-in's own name and "server"
     with known() as data:
         if words[0] == "status":
-            pending = [dict(id=one["id"], agent=dict(trust=one["trust"], name="x")) for one in data["pending"]]
+            def agents(name, status):
+                return [dict(id=one["id"], status=status, subject=dict(agent=dict(_0=dict(name="x", trust=one["trust"])))) for one in data[name]]
+            def folder(one, status):
+                return dict(id=one["id"], status=status, subject=dict(folder=dict(_0=dict(subtreeRoot=one["subtreeRoot"], projectName="E"))))
+            pending = agents("pending", "pending")
+            asked = [folder(dict(id="Q", subtreeRoot=here + "/copy"), "pending")] if pending and mode("asks-for-the-folder-too") else []
             if mode("names-the-project"):
                 pending = [dict(one, project=here + "/copy/app/E.xcodeproj") for one in pending]
             if mode("names-another-project"):
@@ -137,10 +151,13 @@ elif words[0] == "server":
             if mode("hides-the-question"):
                 pending = []
             print(json.dumps(dict(permission=dict(enabled=True, unsafeAlwaysAllowAllAgents=False, permittedAgents=data["agents"],
-                                                  permittedFolders=data["folders"], pending=dict(requests=pending)), running=False)))
+                                                  permittedFolders=data["folders"], pendingAgentApprovals=pending,
+                                                  pendingFolderApprovals=asked, deniedAgentApprovals=agents("denied", "denied"),
+                                                  deniedFolderApprovals=[folder(one, "denied") for one in data["denied_folders"]],
+                                                  projectAccessAttempts=data["attempts"]), running=False)))
             sys.exit()
         if words[0] == "stop":
-            data["pending"] = []
+            no_answer(data)
             sys.exit()
         if words[0] == "show-logs":
             os.makedirs(here + "/XcodeService", exist_ok=True)
@@ -152,7 +169,7 @@ elif words[0] == "server":
         if not sudo:
             sys.exit(1)
         end = {{}} if "--always" in words else dict(expiration=now + 86400)
-        if mode("a-day-at-most"):
+        if mode("a-day-at-most") or mode("a-day-for-the-folder") and words[0] == "allow-folder":
             end = dict(expiration=now + 86400)
         if mode("a-short-day"):
             end = dict(expiration=now + 3600)
@@ -162,6 +179,8 @@ elif words[0] == "server":
                 sys.exit(1)
             if mode("keeps-the-older-folder") and data["folders"]:
                 sys.exit()
+            if mode("no-new-folder") or mode("no-new-lasting-folder") and "--always" in words:
+                sys.exit(1)
             tell("folder allowed (" + how(end) + "): " + words[1], dict(id="F%d" % data["count"]))
             if mode("renamed-end"):
                 end = dict(validUntil=now + 86400)
@@ -171,7 +190,8 @@ elif words[0] == "server":
         elif words[0] == "deny":
             if mode("deny-fails"):
                 sys.exit(1)
-            for name in ("agents", "folders", "pending"):
+            for name, denied in (("agents", "denied"), ("folders", "denied_folders"), ("pending", "denied")):
+                data[denied] += [one for one in data[name] if one["id"] == words[1]]
                 data[name] = [one for one in data[name] if one["id"] != words[1]]
         elif words[0] == "approve":
             asked = [one for one in data["pending"] if one["id"] == words[1]]
@@ -211,7 +231,7 @@ else:       # Apple's connection, started by the helper
                     allow(data, data["pending"][0], dict(expiration=now + 86400))
             if time.time() > began + (2 if mode("nobody-answers") else 61):
                 with known() as data:
-                    data["pending"] = []
+                    no_answer(data)
                 tell("tool call refused: XcodeOpenWorkspace | reason: awaiting user approval")
                 return False
             if os.getppid() == 1:
@@ -285,12 +305,13 @@ class Signing(unittest.TestCase):
         self.copy.helper.write_bytes(self.unsigned)
         self.copy.helper.chmod(0o500)
         self.secret().unlink(missing_ok=True)
+        self.settings.with_name("xcode-approval.log").unlink(missing_ok=True)
         self.mode("")
         (self.folder / "log").touch()
         self.identities(f'  1) {NAME} "{sign_helper.KIND}: A Person (X)"')
         self.left = 5 * 3600        # today's approval has some hours to go
         end = time.time() - approve.APPLES_ZERO + self.left
-        self.say(signed=[], pending=[], count=0, windows=0, folders=[{"id": "F0", "subtreeRoot": str(self.copy.copy), "expiration": end}],
+        self.say(signed=[], pending=[], attempts=[], denied=[], denied_folders=[], count=0, windows=0, folders=[{"id": "F0", "subtreeRoot": str(self.copy.copy), "expiration": end}],
                  agents=[{"id": "A0", "trust": {"unsigned": {"path": str(self.copy.helper), "expiration": end,
                                                             "sha256": build_helper.fingerprint(self.unsigned)}}}])
         apple = str(self.apple)
@@ -363,7 +384,7 @@ class Signing(unittest.TestCase):
                          [{"signed": {"teamIdentifier": TEAM, "signingIdentifier": "crewcontrol.xcode-helper"}}])
         self.assertEqual([(one["subtreeRoot"], "expiration" in one) for one in data["folders"]], [(str(self.copy.copy), False)])
         self.assertEqual([line.split()[0] if line[0] == "-" else line.split()[2] for line in self.typed()],
-                         ["-v", "allow-folder", "approve", "-k"])
+                         ["-v", "approve", "allow-folder", "-k"])      # the copy's permission of today goes last
         self.assertNotEqual(self.copy.helper.read_bytes(), self.unsigned)
         self.assertEqual(self.copy.helper.stat().st_mode & 0o777, 0o500)
         self.assertTrue(build_helper.belongs(self.copy))
@@ -468,9 +489,15 @@ class Signing(unittest.TestCase):
         self.assertEqual(self.run_it(), 1)
         path = self.settings.with_name("xcode-approval.log")
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-        for words in ("2. macOS asks for your Mac password", "doesn't see that the helper is signed", '"pending"', "allow-folder",
+        for words in ("2. macOS asks for your Mac password", "doesn't see that the helper is signed", '"pending"', "asked Apple's service: stop",
                       "Exit code 0", "the end of Apple's log", "NOT DONE, for the reason above"):
             self.assertIn(words, self.kept)
+        path.chmod(0o644)
+        for signer in ("Apple Development: A Person (ABCDE12345)", "Developer ID Application: A Person, Inc. (Any) (ABCDE12345)", "ABCDE12345",
+                       "Apple Development: A Person"):
+            approve.note(f"x | signed by: {signer} | grant: R1")
+            self.assertRegex(path.read_text().splitlines()[-1], r" x \| signed by: \(hidden\) ?\| grant: R1$")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)       # also one that was there and readable for others
         approve.hide("a secret")
         approve.note(f'"teamIdentifier": "ABCDE12345", signed by: ABCDE12345 | {"C" * 40} a secret, signed by: crewcontrol.xcode-helper')
         last = path.read_text().splitlines()[-1]
@@ -488,11 +515,12 @@ class Signing(unittest.TestCase):
                    ("sees-no-signature", "doesn't see", ""))
 
     def test_every_failure_with_apples_approvals_does_too(self):
-        self.fails(("a-day-at-most", "not for the time", ""), ("log-says-until", "only allowed for a time", ""),
+        self.fails(("a-day-at-most", "write down a lasting approval", ""), ("a-day-for-the-folder", "not for the time", ""), ("log-says-until", "only allowed for a time", ""),
                    ("no-lasting-folder", "folder wasn't allowed", ""), ("signed-opens-nothing", "didn't open", ""))
 
     def test_every_failure_with_apples_question_does_too(self):
         self.fails(("a-day-for-the-helper", "write down a lasting approval", ""), ("names-another-project", "nothing was allowed", ""),
+                   ("asks-for-the-folder-too", "Both questions are the crew's own", ""),
                    ("nobody-answers hides-the-question", "never let the helper in", ""))
 
     def fails(self, *cases):
@@ -534,6 +562,61 @@ class Signing(unittest.TestCase):
         self.assertIn("run approve.py", self.said)
         self.assertNotIn("can go on", self.said)
         self.assertEqual(self.copy.helper.read_bytes(), self.unsigned)
+
+    def test_the_copys_permission_of_today_is_touched_last(self):
+        """Apple may keep the older one, so that it has to go first. Then a failure must not have cost it before its turn."""
+        before = self.knows()["folders"]
+        self.mode("keeps-the-older-folder no-new-folder no-approval")
+        self.assertEqual(self.run_it(), 1)
+        self.as_before()
+        self.assertEqual(self.knows()["folders"], before)
+        self.assertFalse([line for line in self.typed() if " allow-folder " in line])
+        self.assertIn("The crew can go on as before", self.said)
+
+    def test_the_copy_comes_first_when_its_permission_doesnt_last_long_enough(self):
+        for left in (-60, 60):
+            with self.subTest(left=left):
+                self.doCleanups()
+                self.setUp()
+                data = self.knows()
+                data["folders"][0]["expiration"] = time.time() - approve.APPLES_ZERO + left
+                self.say(**data)
+                self.signed()
+                self.assertEqual([line.split()[2] for line in self.typed() if line[0] != "-"][:2], ["allow-folder", "approve"])
+
+    def test_a_copys_permission_that_got_lost_is_given_again(self):
+        self.mode("keeps-the-older-folder no-new-lasting-folder")
+        self.assertEqual(self.run_it(), 1)
+        self.as_before()
+        self.assertIn("It's allowed again, for 24 hours", self.said)
+        self.assertIn("The crew can go on as before", self.said)
+        self.assertTrue(approve.good(self.knows()["folders"], False))
+        self.setUp()
+        self.mode("keeps-the-older-folder no-new-folder")
+        self.assertEqual(self.run_it(), 1)
+        self.as_before()
+        self.assertIn("couldn't be allowed again", self.said)
+        self.assertIn("run approve.py", self.said)
+        self.assertNotIn("can go on", self.said)
+
+    def test_what_was_denied_or_only_tried_isnt_allowed(self):
+        self.mode("no-approval")
+        self.assertEqual(self.run_it(), 1)
+        self.as_before()
+        data = self.knows()
+        self.assertTrue([one for one in data["attempts"] + data["denied"] if "signed" in one.get("agent", one)["trust"]])
+        self.assertIn("The signed helper isn't allowed any more", self.said)
+        self.assertNotIn("still allowed", self.said)
+        stranger = {"signed": {"teamIdentifier": "SOMEONE", "signingIdentifier": "other"}}
+        data["attempts"].append({"id": "S1", "agent": {"name": "other", "trust": stranger}, "endpoints": []})
+        data["denied"].append({"id": "S2", "trust": stranger})
+        data["denied_folders"].append({"id": "S3", "subtreeRoot": "/elsewhere"})
+        self.say(**data)
+        seen = approve.status()
+        self.assertEqual({one["id"] for one in approve.permissions(seen)}, {"A0", "F0"})
+        self.assertEqual((approve.of_the_helper(seen, self.copy, TEAM), sign_helper.ours(seen, self.copy, TEAM)), ([], []))
+        self.mode("")
+        self.signed()
 
     def test_a_stop_from_outside_puts_everything_back(self):
         real = approve.allow_folder
@@ -641,8 +724,9 @@ class Signing(unittest.TestCase):
         self.assertEqual([one["id"] for one in self.knows()["agents"]], ["A0"])     # and nothing is taken away for that
 
     def test_a_folder_that_lasts_from_a_failed_signing_isnt_in_the_way(self):
-        self.mode("signed-opens-nothing")
+        self.mode("log-says-until")
         self.assertEqual(self.run_it(), 1)
+        self.assertIn("allowed without an end. That can stay", self.said)
         self.assertNotIn("expiration", self.knows()["folders"][0])      # it stayed allowed for good
         for word in ("keeps-the-older-folder", ""):
             with self.subTest(word=word):

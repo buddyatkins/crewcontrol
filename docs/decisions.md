@@ -1332,11 +1332,13 @@ Apple's service lets an unsigned program in for 24 hours at most. So the owner w
 **The unsigned helper's own command said "All done" too early.** Apple's service asks nothing while an approval still counts, so `approve.py` renewed nothing before the old one had ended. Now it takes the older approval away first, and checks the new end. An approval without a named end counts as an error there, never as one that lasts. So it can be run at any time of the day. If it fails right after that, today's approval is gone too, and it says so.
 
 **The first real signing failed, on the same day.** The commands waited for Apple's question right after connecting. Apple's service only asks when a program first opens a project, as its own log says, so nothing was asked and no approval came. The command put the unsigned helper back, and the crew could go on. The tests hadn't found it, because their stand-in for Apple's service was written from what the code expected.
-- Now both commands open the crew's copy of the app, which brings the question, and answer it while the opening waits. The folder is allowed before that. If they can't find the question, they ask the owner to allow the helper in Apple's window. They never answer a question that isn't surely the helper's.
+- Now both commands open the crew's copy of the app, which brings the question, and answer it while the opening waits. If they can't find the question, they ask the owner to allow the helper in Apple's window. They never answer a question that isn't surely the helper's.
 - The unsigned helper's approval is taken away only after the project has opened once with it. Whether Apple's service will ask after that can't be seen before.
-- The stand-in now follows the lines of a real log, which are written beside it.
+- When signing, the folder is allowed for good only after the helper, as long as its permission from before still counts. A new one may cost the older one, and until then nothing of today's is touched. When none counts it goes first, because the helper can't open the copy without it. If the folder's permission still gets lost, the command allows it again for 24 hours.
+- What Apple's service lists as denied, or as an attempt to open a project, doesn't count as allowed.
+- The stand-in now follows the lines of a real log, which are written beside it, and the shape of `status` that Apple's own types in Xcode read and write.
 - Both commands keep what they said and what Apple's service answered in a file in `.local/`, without the certificate and the team. The owner had closed the window, so nobody could read why it had failed.
-- **Never seen for real yet:** the shape of Apple's question in `status`, answering it with `approve`, and everything about a signed approval. Each of these stops safely and is written down.
+- **Never seen for real yet:** which of its lists Apple's service fills when, answering it with `approve`, and everything about a signed approval. Each of these stops safely and is written down.
 
 **What ends a signed approval.** For certain: `sudo xcrun mcp-server deny <id>`, `clear-permissions` and `reset-all`. Only expected, from what Apple's service writes down: a new version of the helper, a renewed certificate of the same team, or an update of Xcode or macOS doesn't end it. What happens when the certificate runs out isn't known.
 
