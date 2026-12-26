@@ -157,6 +157,8 @@ class Calls(roll_call.RollCall):
         super().__init__(*readings)
         self.kept, self.near, self.by_ticket, self.shared = {}, None, {}, []
         for line, event in enumerate(self.events):
+            if event["event"] in ledger.ASIDE:
+                continue
             key = event.get("ticket")
             # A line that names another ticket can't be this one's, unless it's one of these.
             alone = isinstance(key, str) and not event.get("card") and event["event"] not in ("dropped", "tickets_created")

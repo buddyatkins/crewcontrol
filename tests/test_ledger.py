@@ -29,6 +29,7 @@ GOOD = {
     "design_reopened": {"by": "product_owner", "reason": "Wants it green"},
     "next_milestone": {"by": "product_owner"},
     "tickets_created": {"tickets": ["T-1", "T-2"], "by": "architect"},
+    "ticket_marked": {"ticket": "T-1", "xcode": "yes", "for": "the page", "by": "architect"},
     "architect_call": {"ticket": "T-1", "call": "split", "followup": "T-3"},
     "ticket_started": {"ticket": "T-1", "kind": "build", "branch": "t-1", "dispatch": "ctx_1"},
     "ticket_done": {"ticket": "T-9", "by": "release", "note": "The account is made"},
