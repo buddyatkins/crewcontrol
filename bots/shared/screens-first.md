@@ -38,7 +38,11 @@ The full check goes by the changed files, not by the mark. So a wrong mark never
 ## Project Manager
 
 - **No:** start every one that is ready, side by side, as far as the policy allows. None waits for a ticket marked yes unless the plan says so.
-- **Yes:** one at a time. Two tickets of the same screen are never under way together. Start the next one once the one before is merged, and tell the Builder "Same screen as `<KEY>`".
+- **Yes:** at most two open at once, counted over all ideas of this trial. Open means started and not merged yet.
+  - **Different screens:** the second may start as soon as the first is in review, meaning its pull request is open and its review was asked for. The mark names the screen. A ticket that changes two screens counts for both.
+  - **The same screen:** one after the other. Start the next once the one before is merged, and tell the Builder "Same screen as `<KEY>`".
+  - **The first goes first:** its review and its fixes come before the second ticket. There is still only one agent in Xcode at a time, and the line for the seat already puts reviews and fixes ahead.
+- **A ticket marked yes that can start goes before every other ticket.** Keep one place free for it within `max_builders` and `max_open_prs`: while one marked yes still has to start and fewer than two are open, start others only up to one below each limit. With a limit of 1, just let it go first.
 - A ticket without a mark doesn't start: ask the Architect for it.
 
 ## Builder

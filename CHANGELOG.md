@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · Two screens under way at once
+
+- In the Screens first trial, a second ticket for another screen may start once the first is in review. Still only one agent uses Xcode at a time (D-085).
+- A ticket for a screen that can start goes before every other one, and one place is kept for it.
+
 ## 2026-12-26 · A check leaves your simulators and Apple's agent service alone
 
 - The clean-up around an app check shuts down only a simulator that the check itself started, and Apple's agent service only when it came for the crew's own work. Before, it ended whatever came on meanwhile (D-081).
