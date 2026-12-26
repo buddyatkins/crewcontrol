@@ -50,6 +50,7 @@ FULL_CHECK = "--limited"     # how local_checks.py starts the app's own check. I
 DEVICE = re.compile(r"(?<!generic/)platform=\w+ Simulator\b")
 XCODE_TOOLS = {"xcodebuild", "simctl", "mcpbridge", "mcp-server"}
 OVERLOADED = "heavy_run: this computer was overloaded"      # local_checks.py looks for it
+INSIDE_FENCE = "heavy_run: this ran inside the crew's fence"    # and for this. It skips every other line that begins with heavy_run:
 
 
 def app_lock(repository):
@@ -397,7 +398,7 @@ def main(argv=None):
                 say(f"heavy_run: {error}")
             seat.record(args.seat_dir, "queue", "over", ticket=args.ticket, feature=args.feature)
     if fenced and code:
-        say("heavy_run: this ran inside the crew's fence, because it didn't ask for the seat. After \"sandbox_apply: Operation "
+        say(f"{INSIDE_FENCE}, because it didn't ask for the seat. After \"sandbox_apply: Operation "
             "not permitted\", give Swift --disable-sandbox. What needs Xcode asks with --xcode --ticket <KEY>")
     most = max(loads, default=0)
     said = OVERLOADED if code and most >= args.busy else "heavy_run: done"
