@@ -53,7 +53,7 @@ reviewer = "claude claude-opus-5-6 high"
 # The Reviewer's five readers: read-only, one per subject. Correctness runs on
 # another company's model, so not every check has the same blind spots.
 reader_correctness = "codex gpt-6.3-astra medium"
-reader_tests = "claude claude-sonnet-5-6 medium"
+reader_tests = "claude claude-sonnet-5-6 low"
 reader_maintainability = "claude claude-sonnet-5-6 low"
 reader_design = "claude claude-sonnet-5-6 medium"
 reader_security = "claude claude-sonnet-5-6 medium"
@@ -66,6 +66,11 @@ monitor_watcher = "claude sonnet low"           # short-lived helpers, read-only
 small = "claude claude-opus-5-6 medium"
 regular = "claude claude-opus-5-6 medium"
 large = "claude claude-opus-5-6 medium"
+
+# Readers that stand in while the Xcode lock is on, because it allows no Codex outside
+# the fence. Take this out once Codex runs inside it (D-083).
+# [models.with_xcode_lock]
+# reader_correctness = "claude claude-sonnet-5-6 high"
 
 # Limits every change is measured against, by scripts/code_score.py.
 [quality]
