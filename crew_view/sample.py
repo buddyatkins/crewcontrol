@@ -14,6 +14,7 @@ from crew_view import mac, model, sources  # noqa: E402
 MIN = 60
 DAY = 24 * 60 * MIN
 STEP = 7            # seconds between moments of the demo
+WHY = "waiting for the one-agent screen rule"
 PROFILE = {
     "project": "Harbor", "repository": "example/harbor", "paused": False,
     "crews": dict.fromkeys(("design", "plan", "manage", "build", "review", "release", "monitor"), True),
@@ -167,6 +168,15 @@ class Day:
         self.idle.pop(title, None)
         self.log(0, "merged", pr["slug"], pr=pr["number"], ticket=self.keys[title], head=pr["head_sha"], into=pr["base"])
 
+    def hold(self, ago, planned, reason, *titles, **fields):
+        """Work held on purpose: the reason, and how long it was to take."""
+        name = f"hold-{1 + sum(e['event'] == 'hold_started' for e in self.events)}"
+        self.log(ago, "hold_started", self.slug(titles[0]) if titles else fields.pop("design", None), hold=name, reason=reason,
+                 tickets=[self.keys[title] for title in titles], until=self.stamp(ago - planned), by="ProjectManager", **fields)
+        for title in titles:
+            self.talking.pop(("review", self.keys[title]), None)
+        return name
+
     def agent(self, about, since, silent=0, working=True):
         return {"state": "working" if working else "done", "stateStartedAt": int(since * 1000), "prompt": about,
                 "updatedAt": int((self.now - silent) * 1000)}
@@ -253,6 +263,8 @@ def moments(day):
                                     security="problem: A link can open a private page"),
                            day.read("Draw report charts", security="fine", tests="fine"))
     yield "checking", lambda: None                   # the Reviewer looks their papers over
+    yield "paused", lambda: day.hold(0, 60 * MIN, WHY, "Rank search results")
+    yield "carried-on", lambda: day.log(0, "hold_ended", "search", hold="hold-1", by="ProjectManager")
     yield "sent-back", lambda: day.verdict("Read shared links", "FIX")
     yield "approved", lambda: (day.log(0, "card_answered", "accounts", card="try-2", answer="Ship it"),
                                day.log(0, "g3_approved", "accounts"), day.talking.pop(("watch", "Accounts"), None))
@@ -307,6 +319,29 @@ def stale(day):
     day.dead.add("Read shared links")
 
 
+def paused(day):
+    """Two pieces held on purpose, beside one that is really stuck."""
+    stale(day)
+    day.push("Rank search results", "passing", 80 * MIN)
+    day.hold(40 * MIN, 120 * MIN, WHY, "Rank search results", "Save recent searches")
+    day.talking.pop(("plan", day.keys["Save recent searches"]), None)
+
+
+def overdue(day):
+    """A pause that takes longer than planned."""
+    day.push("Rank search results", "passing", 130 * MIN)
+    day.hold(100 * MIN, 60 * MIN, WHY, "Rank search results")
+
+
+def held(day):
+    """The whole project on hold, while one builder still finishes."""
+    for title in ("Export a report", "Draw report charts"):
+        day.readers.pop(title, None)
+        day.building.pop(title, None)
+    day.talking = {}
+    day.hold(20 * MIN, 120 * MIN, "the Mac is being updated", project=True)
+
+
 def wrapup(day):
     day.log(4 * MIN, "crew_state", state="wrapping_up")
     day.building.pop("Draw report charts")
@@ -332,7 +367,8 @@ def broken(day):
     day.problem = "Line 41 of the crew's record can't be read. The rest is shown"
 
 
-SCENES = {"bug": bug, "quick": quick, "quiet": quiet, "stale": stale, "wrapup": wrapup, "stopped": stopped,
+SCENES = {"bug": bug, "quick": quick, "quiet": quiet, "stale": stale, "paused-beside-stale": paused, "overdue": overdue,
+          "project-paused": held, "wrapup": wrapup, "stopped": stopped,
           "cancel": cancel, "unhosted": unhosted, "ledger": broken, "tight": tight}
 
 

@@ -44,10 +44,11 @@ TICKET_STEPS = ("not_started", "building", "waiting_review", "in_review", "fixin
                 "passed", "merged_not_recorded", "check_github", "merged", "cancelled")
 IDEA_STEPS = ("designing", "planning", "plan_waiting", "building", "ready_for_staging", "on_staging", "approved",
               "released", "merge_back", "undone", "announcing", "next_milestone", "cancelling", "merged_not_recorded",
-              "incident", "live", "finished", "dropped")
+              "incident", "hold", "live", "finished", "dropped")
 ANSWERED = "answered"       # the owner answered a card and nothing followed
 CLOSED = ("merged", "cancelled")
-ASIDE = ("ticket_marked", "early_look")     # says something about the work, and moves none of it
+HOLDS = ("hold_started", "hold_extended", "hold_ended")     # hold.py writes and reads these
+ASIDE = ("ticket_marked", "early_look", *HOLDS)     # says something about the work, and moves none of it
 LINEAR_TIMEOUT = 20         # seconds for one command
 HOPELESS = ("linear_rate_limited", "linear_not_connected", "linear_auth_expired", "linear_network_error",
             "linear_timeout", "linear_invalid_workspace")       # Orca's error codes after which the next command fails too
@@ -279,7 +280,7 @@ FIELDS = {
     "design_reopened": {"by": _one("product_owner"), "reason": _text},
     "next_milestone": {"by": _one("product_owner")},
     "tickets_created": {"tickets": _keys, "by": _one("architect")},
-    "ticket_marked": {"ticket": _key, "xcode": _one("yes", "no"), "by": _one("architect")},
+    "ticket_marked": {"ticket": _key, "by": _one("architect")},
     "early_look": {"ticket": _key, "pictures": _text, "by": _one("product_owner")},
     "architect_call": {"ticket": _key, "call": _one("change_approach", "split", "accept_with_followup", "drop")},
     "ticket_started": {"ticket": _key, "kind": _one("build", "fix", "retry", "setup"), "branch": _text, "dispatch": _text},
@@ -314,7 +315,7 @@ OPTIONAL = {
     "hotfix_approved": {"incident": _maybe(_text)}, "architect_call": {"followup": _maybe(_key)},
     "tickets_created": {"parent": _maybe(_key), "setup": _keys, "quick_fix": _switch, "milestone": _maybe(_text),
                         "incident": _maybe(_text)},
-    "ticket_marked": {"for": _text},
+    "ticket_marked": {"screen": _one("yes", "no"), "xcode": _one("yes", "no"), "for": _text},     # one of the first two
     "review_requested": {"integration": _switch, "retest": _switch}, "merged": {"merge_back": _switch},
     "verdict": {"integration": _switch, "check_failed": _switch},
     "released": {"backup": _maybe(_text)}, "rolled_back": {"incident": _maybe(_text)},
@@ -328,7 +329,8 @@ NO_DESIGN = ("wrapped_up",)
 MAYBE_NO_DESIGN = ("live_checks", "incident_opened", "incident_closed", "all_clear", "policy_refused", "released",
                    "rolled_back", "hotfix_released")
 OWN_SCRIPT = {"card_sent": "card.py send", "card_answered": "card.py answer", "card_closed": "card.py close",
-              "idea_started": "idea.py start", "crew_state": "crew_state.py set", "ledger_repaired": "ledger.py repair"}
+              "idea_started": "idea.py start", "crew_state": "crew_state.py set", "ledger_repaired": "ledger.py repair",
+              "hold_started": "hold.py start", "hold_extended": "hold.py extend", "hold_ended": "hold.py end"}
 
 
 def checked(text):
@@ -357,7 +359,7 @@ def checked(text):
         if event.setdefault("design", None) is not None:
             problems.append("design must be null")
     else:
-        either = kind in MAYBE_NO_DESIGN or (kind, event.get("step")) == ("nudged", "incident")
+        either = kind in MAYBE_NO_DESIGN or kind == "nudged" and event.get("step") in ("incident", "hold")
         look("design", _maybe(_slug) if either else _slug)
     setup = SETUP_START if (kind, event.get("kind")) == ("ticket_started", "setup") else {}
     for name, check in FIELDS[kind].items():
@@ -371,8 +373,10 @@ def checked(text):
     if kind in ("verdict", "review_requested") and event.get("ticket", "") is None \
             and event.get("integration") is not True:
         problems.append('ticket can only be null with "integration": true')
-    if kind == "ticket_marked" and (event.get("xcode") == "yes") != ("for" in event):
-        problems.append('"xcode": "yes" needs "for", what has to be seen or touched and on which screen, and "no" has none')
+    if kind == "ticket_marked" and ("screen" in event) == ("xcode" in event):
+        problems.append('give "screen", or "xcode" where the project facts ask for that mark, and not both')
+    elif kind == "ticket_marked" and (mark_of(event) == "yes") != ("for" in event):
+        problems.append('"yes" needs "for", what has to be seen or touched and on which screen, and "no" has none')
     if kind == "dropped" and event.get("stage") == "staging" and event.get("pr", "") is None:
         problems.append("pr must be the take-out's number at stage staging. Only the Release bot records that one")
     if kind == "tickets_created" and not problems and not set(event.get("setup", ())) <= set(event["tickets"]):
@@ -468,9 +472,66 @@ class Board:
         return [(key, state)]
 
 
+def mark_of(event):
+    """The mark in a `ticket_marked` line. It was called xcode first (D-082), and is screen for any kind of app."""
+    return event.get("screen", event.get("xcode"))
+
+
+def set_up_only(events):
+    """Idea -> (how it stands, was it live before?), for each idea whose work is over and was nothing but set-up tickets
+    since it was last live. Nothing of it can go to staging, because no pull request is recorded for it. How it stands:
+    "done"; "no_tickets", when a newer plan is approved and has none; or "cancelled", when a ticket that would have built
+    something was cancelled, no ticket is named that replaces it, and no plan was approved without it."""
+    board, settled, reasons, followups, last, shown, undone = Board(), {}, {}, {}, {}, [], -1
+    for line, event in enumerate(events):
+        kind, number, several = event["event"], whole(event.get("pr")), event.get("designs")
+        if kind in ASIDE:
+            continue
+        settled |= {key: line for key, _ in board.apply(event)}
+        undone = line if kind == "rolled_back" and event.get("env") == "production" else undone
+        if kind == "ticket_cancelled" and isinstance(event.get("ticket"), str):
+            reasons[event["ticket"]] = str(event.get("reason"))
+        elif kind == "architect_call" and isinstance(event.get("ticket"), str) and isinstance(event.get("followup"), str):
+            followups[event["ticket"]] = event["followup"]
+        for slug in kind == "released" and isinstance(several, list) and several or [event.get("design")]:
+            if not isinstance(slug, str) or kind == "tickets_created" and event.get("quick_fix") is True:
+                continue
+            last[kind, slug] = line
+            if kind != "released" and (number or kind in ("staged", "hotfix_released")):
+                shown.append((slug, line, kind, board.owner.get(number)))
+    return {slug: (how, ("released", slug) in last) for slug in {t["design"] for t in board.tickets.values()} if slug
+            and (how := _set_up_state(slug, board, settled, reasons, followups, last, shown, undone))}
+
+
+def _set_up_state(slug, board, settled, reasons, followups, last, shown, undone):
+    """See set_up_only. None when the idea is judged like any other."""
+    def at(kind):
+        return last.get((kind, slug), -1)
+    live, tickets = at("released"), board.tickets
+    mine = {key: t for key, t in tickets.items() if t["design"] == slug and (t["state"] not in CLOSED or settled[key] > live)}
+    done = [t for t in mine.values() if t["state"] != "cancelled"]
+    if undone > live >= 0 or not done or not all(t["setup"] and t["state"] == "merged" and not t["pr"] for t in done):
+        return None
+    for name, line, kind, owner in shown:       # also what was merged too late for the version that went live
+        if name == slug and (line > live or kind == "merged" and owner and line > at("staged")) \
+                and (kind == "merged" or tickets.get(owner, {}).get("state") != "cancelled"):
+            return None
+    created, approved = at("tickets_created"), at("g2_approved")
+    if approved > max(created, at("ticket_done")) or approved > at("next_milestone") > created:
+        return "no_tickets"
+
+    def replaced(key):
+        """By a ticket that its cancellation or the Architect's call names, or by a plan approved without it."""
+        return approved > settled[key] or any(
+            other != key and t["design"] == slug and t["state"] != "cancelled" and (
+                other == followups.get(key) or re.search(rf"(?<![\w-]){re.escape(other)}(?!\w)", reasons.get(key, "")))
+            for other, t in tickets.items())
+    return "done" if all(replaced(key) for key, t in mine.items() if t["state"] == "cancelled" and not t["setup"]) else "cancelled"
+
+
 def marks(events):
-    """Ticket -> "yes" or "no": whether it needs Xcode. The Architect's latest word counts."""
-    return {e["ticket"]: e.get("xcode") for e in events if e["event"] == "ticket_marked" and isinstance(e.get("ticket"), str)}
+    """Ticket -> "yes" or "no": whether it needs a screen. The Architect's latest word counts."""
+    return {e["ticket"]: mark_of(e) for e in events if e["event"] == "ticket_marked" and isinstance(e.get("ticket"), str)}
 
 
 def check_main(event, events):

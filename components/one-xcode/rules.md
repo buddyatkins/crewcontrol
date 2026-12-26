@@ -1,0 +1,18 @@
+Use Xcode one agent at a time, with the seat.
+
+# One agent at a time in Xcode
+
+For whoever builds or reviews. It counts while the file `~/.crewcontrol/xcode/on` exists. "Xcode" means an app build, a preview, a simulator, the Mac app or Apple's agent service.
+
+- Such a run takes `--xcode --ticket <KEY>` instead of `--exclusive`, and `--xcode --feature <slug>` for the review of a whole feature. A fix adds `--line fix`, and a review `--line check`. Xcode's tools don't start in any other way.
+- **A refusal is never something to go round.** Tell the coordinator.
+- Only the commands that the app's facts name run with the seat. A refusal shows them. Without the seat, a command in the queue stays as limited as your own.
+- **Swift needs one more word:** `swift build --disable-sandbox` and `swift test --disable-sandbox`, never `make` or a script that leaves it out. "sandbox_apply: Operation not permitted" means that it's missing, not that a test failed. They need no seat.
+- `local_checks.py` takes the seat by itself. A reviewer ends its own turn before it starts the full check, or the check waits for it.
+- **When the app's tickets have the Screen mark** (the part `screens-first`), the seat looks it up. A ticket marked no, or not marked, is refused, for whoever builds it and whoever reviews it.
+
+**Pictures from Apple's previews,** if the note beside this part in the project facts names a settings file:
+
+1. `python3 <crewcontrol>/xcode_turn/turn.py start <settings file> --profile <profile> --ticket <KEY>` waits in line, so run it in the background.
+2. `python3 <crewcontrol>/xcode_turn/turn.py picture <turn> <file> --device <device>` uses your last commit. "Build once for several tries" doesn't count for these.
+3. `python3 <crewcontrol>/xcode_turn/turn.py end <turn>` as soon as you have what you need, and always before you ask for a review. Think and write without it.

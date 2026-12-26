@@ -1291,7 +1291,85 @@ The Reviewer takes a reader's model from what `check` prints, not from the profi
 
 Affects: `crewcontrol.py`, `xcode_turn/switch.py`, `examples/profile.toml`, the Reviewer's soul, policy.md, design.md. Changes D-084 and D-086.
 
-### D-091 · Crew view shows how busy the Mac is
+### D-088 · Work held on purpose is paused, not stale
+Accepted · 2026-12-26 · owner
+
+The Project Manager or the Product Owner can put work on hold, with a reason and a time to look again. Crew view shows it as **Paused**, in a calm color, with the reason and since when. It's in no list of stale work, the roll call and the review sweep leave it alone, and the time on hold doesn't count as time without progress.
+
+- **What it covers:** named tickets, one feature or the whole project. Three ledger lines, `hold_started`, `hold_extended` and `hold_ended`, written only by `scripts/hold.py`.
+- **Who:** the Project Manager for tickets and features, the Product Owner for ideas too, and for the whole project only on the owner's own words. Only whoever set a hold, or the Product Owner, changes it. It isn't a crew state: stopping and starting the crew stays with the owner's words (D-045).
+- **It can't be forgotten.** Each hold runs 24 hours at most before it needs extending. Past its time, the page says "overdue" and the roll call wakes whoever set it. Two hours later it covers nothing, and the work counts as usual.
+- **What it never covers:** an incident and its quick fix, a question for the owner, cancelling, a release that is already going live and what follows it, and a worker that is still busy. Everything else beside it is judged as usual.
+- A ticket that hasn't started waits behind a held one of the same idea, for a day at most, as it does behind one that waits for the owner.
+
+Why: the crew held work on purpose, but nothing recorded it. So the page called it stale, in red, and the roll call kept waking bots about it. Stretching the time before something counts as stale would have hidden work that is really stuck.
+
+The policy doesn't enforce a hold: the bots keep to it by their instructions.
+
+Not proven yet: that the live bots record a hold each time, and end it (T21).
+
+Affects: `scripts/hold.py`, `ledger.py`, `roll_call.py`, `review_waiting.py`, crew view, the Product Owner's, Project Manager's, Builder's and Architect's souls, `roll-call.md`, design.md, design.html, runbook.md. Changes D-043.
+
+### D-089 · The crew's helper is signed, so Apple's approval lasts, and the owner knows what that costs
+Accepted, built and not tried with the real key · 2026-12-26 · owner
+
+Apple's service lets an unsigned program in for 24 hours at most. So the owner would have had to approve the crew's helper (D-081) again every day, and pictures would have stopped whenever that was forgotten. The owner was told plainly that a signed approval protects less, and chose it: "Sign it anyway".
+
+**What got weaker.**
+- Apple's service remembers an unsigned program by its place and its exact content. A signed one it remembers by the developer team and the program's name alone. That was read in Xcode 27.3, and Apple doesn't document it.
+- On a Mac where Apple's signing tool may use the key without a question, as Xcode sets it up, any program that runs as the owner can sign another program the same way. That one would then be let in as the helper, without a question and without an end. Our limits, one app and one folder, are inside our helper, so it wouldn't have them.
+- What still limits such a program is Apple's own permission for folders. It covers only the crew's own copy of the app.
+- The seat, the fence, the door and the watch stay as they are. They keep the crew's agents from using Xcode by mistake or habit. Against an agent that works on getting out they never held (D-084), and now Apple's approval doesn't either.
+
+**How it's built.**
+- **One command for the owner,** `xcode_turn/sign_helper.py`. It builds and signs the helper beside the one in use, puts it in its place, allows it and the crew's copy for good, restarts Apple's service, and checks both approvals and that the project opens. It says "All done" only when Apple's service has both written down without an end, and Apple's own activity log says "always" for exactly these two. If the words are unknown, it says that it can't tell and shows them, and the signed helper stays in use.
+- **It doesn't start while somebody has the seat or waits for it,** and nobody of the crew gets the seat until it's over.
+- **If it fails, the helper from before goes back,** with its own approval, which nothing touched. The new approval is taken away again. This can't be promised in every case: Apple's service has to take the approval back, and what it does with two approvals at once isn't documented. The command tries the old helper and says what is true. After a power cut, running it again goes on from there.
+- **Before every turn** the helper has to be exactly the one that was signed. Its fingerprint is in the crew's folder, which nobody inside the fence can write to. That finds a changed helper. It can't find another program that was signed the same way.
+- **Who signed is only on this Mac,** in `.local/`, and is never printed.
+- The helper's program itself didn't change, and neither did its limits.
+
+**The unsigned helper's own command said "All done" too early.** Apple's service asks nothing while an approval still counts, so `approve.py` renewed nothing before the old one had ended. Now it takes the older approval away first, and checks the new end. An approval without a named end counts as an error there, never as one that lasts. So it can be run at any time of the day. If it fails right after that, today's approval is gone too, and it says so.
+
+**What ends a signed approval.** For certain: `sudo xcrun mcp-server deny <id>`, `clear-permissions` and `reset-all`. Only expected, from what Apple's service writes down: a new version of the helper, a renewed certificate of the same team, or an update of Xcode or macOS doesn't end it. What happens when the certificate runs out isn't known.
+
+**Back to strict:** `sign_helper.py <settings.toml> --back`. It takes the lasting approvals away, puts the unsigned helper back and allows it for 24 hours. From then on `approve.py` is needed for each day with pictures. By hand it's `deny` for both ids in `xcrun mcp-server status`, `build_helper.py --replace`, and `approve.py`. Going back to older code needs `--back` first, because older code doesn't know a signed helper.
+
+Rejected:
+- **Unsigned, with one command a day.** The strictest, and it was recommended. The owner didn't want the daily step.
+- **Making the key ask each time.** Closer to today's strictness, but macOS would then also ask whenever Xcode signs an app for a real iPhone or iPad.
+
+Affects: `xcode_turn/sign_helper.py`, `approve.py`, `build_helper.py`, `turn.py`, `seat.py`, `short_test.py`. Changes D-081.
+
+### D-090 · What only some apps need is an optional part, and the Product Owner offers it
+Accepted, not tried live · 2026-12-26 · owner
+
+The owner wants the crew to be usable by anyone, for any coding project. Its flow was general already, but the rules for early pictures and one agent at a time were written for Apple apps, and every worker read about simulators and Swift. Now such things are optional parts, in `components/`. The bots notice when one would help, the Product Owner asks the owner, and guides them through setting it up.
+
+- **Four parts to begin with:** `browser` (looking at a website), `apple` (Xcode, simulators, Swift), `screens-first` (D-082, for any app with a screen) and `one-xcode` (the lock of D-081 to D-084).
+- **A part is a folder** with what the owner hears, how to set it up, check it and turn it off, and the rules while it's on. The script and the bots find a new one by themselves.
+- **Nothing is on without the owner's yes.** The answer stands in the app's facts file, under Components: `agreed`, `on`, `later` or `no`. A part is `on` only once its check worked. `scripts/components.py` writes it, and refuses a part whose needs aren't met. For the lock it looks whether the lock is really there.
+- **Noticing.** The Product Owner runs `components.py look` for each idea, which goes by the names of the app's files. Any bot can tell it "Optional part: `<name>`". The facts file says so to all of them.
+- **Asking.** A part the crew can't go on without is asked about at once. A useful one waits until no other question is open, one a week at most. After "Not now" or "No" it isn't offered again, unless the owner asks or it becomes necessary.
+- **Workers get only what fits.** `worker.md` and the Reviewer's instructions name the command that prints the rules of the parts that are on.
+- **The mark is called Screen now.** `ticket_marked` takes `"screen"`, and still `"xcode"` for the ideas of the trial. Both mean the same to the lock.
+
+**The trial of D-082 goes on as it is.** Its three ideas keep `bots/shared/screens-first.md` until they are finished, because the marks and the way of working can't change halfway. After that the app takes the part `screens-first`, the line in its facts goes, and so does that file.
+
+**The lock stays Mac-wide.** While it's on, the crew's work on every app runs inside the fence. Tried in the fence on 2026-12-26: a test browser with a sandbox of its own crashes, one started with `--no-sandbox` works, and so does Orca's browser command. The rules of `browser` say so. Fencing only the app that uses Xcode was rejected for now: the same bots work on every app, so there would be a way round the lock.
+
+Rejected:
+- **Switching parts on by themselves when they fit.** Some need a download, a password or a quiet crew, and the owner should know what changes.
+- **A question about all parts when an app is set up.** Four questions before the first idea, about things that may never be needed.
+- **A part for Android.** Nobody could try it here. `screens-first` takes a note with the app's own two commands instead.
+
+Still not general: complexity is measured only for Python and Swift, and the crew needs a Mac with Orca.
+
+Not proven yet: a real owner set up by the live Product Owner, and all of it on a website (T22).
+
+Affects: `components/`, `scripts/components.py`, `product-owner/components.md`, the Product Owner's, Architect's and Reviewer's souls, `worker.md`, `new-app.md`, project, ticket and plan templates, `ledger.py`, `xcode_mark.py`, `screens_report.py`, `switch.py`, the takeover's guide, design.md, design.html, crew.md, README, AGENTS.md. Extends D-081 to D-085.
+
+### D-093 · Crew view shows how busy the Mac is
 Accepted · 2026-12-26 · owner
 
 Three small dials beside the spend: processor, memory and disk. Pointing at them opens the last hour. On the iPhone they stand beside Now and Project, and a tap opens the same. They show the Mac the crew runs on, never the phone.
@@ -1330,6 +1408,8 @@ Affects: `crew_view/mac.py`, `crew_view/page/mac.js`, `server.py`, `now.js`, `sa
 | T18 | With two ideas being planned at once, does each message reach the right Architect chat? | Not run | |
 | T19 | With several builders at once, does each version get one full check, do app builds stay in the queue, and does the load stay below the limit? | Partly. On the first day a review ran two simulators in one run, and the load reached about 1,000. Corrected in D-079, not tried again yet. | 2026-12-25 |
 | T20 | With sides, how long does a ticket's check take, and how often does the whole feature fail on a side its tickets didn't run? | Not run | |
+| T21 | When work has to wait on purpose, does the bot record a hold, end it, and have the work carried on? | Not run | |
+| T22 | Does the live Product Owner offer a fitting part, guide the owner through it, and does a website get early pictures with `browser` and `screens-first`? | Not run | |
 
 ## Reviews before the first live run
 

@@ -10,10 +10,12 @@ const BOTS=['owner','design','plan','manage','build','review','release','watch']
 /* steps the page has its own words and places for. Any other is told in the words that came with it */
 const KNOWN=new Set(['not_started','building','waiting_review','in_review','fixing','with_architect','rebuilding','passed','designing','planning','plan_waiting','ready_for_staging','on_staging','approved','released','announcing','undone','next_milestone','live','finished','dropped','merged','cancelled','cancelling']);
 /* how a piece of work is doing. `why` = what it waits for */
-const fares=(o,shut)=>({health:['working','quiet','stale','waiting'].includes(o.health)?o.health:null,healthSince:o.healthSince||null,why:shut?null:text(o.wait),say:text(o.say),odd:o.step&&!KNOWN.has(o.step)?cap(text(o.say)||'In a step this page doesn’t know'):null});
-/* "Working, 24 min", "Quiet for 12 min", "Stale for 40 min" */
-const FARE={working:['Working',', '],quiet:['Quiet',' for '],stale:['Stale',' for ']};
+const fares=(o,shut)=>({health:['working','quiet','stale','waiting','paused'].includes(o.health)?o.health:null,healthSince:o.healthSince||null,late:!!o.late,why:shut&&o.health!=='paused'?null:text(o.wait),say:text(o.say),odd:o.step&&!KNOWN.has(o.step)?cap(text(o.say)||'In a step this page doesn’t know'):null});
+/* "Working, 24 min", "Quiet for 12 min", "Stale for 40 min", "Paused for 40 min" */
+const FARE={working:['Working',', '],quiet:['Quiet',' for '],stale:['Stale',' for '],paused:['Paused',' for ']};
 const fare=(h,at)=>{const [w,join]=FARE[h], s=span(at);return !s||s==='now'?w:w+join+s};
+/* held on purpose: why, and for how long. Never red, and it asks nothing of anybody */
+const paused=x=>'Paused'+(x.why?': '+x.why:''), pausedFor=(at,late)=>[span(at).replace('now','just now'),late===true?'longer than planned':late].filter(Boolean).join(', '), pausedAll=x=>[paused(x),pausedFor(x.healthSince,x.late)].join(', ');
 /* the server's picture, with each ticket joined to its feature and its place on the line. What's missing gets a calm default */
 function read(p){
   const shut=p.state==='stopped'||p.state==='wrapping_up';                          // the header gives that reason, once
@@ -26,7 +28,7 @@ function read(p){
     Object.assign(t,l,fares(l,shut),{live:true,wait:wait.has(t.id),stage:Number.isInteger(l.stage)?clamp(l.stage,0,3):0,back:l.back||0,cf:l.cf||0,readers:list(l.readers).filter(r=>r&&Inspectors.WHO[r.subject]).map(r=>({...r,state:Inspectors.SAYS[r.state]?r.state:'working',says:text(r.says)}))});m.live.push(t);
     if(t.health==='stale'){t.stuck=t.stuck||t.odd||(CHAT[t.holder]?'With the '+CHAT[t.holder]:'Nothing has moved');t.helper=null;t.since=t.healthSince||t.since}}}      // stale stands on the red plate, as stuck does
   if(p.release){const f=m.features.find(f=>f.name===p.release.feature)||{}, k=p.release.step;
-    m.release={...p.release,step:Number.isInteger(k)?clamp(k,0,m.hosted?3:2):0,health:f.health||null,healthSince:f.healthSince,why:f.why,id:f.slug&&m.stale.find(s=>isThis(s,f))?.id,say:Number.isInteger(k)?null:cap(text(p.release.say)||f.odd)}}
+    m.release={...p.release,step:Number.isInteger(k)?clamp(k,0,m.hosted?3:2):0,health:f.health||null,healthSince:f.healthSince,late:f.late,why:f.why,id:f.slug&&m.stale.find(s=>isThis(s,f))?.id,say:Number.isInteger(k)?null:cap(text(p.release.say)||f.odd)}}
   else m.release=null;
   m.stages=['Build','Check','Review','Merge']; return m;
 }
@@ -72,7 +74,7 @@ function doing(t,decisions=M.decisions){
   const b=builderOf(t);
   const d=decisions.find(d=>d.ticket===t.id); if(d) return [d.by,resting()?'rest':'work'];   // whoever asks. The Product Owner has the ? sign up
   const who=t.architect?'plan':t.holder==='build'?b:BOTS.includes(t.holder)?t.holder:[b,b,'review','manage'][t.stage];   // the Project Manager merges
-  if(t.held||resting()) return [who,'rest'];
+  if(t.held||resting()||t.health==='paused') return [who,'rest'];
   if(t.stuck) return [who,'stuck'];
   if(t.health==='quiet') return [who,'stand'];                      // no sign of life: it puts its work down
   if(M.state==='wrapping_up'&&t.health!=='working') return [who,'rest'];
@@ -275,7 +277,7 @@ const ACT={Design:'See the design',Decide:'Answer',Approve:'See the plan','Try i
 /* who has the feature at each step. The one who asks you to try it has its sign up only while the question is open */
 const releaser=(R,decisions=M.decisions)=>{
   const [who,pose]=R.undoing?['release',R.undoing==='done'?'stand':'work']:R.step===2?['release',R.proven?'work':'hold']:R.step!==1?['watch','work']:(d=>[d?d.by:'owner',d?'work':'stand'])(decisions.find(d=>d.at==='rel'));
-  return [who,resting()?'rest':R.health==='stale'?'stuck':R.health==='quiet'?'stand':pose];
+  return [who,resting()||R.health==='paused'?'rest':R.health==='stale'?'stuck':R.health==='quiet'?'stand':pose];
 };
 /* an app without a live version ends at Finished. "Going live" is only said once there's proof of it */
 const releaseSteps=()=>M.hosted?['Staging','You try it',M.release?.step===2&&!M.release.proven?'Approved':'Going live','Watch','Live']:['Staging','You try it','Finished'];
@@ -283,6 +285,7 @@ const releaseWords=R=>{
   if(R.undoing) return [R.undoing==='done'?'Undone, working again':'Something broke',''];
   if(resting()&&R.step!==1) return ['Stopped','rest'];
   if(R.health==='stale') return [fare('stale',R.healthSince),'red'];
+  if(R.health==='paused') return [pausedAll(R),'pause'];
   if(R.say) return [R.say,'']; if(R.why&&R.step!==1) return [cap(R.why),''];
   if(R.health==='quiet') return [fare('quiet',R.healthSince),''];
   if(R.step===3){const m=(M.watch||0)-Math.floor((Date.now()-R.since)/6e4);return [m>0?'Watching, '+m+' min left':'Watch time is over','']}
@@ -305,7 +308,8 @@ function crews(mute){
     if(k==='build'&&gone('Orca')) return {...c,text:old(gone('Orca')),bad:''};
     if(sw!=='on') return {...c,text:(sw==='paused'?'Paused':'Off')+(k==='build'&&b?', '+b+' finishing':''),paused:sw==='paused'};
     c.fixed=false; const h=FARE[bot.state]?fare(bot.state,bot.since):'';
-    if(bot.state==='stale'||bot.state==='quiet') Object.assign(c,{text:h,red:bot.state==='stale',pose:bot.state==='stale'?'stuck':'stand',fixed:bot.state==='stale'});
+    if(bot.state==='paused') Object.assign(c,{text:h,paused:true});
+    else if(bot.state==='stale'||bot.state==='quiet') Object.assign(c,{text:h,red:bot.state==='stale',pose:bot.state==='stale'?'stuck':'stand',fixed:bot.state==='stale'});
     else{if(bot.state==='working'){if(c.text){const t=span(bot.since);c.time=t==='now'?'':t}else c.text=h} if(c.text||k==='manage'||k==='owner')c.pose='stand'}
     if(!c.text&&c.bad){c.text='Idle'}
     c.busy=bot.state==='working'&&!c.bad&&!M.decisions.some(d=>d.by===k); c.tip=h; return c});
@@ -364,7 +368,7 @@ function render(){
 
   /* needs you */
   const decs=mainDecisions(), more=nd-1, cards=gone('the ledger')||gone('crew view'), news=cards||off;
-  let bandH=nd?(phone?(decs[0].suggest?210:188):128*s):(phone?84:64*s); const rowH=44;
+  let bandH=nd?(phone?(decs[0].suggest?210:188):128*s):(phone?M.paused&&!M.stale.length?150:M.paused?190:84:64*s); const rowH=44;
   /* an incident nobody made a card for stands in the same place, in red */
   const alarm=M.incident&&!M.decisions.some(d=>d.kind==='Incident')&&M.incident, blind=cards&&!cards.since, late=M.stale.length;
   const alarmWords=alarm&&[cap(text(alarm.say))||'The crew is on it',span(alarm.since)].filter(Boolean).join(', ');
@@ -372,7 +376,7 @@ function render(){
     const calm=state?{stopped:'The crew has stopped',wrapping_up:'The crew is wrapping up'}[M.state]:'Nothing needs you';
     const tags=(news?`<span class="tag old">${news.since?'As of '+span(news.since).replace('now','a moment')+' ago':esc(news.why)}</span>`:'')+(alarm?`<span class="tag red">${esc(alarmWords)}</span>`:state?'<span class="tag">Nothing needs you</span>':'')
       +(late?`<button class="tag bad" data-k="stale">${late===1?esc(text(M.stale[0].what)||'Something')+', '+fare('stale',M.stale[0].since).toLowerCase():late+' stale'}</button>`:'')+(stuck-fl.filter(t=>t.health==='stale').length>0?`<button class="tag bad" data-k="stuck">${stuck-fl.filter(t=>t.health==='stale').length} stuck</button>`:'');
-    const c=node('clear','div','',`<div id="clear"${alarm?' class="alarm"':''}>${blind?'':alarm?ALARM:state?REST:OK}<span>${blind?'Can’t tell what needs you':alarm?esc(text(alarm.title)||'Something broke'):calm}</span>${tags||'<span class="tag">Nothing stuck</span>'}</div>`);
+    const c=node('clear','div','',`<div id="clear"${alarm?' class="alarm"':''}>${blind?'':alarm?ALARM:state?REST:OK}<span>${blind?'Can’t tell what needs you':alarm?esc(text(alarm.title)||'Something broke'):calm}</span>${tags||'<span class="tag">Nothing stuck</span>'}${M.paused&&!state?`<span class="tag pause">${HELD}${esc(pausedAll({why:text(M.paused.why),healthSince:M.paused.since,late:M.paused.late}))}</span>`:''}</div>`);
     c.querySelectorAll('button').forEach(b=>b.onclick=ev=>b.dataset.k==='stuck'?find(fl.find(t=>t.stuck&&t.health!=='stale')):staleList(ev)); size(c,W-2*pad,bandH); place(c,pad,head)}
   const dg=26*s, cs=Math.max(1,Math.ceil(more/3)), mw=phone||!more?W-2*pad:(W-2*pad)*(cs>1?.55:.69), rs=Math.ceil(more/cs), qw=(W-2*pad-mw-dg*cs)/cs, qh=Math.min(38*s,(bandH-6*s)/Math.max(1,rs)), q0=bandH-10*s-qh*rs;
   geo.decs=decs.map((d,i)=>{
@@ -416,21 +420,24 @@ function render(){
   fl.forEach((t,i)=>{
     const key='tok:'+t.id, stale=staleAt(t.stage), helped=t.stuck&&t.health!=='stale'&&(t.helper||gone('Orca'));
     t.stale=stale; t.tone=t.stuck&&!helped?'stop':'line';
-    const meta=asking(t)?`<span class="fn">${esc(t.f.name)}</span><b class="lg">Needs your answer</b>`:t.architect?`<span class="fn">${esc(t.f.name)}</span><span class="arch">Architect deciding</span>`:t.odd?`<span class="fn">${esc(t.f.name)}</span><span class="fix cut">${esc(t.odd)}</span>`:t.fix?`<span class="fn">${esc(t.f.name)}</span><span class="fix">Fixing</span>`:`${fl.length<5&&watched(t)?`<span class="rd">${cap(roundOf(t))}</span><span class="now">${Inspectors.stand(t.readers)}</span>`:t.stage===2||failed(t)?`<span class="rd"><i class="fn"><i class="fnn">${esc(t.f.name)}</i>,&nbsp;</i>${roundOf(t)}</span>`:`<span class="fn">${esc(t.f.name)}</span>`}${t.cf&&t.stage<2?`<span>Checks ${Math.min(M.checks,t.cf+1)} of ${M.checks}</span>`:''}${t.note?`<span class="fix cut">${esc(t.note)}</span>`:''}`;
-    const late=t.health==='stale', say2=t.odd||t.note, about=asking(t)?`<b>${span(t.since)}</b>`:resting()||shut()&&t.health==='waiting'?`<b class="hold">${HELD}Stopped</b>`:t.held?`<b class="hold cut">${HELD}${esc(t.held)}</b>`:t.why?`<span class="hold cut">${esc(cap(t.why))}</span><b>${span(t.since)}</b>`:t.health==='working'&&fl.length<5&&watched(t)?`<b class="working">${span(t.healthSince).replace('now','')}</b>`:t.health==='working'||t.health==='quiet'?`<b class="${t.health}">${fare(t.health,t.healthSince)}</b>`:`<b>${span(t.since)}</b>`;
-    const e=node(key,'button','tok'+(t.stuck?' stuck':'')+(helped?' helped':'')+(t.held?' held':'')+(stale?' stale':'')+(!phone&&lh<66*s?' tight':'')+(found===t.id?' found':'')+(t.flip?' left':''),
-      `<span class="plate"></span><span class="txt"><span class="t"><span class="nm">${esc(t.title)}</span>${CHIP[t.kind]?`<i class="chip">${CHIP[t.kind]}</i>`:''}${!t.stuck&&fresh.get(t.id)?'<i class="new">New</i>':''}</span><span class="m"><span class="mm">${meta}</span>${t.stuck?'':about}${t.stuck&&fresh.get(t.id)?'<i class="new">New</i>':''}</span><span class="flag"><b>${late?fare('stale',t.healthSince):span(t.since)==='now'?'Just stuck':'Stuck '+span(t.since)}</b><small>${esc(t.stuck||'')}${late?'':', '+esc((gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase())}</small>${late&&!phone?'<span class="go chat">Open chat</span>':''}</span>${t.tag?`<span class="tag ${t.tag[1]||''}">${esc(t.tag[0])}</span>`:''}</span>`,
-      ev=>{fresh.delete(t.id); detail(ev,t.title,[(CHIP[t.kind]?CHIP[t.kind]+' for ':'')+t.f.name+', '+(t.odd?t.odd.toLowerCase():t.fix?'fixing':t.architect?'the Architect is deciding':M.stages[t.stage]+(t.stage===2?', '+roundOf(t):'')),(t.back?'Sent back '+t.back+'×, ':'')+(late?fare('stale',t.healthSince).toLowerCase():(t.stuck?'stuck ':'here ')+span(t.since)),t.stuck?t.stuck+(late?'':', '+(gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase()):t.held||t.note||'',watched(t)&&t.readers.map(Inspectors.about).join('. ')||'',cap(t.why)||(t.health==='working'||t.health==='quiet'?fare(t.health,t.healthSince):'')].filter(Boolean),[[asking(t)?'Open question':late?'Open chat':(k=>k==='build'||k==='fresh'?'Open builder':'Open '+CHAT[k])(doing(t)[0]),()=>openFor(t)],t.stage>1&&t.kind!=='setup'&&['Open builder',()=>openBuilder(t)],t.pr&&['Open PR',t.pr],t.url&&['Open ticket',t.url],!t.f.upkeep&&['In project',()=>go('project',t.f.name)]].filter(Boolean),{kind:doing(t)[0],v:sibling(t.id,doing(t)[0]),pose:doing(t)[1],mark:markOf(t)})});
+    const calm=t.health==='paused'&&!asking(t)&&!resting();
+    const meta=calm?`<span class="fn">${esc(t.f.name)}</span>`:asking(t)?`<span class="fn">${esc(t.f.name)}</span><b class="lg">Needs your answer</b>`:t.architect?`<span class="fn">${esc(t.f.name)}</span><span class="arch">Architect deciding</span>`:t.odd?`<span class="fn">${esc(t.f.name)}</span><span class="fix cut">${esc(t.odd)}</span>`:t.fix?`<span class="fn">${esc(t.f.name)}</span><span class="fix">Fixing</span>`:`${fl.length<5&&watched(t)?`<span class="rd">${cap(roundOf(t))}</span><span class="now">${Inspectors.stand(t.readers)}</span>`:t.stage===2||failed(t)?`<span class="rd"><i class="fn"><i class="fnn">${esc(t.f.name)}</i>,&nbsp;</i>${roundOf(t)}</span>`:`<span class="fn">${esc(t.f.name)}</span>`}${t.cf&&t.stage<2?`<span>Checks ${Math.min(M.checks,t.cf+1)} of ${M.checks}</span>`:''}${t.note?`<span class="fix cut">${esc(t.note)}</span>`:''}`;
+    const late=t.health==='stale', say2=t.odd||t.note, about=calm?`<b class="pause">${HELD}<span class="cut">${esc(paused(t))}</span></b>`:asking(t)?`<b>${span(t.since)}</b>`:resting()||shut()&&t.health==='waiting'?`<b class="hold">${HELD}Stopped</b>`:t.held?`<b class="hold cut">${HELD}${esc(t.held)}</b>`:t.why?`<span class="hold cut">${esc(cap(t.why))}</span><b>${span(t.since)}</b>`:t.health==='working'&&fl.length<5&&watched(t)?`<b class="working">${span(t.healthSince).replace('now','')}</b>`:t.health==='working'||t.health==='quiet'?`<b class="${t.health}">${fare(t.health,t.healthSince)}</b>`:`<b>${span(t.since)}</b>`;
+    const e=node(key,'button','tok'+(t.stuck?' stuck':'')+(helped?' helped':'')+(t.held||calm?' held':'')+(calm?' calm':'')+(stale?' stale':'')+(!phone&&lh<66*s?' tight':'')+(found===t.id?' found':'')+(t.flip?' left':''),
+      `<span class="plate"></span><span class="txt"><span class="t"><span class="nm">${esc(t.title)}</span>${CHIP[t.kind]?`<i class="chip">${CHIP[t.kind]}</i>`:''}${calm?`<span class="for">${pausedFor(t.healthSince,t.late&&'overdue')}</span>`:''}${!t.stuck&&fresh.get(t.id)?'<i class="new">New</i>':''}</span><span class="m"><span class="mm">${meta}</span>${t.stuck?'':about}${t.stuck&&fresh.get(t.id)?'<i class="new">New</i>':''}</span><span class="flag"><b>${late?fare('stale',t.healthSince):span(t.since)==='now'?'Just stuck':'Stuck '+span(t.since)}</b><small>${esc(t.stuck||'')}${late?'':', '+esc((gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase())}</small>${late&&!phone?'<span class="go chat">Open chat</span>':''}</span>${t.tag?`<span class="tag ${t.tag[1]||''}">${esc(t.tag[0])}</span>`:''}</span>`,
+      ev=>{fresh.delete(t.id); detail(ev,t.title,[(CHIP[t.kind]?CHIP[t.kind]+' for ':'')+t.f.name+', '+(t.odd?t.odd.toLowerCase():t.fix?'fixing':t.architect?'the Architect is deciding':M.stages[t.stage]+(t.stage===2?', '+roundOf(t):'')),(t.back?'Sent back '+t.back+'×, ':'')+(late?fare('stale',t.healthSince).toLowerCase():(t.stuck?'stuck ':'here ')+span(t.since)),t.stuck?t.stuck+(late?'':', '+(gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase()):t.held||t.note||'',watched(t)&&t.readers.map(Inspectors.about).join('. ')||'',t.health==='paused'?pausedAll(t):cap(t.why)||(t.health==='working'||t.health==='quiet'?fare(t.health,t.healthSince):'')].filter(Boolean),[[asking(t)?'Open question':late?'Open chat':(k=>k==='build'||k==='fresh'?'Open builder':'Open '+CHAT[k])(doing(t)[0]),()=>openFor(t)],t.stage>1&&t.kind!=='setup'&&['Open builder',()=>openBuilder(t)],t.pr&&['Open PR',t.pr],t.url&&['Open ticket',t.url],!t.f.upkeep&&['In project',()=>go('project',t.f.name)]].filter(Boolean),{kind:doing(t)[0],v:sibling(t.id,doing(t)[0]),pose:doing(t)[1],mark:markOf(t)})});
     /* a very long title ends in dots before it reaches the features */
-    t.space=phone?W-2*pad:((t.stage===3?sx(3)-pad:fx-24*s-sx(t.stage))-84*s-(watched(t)?Inspectors.room(t.readers.length+(Inspectors.found(t.readers)?1:0),rh*k)-50*s:0))/k; e.style.setProperty('--tw',Math.round(phone?t.space-14-(CHIP[t.kind]?84:0):t.stuck?Math.max(230*s,Math.min(t.space-330*s,400*s)):t.space-(CHIP[t.kind]?86*s:0))+'px');
+    t.space=phone?W-2*pad:((t.stage===3?sx(3)-pad:fx-24*s-sx(t.stage))-84*s-(watched(t)?Inspectors.room(t.readers.length+(Inspectors.found(t.readers)?1:0),rh*k)-50*s:0))/k; e.style.setProperty('--tw',Math.round(phone?t.space-14-(CHIP[t.kind]?84:0)-(calm?(t.late?180:90):0):t.stuck?Math.max(230*s,Math.min(t.space-330*s,400*s)):t.space-(CHIP[t.kind]?86*s:0)-(calm?(t.late?185:90)*s:0))+'px');
     e._t=e.querySelector('.txt'); e._p=e.querySelector('.plate'); e._m=e.querySelector('.m'); t.node=e;
     t.tw=e._t.offsetWidth; t.thh=e._t.offsetHeight; t.tt=e.querySelector('.t').offsetWidth; t.mw=e._m.offsetWidth-10;
     if(!phone&&!t.stuck&&t.mw>t.space+30*s){const f=e.querySelector('.fnn,.mm>.fn');if(f){f.style.maxWidth=Math.max(40,f.offsetWidth-t.mw+t.space+30*s)+'px';t.mw=e._m.offsetWidth-10}else if(e.querySelector('.now')){e.classList.add('brief');e._c+=' brief';t.mw=e._m.offsetWidth-10}}
+    if(calm&&!phone){const room=t.stage===3?t.space:fx-24*s-sx(t.stage)-rh*k*.62-20*s, over=()=>e._m.offsetWidth*k-room; if(over()>0){e.classList.add('short');e._c+=' short'}   // the reason gives way before the feature does
+      if(over()>0){const cut=e.querySelector('.pause .cut');cut.style.maxWidth=Math.max(90*s,cut.offsetWidth-over()/k)+'px'} t.tw=e._t.offsetWidth;t.mw=e._m.offsetWidth-10}
     t.fw=(e.querySelector('.fn')?.offsetWidth||0)+(e.querySelector('.mm>.fn')?11*s:0);
     if(late&&!phone&&!t.relay){const s=staleOf(t);if(s)chatButton('tok:'+t.id,()=>openStale(s),t.title)}
     if(t.relay) relayNodes(t.relay);
   });
-  if(phone){let yy=l0; ys=fl.map(t=>{const y=yy+(t.stuck?2*ta+2*tb+22:ta+tb+tg-lw)+rh*1.33+4;yy=y+(t.back?ro+38:26);return y}); Object.assign(geo,{robot:rh,laneEnd:yy,bedBot:yy})}
+  if(phone){let yy=l0; ys=fl.map(t=>{const y=yy+(t.stuck?2*ta+2*tb+22:t.health==='paused'?t.thh+tg-lw:ta+tb+tg-lw)+rh*1.33+4;yy=y+(t.back?ro+38:26);return y}); Object.assign(geo,{robot:rh,laneEnd:yy,bedBot:yy})}
   else{ys=rows(fl,{room,l0,body,h:rh*k,floor:34*s,lh}); geo.laneEnd=l0+lh*n; geo.bedBot=body}
   to('k',k); to('bh',geo.robot); if(phone)for(const t of fl)to('tok:'+t.id+'.ro',ro); geo.th=ta+tb+tg;
   fl.forEach((t,i)=>{
@@ -442,11 +449,11 @@ function render(){
     const on=watched(t), go=t.relay&&!t.relay.done&&t.relay.s0===2&&N.has('ins:'+t.id);
     if(on||go){
       const e=node('ins:'+t.id,'div','ins',''), h=geo.robot, mh=Inspectors.tall(h), I=t.ins||{left:h*.5,right:h*.55,low:mh+5*s}; e.onclick=ev=>{if(ev.target.closest('.mini'))openFor(t)};
-      Inspectors.show(e,t.readers,{h,...I,wide:phone?W-pad-sx(2)-I.right:Math.min(320*s,fx-24*s-sx(2)-I.right),quiet:resting()||t.health==='quiet'||!!t.stale,talk:!geo.flat&&!resting(),clock:()=>t.bot&&Robots.at(t.bot._in),still:snap||page!=='now',leave:go&&(t.relay.notes?'carry':'go')});
+      Inspectors.show(e,t.readers,{h,...I,wide:phone?W-pad-sx(2)-I.right:Math.min(320*s,fx-24*s-sx(2)-I.right),quiet:resting()||t.health==='quiet'||t.health==='paused'||!!t.stale,talk:!geo.flat&&!resting(),clock:()=>t.bot&&Robots.at(t.bot._in),still:snap||page!=='now',leave:go&&(t.relay.notes?'carry':'go')});
     }
   });
   /* ---- features, in both views, always at the end of the line */
-  const on=geo.on=M.features.filter(f=>fl.some(t=>t.f===f)||isHeld(f)||!f.upkeep&&M.release?.feature!==f.name&&(f.cancelling||f.undone||!resting()&&f.health==='stale')), nx=upNext();
+  const on=geo.on=M.features.filter(f=>fl.some(t=>t.f===f)||isHeld(f)||!f.upkeep&&M.release?.feature!==f.name&&(f.cancelling||f.undone||!resting()&&(f.health==='stale'||f.health==='paused'&&!M.paused))), nx=upNext();
   {/* in Now each sits level with its own tickets */
     const lo=phone?0:top+sh+20*s, hi=phone?0:body-14*s, sep=phone?62:Math.min(74*s,(hi-lo)/Math.max(1,on.length-1)); let want=on.map(f=>{const y=fl.map((t,i)=>t.f===f?ys[i]:null).filter(v=>v!==null);return y.length?y.reduce((a,b)=>a+b,0)/y.length:null});
     if(phone){on.forEach((f,i)=>f.nyT=geo.bedBot+62+i*sep);geo.featEnd=geo.bedBot+62+on.length*sep-20}
@@ -463,8 +470,8 @@ function render(){
     f.main=dec.length&&dec[0]===decs[0];
     /* under the end of its line, when there's room: what else is known about the feature */
     const late=!resting()&&f.health==='stale'&&!live.some(t=>t.health==='stale'), badge=f.cancelling?'Cancelling':f.undone?'Undone':f.kind==='bug'?'Bug':'', airy=phone?false:(on[i+1]?on[i+1].nyT-f.nyT:1e3)>=62*s;
-    const told=late?fare('stale',f.healthSince):f.odd||(f.undone&&!f.cancelling&&!live.length?'Needs a fix':!dec.length&&cap(f.why)||(f.more?'Another milestone follows':'')), note=airy&&(late||!f.open)?told:'';
-    const e=node(key,'button','feat'+(f.open?' open':''),`<span class="row"><span class="n">${esc(f.name)}</span>${badge?`<i class="chip${f.undone&&!f.cancelling?' bad':''}">${badge}</i>`:''}`+(f.open?`<span class="sub st${late?' bad':''}">${note?'':late?fare('stale',f.healthSince):dec[0]?dec[0].kind==='Design'?'Design to see':'Plan to approve':''}</span>`:`<span class="w">${wait?wait+' waiting':''}</span>${f.tickets.length?`<span class="c">${doneIn(f)}<span> / ${f.tickets.length}</span></span>`:''}`)+'</span>'+(note?`<span class="note sub${late?' bad':''}">${esc(note)}</span>`:''),()=>f.upkeep||f.open?go('project'):go('project',f.name));
+    const told=late?fare('stale',f.healthSince):f.health==='paused'?live.some(t=>t.health==='paused')?'':pausedAll(f):f.odd||(f.undone&&!f.cancelling&&!live.length?'Needs a fix':!dec.length&&cap(f.why)||(f.more?'Another milestone follows':'')), note=airy&&(late||!f.open)?told:'';
+    const e=node(key,'button','feat'+(f.open?' open':''),`<span class="row"><span class="n">${esc(f.name)}</span>${badge?`<i class="chip${f.undone&&!f.cancelling?' bad':''}">${badge}</i>`:''}`+(f.open?`<span class="sub st${late?' bad':''}">${note?'':late?fare('stale',f.healthSince):dec[0]?dec[0].kind==='Design'?'Design to see':'Plan to approve':''}</span>`:`<span class="w">${wait?wait+' waiting':''}</span>${f.tickets.length?`<span class="c">${doneIn(f)}<span> / ${f.tickets.length}</span></span>`:''}`)+'</span>'+(note?`<span class="note sub${late?' bad':''}${f.health==='paused'?' cut':''}">${esc(note)}</span>`:''),()=>f.upkeep||f.open?go('project'):go('project',f.name));
     e.title=told; e._row=e.children[0]; e._note=note?e.children[1]:null; f.chat=late&&!phone&&note&&staleOf(f)?chatButton(key,()=>openStale(staleOf(f)),f.name):null; f.nh=phone?56:Math.min(64*s,66*s); to(key+'.ny',f.nyT);
     [...dn,...live,...left].forEach((t,i)=>targets.set(t,{nx:fx+NX+(phone?4:0)+i*cell+cell/2,ny:f.nyT,nr:Math.min(4*s,cell*.33)}));
     f.beads=[dn.length,f.tickets.length];
@@ -485,7 +492,7 @@ function render(){
     if(R){
       const [said,tone]=releaseWords(R);
       const fh=Math.round(phone?48:48*s); geo.relH=fh; if(M.relay) relayNodes(M.relay); if(!M.relay||M.relay.done){const [kind]=releaser(R);geo.relBot=robotNode(R.feature,kind,'Open '+CHAT[kind]+' in Orca',()=>openCrew(kind));geo.relBot.style.pointerEvents=''}
-      const e=node('reltx','div',(bad?'bad':'')+(phone?' ph':''),`<div class="rt"${phone?'':` style="--w:${Math.round((u<end4?X(u+1)-X(u):150*s)-fh*.56-26*s)}px"`}><b title="${esc(R.feature)}">${esc(R.feature)}${R.quick?'<i class="chip">Quick fix</i>':''}</b><span class="sub ${tone}">${tone==='rest'?HELD:''}${esc(said)}${R.id&&tone==='red'?`<button class="chat">${DOOR}Open chat</button>`:''}</span></div>`); if(phone)place(e,pad,ly+16);
+      const e=node('reltx','div',(bad?'bad':'')+(phone?' ph':''),`<div class="rt"${phone?'':` style="--w:${Math.round((u<end4?X(u+1)-X(u):150*s)-fh*.56-26*s)}px"`}><b title="${esc(R.feature)}">${esc(R.feature)}${R.quick?'<i class="chip">Quick fix</i>':''}</b><span class="sub ${tone}">${tone==='rest'||tone==='pause'?HELD:''}${esc(said)}${R.id&&tone==='red'?`<button class="chat">${DOOR}Open chat</button>`:''}</span></div>`); if(phone)place(e,pad,ly+16);
       const go2=e.querySelector('button'); if(go2)go2.onclick=()=>openStale({id:R.id}); e._w2=e.offsetWidth;
     }
     const end=node('rellast','div','',phone||!M.lastLive||u===end4?'':`<div class="rt"><b>${esc(M.lastLive.name)}</b><span class="sub">${since(M.lastLive.at)}</span></div>`); place(end,X(end4)+18*s,ly-29*s);
@@ -607,7 +614,7 @@ function paint(){
   tracks(lineW,theme.trackTodo,true); for(const l of lanesNow)if(l.a>.01){c.globalAlpha=l.a;stroke(c,theme.bg,lineW-2*rail,l.way)} c.globalAlpha=1; for(const q of ends)line(c,[[q.a,q.y],[q.b-rail,q.y]],theme.bg,lw-2*lw*.18);
   for(const l of lanesNow){
     const {t,y,p,a,reach}=l; if(a<.01) continue;
-    const col=t.tone==='stop'?theme.stop:t.held?theme.trackTodo:theme.track;
+    const col=t.tone==='stop'?theme.stop:t.held||t.health==='paused'?theme.trackTodo:theme.track;
     /* the way back: a dashed lap under the line, drawn along with the one who brings it */
     if(t.back){
       c.save(); c.globalAlpha=a; const src=t.src??2, busy=l.r>0, {fs,txt,fr,tw,w}=lapWords(t), ro=val(l.key+'.ro'), ym=y+ro+(phone?20:0), R=lineW*1.18, tip=y+R+2*s, ah=9*s, lx=phone?sx(0)+10:val(l.key+'.lx'), show=busy?clamp(l.r*8-7,0,1):1;
@@ -706,14 +713,14 @@ function forDial(){
   const say=t=>{const [who,pose]=doing(t), slow=t.stage===0?t.fix?'Fixing':'Building':t.stage===1?'Checks running':t.stage===2?'In review':'Merging';
     if(asking(t)) return {tag:'Needs your answer',who,pose,state:'you',at:t.since}; if(t.health==='stale') return {tag:'Stale',for:1,who,pose,state:'stuck',at:t.healthSince,chat:staleOf(t)?.id};
     if(t.stuck) return {tag:t.stuck,who:t.helper?who:null,pose:t.helper?'work':pose,state:'stuck',at:t.since}; if(resting()||t.held) return {tag:t.held||'Stopped',who,pose,state:'hold',at:t.since};
-    if(t.health==='quiet') return {tag:'Quiet',for:1,who,pose,state:'live',at:t.healthSince}; if(t.why) return {tag:cap(t.why),who,pose,state:'hold',at:t.since};
+    if(t.health==='paused') return {tag:paused(t),who,pose,state:'hold',at:t.healthSince}; if(t.health==='quiet') return {tag:'Quiet',for:1,who,pose,state:'live',at:t.healthSince}; if(t.why) return {tag:cap(t.why),who,pose,state:'hold',at:t.since};
     const tag=t.architect?'Architect deciding':t.odd||t.note||slow; return t.health==='working'?{tag:t.architect||t.odd||t.stage?tag:t.fix?'Fixing':'Working',who,pose,state:'live',at:t.healthSince||t.since}:{tag,who,pose,state:'live',at:t.since}};
-  const rel=f=>{if(R&&R.feature===f.name){const [who,pose]=releaser(R), v=sibling(f.name,who), at=R.health==='stale'||R.health==='quiet'?R.healthSince:R.since, o=(state,tag,title,x)=>({state,tag,who,pose,v,title,min:mins(at),...x});
+  const rel=f=>{if(R&&R.feature===f.name){const [who,pose]=releaser(R), v=sibling(f.name,who), at=R.health==='stale'||R.health==='quiet'||R.health==='paused'?R.healthSince:R.since, o=(state,tag,title,x)=>({state,tag,who,pose,v,title,min:mins(at),...x});
       if(R.undoing) return R.undoing==='now'?o('stuck','Something broke','Something broke'):o('live','Undone','Taken back off live');
-      if(R.health==='stale') return o('stuck','Stale','Its release stands still',{for:1,chat:R.id}); if(R.health==='quiet') return o('live','Quiet','On its way out',{for:1}); if(R.say) return o('live',R.say,R.say);
+      if(R.health==='stale') return o('stuck','Stale','Its release stands still',{for:1,chat:R.id}); if(R.health==='paused') return o('hold',paused(R),'Held on purpose'); if(R.health==='quiet') return o('live','Quiet','On its way out',{for:1}); if(R.say) return o('live',R.say,R.say);
       return [()=>o('live','On staging'),()=>o('you','Ready for you'),()=>!M.hosted?o('live','Finished','Finished'):R.proven?o('live','Going live','Putting it live'):o('live','Approved','Approved, not live yet'),()=>o('live','Watching','Watching it live')][R.step]()}
     return M.queue.includes(f.name)?{state:'wait',tag:'Waits for staging'}:undefined};
-  const noteOf=f=>f.cancelling?['Being cancelled']:f.undone&&!(R&&R.feature===f.name)?['Undone, needs a fix','bad']:!resting()&&f.health==='stale'&&!(R&&R.feature===f.name)&&!f.tickets.some(t=>t.live&&t.health==='stale')?[fare('stale',f.healthSince),'bad',staleOf(f)?.id]:f.odd?[f.odd]:null;
+  const noteOf=f=>f.cancelling?['Being cancelled']:f.undone&&!(R&&R.feature===f.name)?['Undone, needs a fix','bad']:!resting()&&f.health==='stale'&&!(R&&R.feature===f.name)&&!f.tickets.some(t=>t.live&&t.health==='stale')?[fare('stale',f.healthSince),'bad',staleOf(f)?.id]:f.health==='paused'&&!(R&&R.feature===f.name)&&!f.tickets.some(t=>t.live)?[pausedAll(f)]:f.odd?[f.odd]:null;
   const quarter=t=>{const d=new Date(t);return d.getFullYear()*4+Math.floor(d.getMonth()/3)}, qs=[...new Set(M.features.filter(f=>f.live&&f.at).map(f=>quarter(f.at)))].sort(), years=new Set(qs.map(q=>Math.floor(q/4))).size>1;
   const groups=qs.map(q=>['Jan to Mar','Apr to Jun','Jul to Sep','Oct to Dec'][q%4]+(years?' '+Math.floor(q/4):''));
   const feats=M.features.filter(f=>!f.open&&!f.upkeep).sort((a,b)=>(a.live&&b.live?a.at-b.at:0)), up=M.features.find(f=>f.upkeep), T=feats.flatMap(f=>f.tickets), main=mainDecisions()[0], ask=main&&T.find(t=>t.live&&t.id===main.ticket);

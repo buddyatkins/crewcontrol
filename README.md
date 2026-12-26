@@ -93,6 +93,7 @@ AI agents working in this repository start with [AGENTS.md](AGENTS.md).
 | `setup` | Shows what's done and what's next. `./setup --yes` also gives the crew's bots their instructions. |
 | [crew.toml](crew.toml) | The list of bots the scripts read |
 | `bots/` | Each bot's instructions (`SOUL.md` and a few procedures read when needed), and the list of blocked actions |
+| [components/](components/README.md) | The optional parts: what only some apps need, such as websites or iPhone apps. The Product Owner offers them. |
 | `templates/` | The documents and cards that move work along, and the deploy pipelines |
 | `crewcontrol.py` | The policy: may this start, may this merge. [docs/policy.md](docs/policy.md) has the commands and rules. |
 | [docs/snapshot.md](docs/snapshot.md) | The readings the policy decides from |
@@ -109,6 +110,7 @@ AI agents working in this repository start with [AGENTS.md](AGENTS.md).
 | `setup_crew.py` | The checks behind `./setup` |
 | `install_bots.py` | Proposes the bots to Orca, and installs their instructions and the block list |
 | `new_project.py` | Sets up the local side of a new app, and prints what's left to do. `publish` puts the empty app on GitHub. |
+| `components.py` | Which optional parts fit an app, and which its owner wants |
 | `projects.py` | Which apps are on this computer, for the other scripts |
 | `share_copy.py` | Makes a clean copy to give to someone else, without the private files and the history |
 | **Keeping track** | |
@@ -116,6 +118,7 @@ AI agents working in this repository start with [AGENTS.md](AGENTS.md).
 | `idea.py` | Which Product Owner chat an idea belongs to, and where every idea stands |
 | `card.py` | Records the cards you get and your answers |
 | `crew_state.py` | Whether the crew is working, wrapping up or stopped |
+| `hold.py` | Work held on purpose: why, and when to look again |
 | `roll_call.py` | Where everything was last saved, who has it, and what has stalled |
 | `review_waiting.py` | Finds missed reviews |
 | `code_score.py` | Scores a change: tested lines, complexity, copied code |

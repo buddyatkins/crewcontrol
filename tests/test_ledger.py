@@ -466,6 +466,13 @@ class Mirror(LinearCase):
         self.assertEqual(self.shown(line("verdict", verdict="FIX")), ({}, {}))
         self.assertEqual(self.shown(line("tickets_created", tickets=["T-1", "T-2"]))[0], {"T-2": "Todo"})
 
+    def test_a_cancelled_ticket_can_name_its_replacement_later(self):
+        self.record(line("tickets_created", tickets=["T-1", "T-3"], setup=["T-3"]), line("ticket_done", ticket="T-3"),
+                    line("ticket_cancelled", reason="Not needed"))
+        self.assertEqual(ledger.set_up_only(self.events()), {"x": ("cancelled", False)})
+        self.assertEqual(self.add(line("ticket_cancelled", reason="replaced by T-3"))[0], 0)
+        self.assertEqual(ledger.set_up_only(self.events()), {"x": ("done", False)})
+
     def test_lines_about_no_ticket_are_not_shown(self):
         self.assertEqual(self.shown(line("merged", pr=99)), ({}, {}))
         self.assertEqual(self.shown(line("verdict", ticket=None, integration=True, pr=8)), ({}, {}))

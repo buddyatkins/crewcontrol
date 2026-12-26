@@ -404,7 +404,7 @@ class WithOrca(WithApp):
         self.profile = local / "app.toml"
         self.text = (ROOT / "examples/profile.toml").read_text()
         self.profile.write_text(self.text)
-        (crew / "project.md").write_text(f"- Profile: `{self.profile}`\n")
+        (crew / "project.md").write_text(f"- Profile: `{self.profile}`\n\n## Components\n\n- one-xcode: agreed, 2026-12-26\n")
         (local / "projects.md").write_text(f"| App | Facts |\n|---|---|\n| App | [facts]({crew / 'project.md'}) |\n")
         self.facts = crew / "takeover" / "facts.json"
         self.facts.write_text(json.dumps(FACTS))
@@ -482,6 +482,36 @@ class WhatRunsOutside(WithOrca):
         for said in ("sandbox-exec: sandbox_apply: Operation not permitted", "bash: /usr/bin/xcodebuild: Operation not permitted"):
             self.assertIn("fence", local_checks.machine_problem(1, said))
         self.assertIsNone(local_checks.machine_problem(1, "test failed: Operation not permitted for user"))
+
+    def test_the_queues_own_words_are_never_the_commands(self):
+        advice = (f"{heavy_run.INSIDE_FENCE}, because it didn't ask for the seat. After \"sandbox_apply: Operation not permitted\", "
+                  "give Swift --disable-sandbox.\nheavy_run: done (highest load 3, 8 cores)\n")
+        fences = "The crew's fence: Swift needs --disable-sandbox here. Without it, it ends with \"sandbox_apply: Operation not permitted\".\n"
+        failed = "FAILED test_soup - TimeoutError\n"
+        for said in (failed, failed.strip(), fences + failed, advice + failed, failed + "x" * 2 * local_checks.TAIL):
+            self.assertIsNone(local_checks.machine_problem(1, said + advice), said)
+        stopped = "sandbox-exec: sandbox_apply: Operation not permitted"
+        for said in (stopped, f"{stopped}\n{failed}", f"{failed}{stopped}\n", stopped + "\nmore" * local_checks.TAIL + "\n"):
+            self.assertIn("fence", local_checks.machine_problem(1, said + advice), said[:99])
+
+    def test_words_of_the_queue_in_a_tests_output_arent_the_queues(self):
+        quoted = f"expected '{heavy_run.OVERLOADED}'\n"
+        self.assertFalse(local_checks.overloaded(quoted + "heavy_run: done (highest load 3, 8 cores)\n"))
+        self.assertTrue(local_checks.overloaded(f"1 failed{heavy_run.OVERLOADED} (highest load 99, 8 cores)\n"))
+        self.assertIn("exit 75", local_checks.machine_problem(75, f"a table {heavy_run.WITHOUT_SEAT}\n"))
+
+    def test_other_words_for_a_refusal_count_only_inside_the_fence(self):
+        advice = f"\n{heavy_run.INSIDE_FENCE}\nheavy_run: done\n"
+        tools = "/Applications/Xcode.app/Contents/Developer/usr/bin"
+        for said in ("make: open: Operation not permitted", "bash: /bin/launchctl: Operation not permitted",
+                     f"zsh:1: operation not permitted: {tools}/xcodebuild", "Error: spawnSync open EPERM",
+                     "PermissionError: [Errno 1] Operation not permitted: 'open'",
+                     f"xcrun: error: sh -c '{tools}/xcodebuild -sdk x -find y 2> /dev/null' failed with exit code 32256: (null)"):
+            self.assertIn("fence", local_checks.machine_problem(1, said + advice), said)
+            self.assertIsNone(local_checks.machine_problem(1, said), said)
+        for said in ("PermissionError: [Errno 1] Operation not permitted: '/tmp/open'", "open: Operation not permitted",
+                     "make: *** [all] Error 1"):
+            self.assertIsNone(local_checks.machine_problem(1, said + advice), said)
 
     def test_the_door_chooses_the_places_for_programs_itself(self):
         (self.seat / "path").write_text("/usr/bin\n")
@@ -609,7 +639,9 @@ class Switching(WithOrca):
         def codex():
             self.profile.write_text(self.text)
         held = []
-        for words, spoil in (("xcode", lambda: self.facts.write_text('{"checks": {}}')),
+        for words, spoil in (("don't have the part one-xcode", lambda: self.facts.parent.with_name("project.md").write_text(
+                                 f"- Profile: `{self.profile}`\n")),
+                             ("xcode", lambda: self.facts.write_text('{"checks": {}}')),
                              ("with_xcode", lambda: self.facts.write_text('{"checks": {"xcode": true}}')),
                              ("could run anything", lambda: self.facts.write_text('{"checks": {"xcode": true, "with_xcode": ["bash *"]}}')),
                              (f"open in {self.work}", lambda: self.table.append((9, 1, "claude", f"claude {self.work}"))),

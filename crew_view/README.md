@@ -74,12 +74,13 @@ The three dials beside the spend are the Mac's processor, memory and disk, in th
 
 A dial can be almost full without being red. That's normal for memory, and for the processor during a build. The hour starts when crew view starts, and has a hole where the Mac slept. In a narrow window the dials are left out.
 
-## Working, quiet, stale
+## Working, quiet, paused, stale
 
 | | |
 |---|---|
 | Working | Someone is busy with it now |
 | Quiet | No sign of life for 10 minutes. That can be fine, such as during a long test. |
+| Paused | The crew holds it on purpose. The page says why and since when. "Overdue" means it takes longer than planned, and whoever paused it is reminded. Two hours later it counts as usual again. |
 | Stale | It has taken too long without progress. The crew chases it by itself. You can open the chat to see why. |
 
 Work that waits for you, for its turn or for other work is none of these. The page says what it waits for. While the crew is stopped, nothing is stale.
