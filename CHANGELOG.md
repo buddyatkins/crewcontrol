@@ -2,6 +2,12 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · Apple's approval for the crew's helper can last
+
+- One command signs the helper with the owner's developer certificate, puts it in, and has Apple's service allow it and the crew's copy of the app without an end date. If anything fails, it puts the helper from before back. Nothing changes until the owner runs it (D-089).
+- **It protects less than the daily approval.** Another program signed the same way would be let in too. `--back` returns to the strict way.
+- The command for the unsigned helper now really renews an approval that still counts. Before, it said it was done and had renewed nothing.
+
 ## 2026-12-26 · An idea with only set-up work ends when that is done
 
 - When all of an idea's tickets are set-up tickets, all done and without a pull request, the roll call, the idea list and crew view show it as finished. Before, it stayed "ready for staging" with nothing to put there, and bots were woken for it again and again.
@@ -12,6 +18,7 @@ Newest first. Each entry names the decisions it applies.
 ## 2026-12-26 · The security rule counts in the Screens first trial too
 
 - The trial's rules still asked for the security reader on every code change, and they win over the Reviewer's instructions. Now D-086 counts there too.
+
 ## 2026-12-26 · Paused on purpose looks different from stale
 
 - Work that the crew holds on purpose shows as "Paused" in crew view, in a calm color, with the reason and since when. It's never red, and nobody is woken about it (D-088).
