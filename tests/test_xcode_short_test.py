@@ -456,7 +456,7 @@ class Rules(unittest.TestCase):
         for number in (signal.SIGHUP, signal.SIGTERM):
             code = f"""if True:
                 import os, signal, sys, time
-                sys.path[:0] = {sys.path[:2]!r}
+                sys.path[:0] = {[str(ROOT / "scripts"), str(ROOT / "xcode_turn")]!r}
                 import short_test
                 test = short_test.Test({str(self.settings)!r}, 2)
                 test.set_up = lambda: setattr(test, "began", True)
