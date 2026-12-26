@@ -1006,6 +1006,23 @@ class Rules(unittest.TestCase):
                     self.assertRaisesRegex(short_test.Stop, said):
                 short_test.ready_for_apple(test)
 
+    def test_the_approval_of_a_signed_helper_is_no_stranger(self):
+        test, team = self.one(), "EXAMPLE123"
+        there = socket.create_server(("127.0.0.1", test.test["port"]))
+        self.addCleanup(there.close)
+        test.copy = mock.Mock(helper=Path("/h/helper"), copy=Path("/h/copy"))
+        given = {"permissions": [
+            {"id": "A", "trust": {"signed": {"teamIdentifier": team, "signingIdentifier": approve.build_helper.IDENTIFIER}}},
+            {"id": "B", "path": "/h/copy"}]}
+        # signed: everything is there, so only the taken port is in the way. Not signed any more: its approval has to go
+        for signed_by, error, said in ((team, short_test.Stop, "listener"), (None, approve.Stopped, "--back")):
+            with self.subTest(signed_by=signed_by), mock.patch.object(approve, "status", lambda *_: given), \
+                    mock.patch.object(approve.build_helper, "team_of", lambda _program: signed_by), \
+                    mock.patch.object(approve.build_helper, "problem", lambda _copy: None), \
+                    mock.patch.object(approve.build_helper, "belongs", lambda _copy: True), \
+                    self.assertRaisesRegex(error, said):
+                short_test.ready_for_apple(test)
+
     # the small ones, and the try without the helper
 
     def test_a_refused_picture_isnt_a_fast_one(self):
