@@ -90,9 +90,19 @@ def began(number):
     return struct.unpack_from("<QQ", buffer, BEGAN_AT)
 
 
+def this_start():
+    """What macOS calls the time since it was last started. After a restart it's another one. None when it doesn't say."""
+    said, size = ctypes.create_string_buffer(64), ctypes.c_size_t(64)
+    try:
+        failed = LIBC.sysctlbyname(b"kern.bootsessionuuid", said, ctypes.byref(size), None, ctypes.c_size_t(0))
+    except AttributeError:      # it isn't a Mac
+        return None
+    return None if failed else said.value.decode(errors="replace") or None
+
+
 def origin(number):
-    """(its own mark, the mark of the process that started it), or None when it's gone. macOS never gives a mark twice, and
-    the second one stays when the parent ends, though the parent's number then becomes 1."""
+    """(its own mark, the mark of the process that started it), or None when it's gone. macOS never gives a mark twice until
+    it's restarted, and the second one stays when the parent ends, though the parent's number then becomes 1."""
     buffer = ctypes.create_string_buffer(WHO_SIZE)
     if LIBC.proc_pidinfo(number, WHO, ctypes.c_uint64(0), buffer, WHO_SIZE) != WHO_SIZE:
         return None
@@ -107,6 +117,28 @@ def responsible_for(number):
     except AttributeError:      # Apple doesn't document it, so it may go away
         return None
     return found if found > 0 else None
+
+
+class Family:
+    """A process with everything it started, also what went into the background and so belongs to macOS now. Two things
+    prove it: the mark of who started a program stays when that one ends, and so does who is responsible for it. The marks
+    alone miss a program whose starter came and went between two looks."""
+
+    def __init__(self, number, door=None):
+        """door: the process that macOS started for this one alone, if there is one. It's responsible for all of them."""
+        who = origin(number)
+        self.marks = {who[0]} if who else set()
+        self.door = door if door and responsible_for(door) == door else None
+
+    def look(self):
+        """The numbers of those that are there now, without the door and whoever asks."""
+        there = {number: who for number in _numbers() if (who := origin(number))}
+        before = None
+        while before != len(self.marks):
+            before = len(self.marks)
+            self.marks |= {mark for mark, starter in there.values() if starter in self.marks}
+        return {number for number, (mark, _) in there.items() if number not in (self.door, os.getpid()) and (
+            mark in self.marks or self.door and responsible_for(number) == self.door) and living(number)}
 
 
 def work_of(number):

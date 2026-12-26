@@ -88,6 +88,7 @@ for line in sys.stdin:
         elif tool == "BuildProject":
             build()
             first = False
+            said = dict(buildResult="The project built successfully.")
         elif scheme != "Example":
             print(json.dumps(dict(jsonrpc="2.0", id=message["id"], error=dict(code=1, message="the wrong scheme"))), flush=True)
             continue
@@ -705,8 +706,9 @@ class Rules(unittest.TestCase):
     def test_the_number_is_read_beside_the_black_pill(self):
         for device, wide, high in (("iphone", 689, 1500), ("ipad", 1032, 1376), ("mac", 600, 1000)):
             for pill in (True, False):
-                for number in (1, 75, 112, 149, 170, 255):
+                for number in (1, 75, 112, 149, 170, 254):
                     self.assertEqual(short_test.number_in(self.drawn_page(number, wide, high, pill)), number, (device, pill))
+                self.assertIsNone(short_test.number_in(self.drawn_page(255, wide, high, pill)), "a white page")
         for title in (76, 255):         # a window that isn't in front has a dark one
             for number in (9, 91, 120, 149, 202, 231):
                 self.assertEqual(short_test.number_in(self.drawn_page(number, 600, 532, False, title)), number, title)

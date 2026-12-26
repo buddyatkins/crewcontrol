@@ -7,8 +7,9 @@ outside. The agent types the same command as always, and sees the same output an
 
 macOS starts one of these for each call, with the call as its input and output, and nothing runs in between.
 It runs only the scripts in SCRIPTS, from its own folder. Only the listed variables are passed on. A run without the
-seat that starts an app build is stopped by the queue. When the caller goes away, so does the run, and when
-this program is killed, the run notices and ends.
+seat that starts an app build is stopped by the queue. What a run leaves in the background can't build either: while
+something of it is there, this program stays and looks, for an hour at most. When the caller goes away, so does the
+run, and when this program is killed, the run notices and ends.
 """
 
 import contextlib
@@ -26,6 +27,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "xcode_turn"), str(ROOT / "scripts")]
+import mac_processes  # noqa: E402
+
 FOLDER = Path.home() / ".crewcontrol" / "xcode"
 LABEL = "local.crewcontrol.xcode-door"
 SCRIPTS = {"heavy_run.py": ROOT / "scripts" / "heavy_run.py",
@@ -37,6 +41,9 @@ MARKS = "marks"         # beside the seat: the crew works this way, so only its 
 FENCED, FROM_DOOR = "CREW_FENCED", "CREW_FROM_DOOR"
 LONGEST = 1 << 20       # bytes in a request
 PATIENCE = 40           # seconds a run gets to end and clean up
+EVERY = 2               # seconds between two looks at what a run started
+STAYS = 60 * 60         # seconds this program looks after a run that left something in the background
+LEAVES = ("turn.py",)   # its turn goes on after the call, and has the seat
 
 
 # inside the fence
@@ -167,6 +174,8 @@ def serve(line):
         return
     child = subprocess.Popen(command, cwd=at, env=variables, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, start_new_session=True)
+    family = None if Path(command[1]).name in LEAVES else mac_processes.Family(child.pid, os.getpid())
+    looked = time.monotonic()
     watched, there, ended = selectors.DefaultSelector(), True, None
     watched.register(line, selectors.EVENT_READ, 0)
     watched.register(child.stdout, selectors.EVENT_READ, 1)
@@ -174,6 +183,9 @@ def serve(line):
     open_pipes = 2
     while open_pipes:
         ready = watched.select(0.2)
+        if family and time.monotonic() - looked >= EVERY:       # who started whom is only seen while both are there
+            family.look()
+            looked = time.monotonic()
         for key, _ in ready:
             if key.data == 0:       # the caller sends nothing more, so this is the end of the line
                 with contextlib.suppress(OSError):
@@ -199,6 +211,20 @@ def serve(line):
     code = child.wait()
     with contextlib.suppress(OSError):
         tell(code=code if code >= 0 else 128 - code)
+    return family       # for look_after()
+
+
+def look_after(family):
+    """Stop what a run left in the background when it uses Xcode without the seat, also while nobody has the seat.
+    Without this, it could wait until the run is over. It ends with the last of them, or after STAYS."""
+    end = time.monotonic() + STAYS
+    while family.look() and time.monotonic() < end:
+        import heavy_run
+        import seat
+        for row in heavy_run.left_behind(family, FOLDER):
+            seat.record(FOLDER, "door", "a run left a build in the background", who=f"{row[2]} (process {row[0]})",
+                        stopped=heavy_run.stop_all([row]))
+        time.sleep(EVERY)
 
 
 def entry(folder=FOLDER, python=None):
@@ -216,7 +242,9 @@ def main():
     for number in (0, 1, 2):        # all three were the call, and an error message there would garble it
         os.dup2(nothing, number)
     with line:
-        serve(line)
+        family = serve(line)
+    if family:
+        look_after(family)
 
 
 if __name__ == "__main__":

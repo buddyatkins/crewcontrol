@@ -25,6 +25,20 @@ FENCE = str(ROOT / "xcode_turn" / "fence")
 PROFILE = str(ROOT / "examples/profile.toml")
 TOOLS = Path("/Applications/Xcode.app/Contents/Developer/usr/bin")
 
+# Opens an app as Finder does, then asks whether this fence closes both ways out: opening, and telling another app.
+ASK_MACOS = """
+import ctypes, os, sys
+frameworks = "/System/Library/Frameworks/"
+cf = ctypes.CDLL(frameworks + "CoreFoundation.framework/CoreFoundation")
+services = ctypes.CDLL(frameworks + "CoreServices.framework/CoreServices")
+make, path = cf.CFURLCreateFromFileSystemRepresentation, os.fsencode(sys.argv[1])
+make.restype, make.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]
+services.LSOpenCFURLRef.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+print(services.LSOpenCFURLRef(make(None, path, len(path), True), None))
+check = ctypes.CDLL("/usr/lib/libsandbox.1.dylib").sandbox_check
+print(check(os.getpid(), b"lsopen", 0), check(os.getpid(), b"appleevent-send", 0))
+"""
+
 
 class Folder(unittest.TestCase):
     def setUp(self):
@@ -74,6 +88,24 @@ class Fence(Folder):
         self.assertEqual(allowed.stdout.strip(), "2")
         self.assertIn("not permitted", allowed.stderr)
 
+        for command in ("shortcuts help", "automator"):         # not for the Product Owner's bot either
+            for variables in ({}, {"CREW_MAY_OPEN": "yes"}):
+                self.assertIn("not permitted", self.inside(command, **variables).stderr, command)
+
+    def test_nor_can_a_program_that_asks_macos_itself(self):
+        """What `open` does, called from Python. The app is the test's own, has no window and would only write a file."""
+        inner = self.home / "Try.app/Contents"
+        (inner / "MacOS").mkdir(parents=True)
+        (inner / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": "local.crewtest.try", "CFBundleExecutable": "try", "CFBundlePackageType": "APPL",
+            "LSBackgroundOnly": True}))
+        (inner / "MacOS/try").write_text(f"#!/bin/bash\ntouch '{self.home}/got-out'\n")
+        (inner / "MacOS/try").chmod(0o700)
+        (self.home / "ask.py").write_text(ASK_MACOS)
+        done = self.inside(f"{sys.executable} ask.py '{self.home}/Try.app'")
+        self.assertEqual(done.stdout.split(), ["-54", "1", "1"], done.stderr)       # -54: macOS doesn't allow it
+        self.assertFalse(until((self.home / "got-out").exists, seconds=1))
+
     def test_ordinary_work_goes_on(self):
         done = self.inside("git --version && ps -o pid= -p $$ && echo \"a  'b'\" | cat && touch here && exit 7")
         self.assertEqual(done.returncode, 7, done.stderr)
@@ -101,8 +133,21 @@ class Fence(Folder):
         self.assertEqual(lock.read_text(), "held")
 
 
+# Becomes the program it's given, and macOS holds that one responsible for all it starts, as it does with a real door.
+ON_ITS_OWN = """
+#include <spawn.h>
+extern char **environ;
+int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *, int);
+int main(int n, char **a) {
+  posix_spawnattr_t how; posix_spawnattr_init(&how); posix_spawnattr_setflags(&how, POSIX_SPAWN_SETEXEC);
+  return responsibility_spawnattrs_setdisclaim(&how, 1) || posix_spawn(0, a[1], 0, &how, a + 1, environ);
+}
+"""
+
+
 class WithDoor(Folder):
     """macOS isn't asked to start the door. The test does it in the same way: one program for each call."""
+    first = ()      # what starts the door
 
     def setUp(self):
         super().setUp()
@@ -121,7 +166,7 @@ class WithDoor(Folder):
             except OSError:
                 return
             # The few variables that macOS gives a program it starts.
-            self.doors.append(subprocess.Popen([sys.executable, str(ROOT / "xcode_turn/door.py")], stdin=call, stdout=call,
+            self.doors.append(subprocess.Popen([*self.first, sys.executable, str(ROOT / "xcode_turn/door.py")], stdin=call, stdout=call,
                                                stderr=call, env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"}))
             call.close()
 
@@ -196,6 +241,39 @@ class Door(WithDoor):
         self.assertEqual(run.returncode, 75)
         self.assertIn("--xcode", err)
         self.assertLess(time.monotonic() - started, 6)
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in")
+    def test_a_build_that_begins_in_the_background_after_the_run_is_stopped(self):
+        (self.home / "main.c").write_text("#include <unistd.h>\nint main(void) { sleep(60); return 0; }\n")
+        subprocess.run(["cc", "-o", str(self.home / "xcodebuild"), str(self.home / "main.c")], check=True)
+        script = self.home / "later.sh"
+        script.write_text("(sleep 4; ./xcodebuild build & echo $! > number; wait) > /dev/null 2>&1 &\nsleep 2.5\n")
+        run = self.queue(command=("/bin/bash", "later.sh"))
+        _, err = run.communicate(timeout=30)
+        self.assertEqual(run.returncode, 0, err)
+        self.assertFalse((self.home / "number").exists())       # the run is over, and nobody has the seat
+        self.assertTrue(until(lambda: (self.home / "number").exists() and (self.home / "number").read_text().strip()))
+        number = int((self.home / "number").read_text())
+        self.assertTrue(until(lambda: not seat.living(number), seconds=5))
+        self.assertTrue(until(lambda: self.doors[-1].poll() is not None, seconds=5), "the door ends with the last of them")
+        self.assertIn("left a build in the background", (self.folder / "turns.jsonl").read_text())
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in")
+    def test_one_that_cuts_every_tie_but_macos_own_is_stopped_too(self):
+        """A session of its own, and whatever started it is gone before anybody looks."""
+        for name, code in (("own", ON_ITS_OWN), ("xcodebuild", "#include <unistd.h>\nint main(void) { sleep(60); return 0; }\n")):
+            (self.home / f"{name}.c").write_text(code)
+            subprocess.run(["cc", "-o", str(self.home / name), str(self.home / f"{name}.c")], check=True)
+        self.first = (str(self.home / "own"),)
+        (self.home / "away.py").write_text(
+            "import os\nfor _ in range(2):\n    if os.fork():\n        os._exit(0)\n    os.setsid()\nopen('number', 'w').write(str(os.getpid()))\n"
+            "null = os.open('/dev/null', os.O_RDWR)\nfor one in range(3):\n    os.dup2(null, one)\nos.execv('./xcodebuild', ['xcodebuild', 'build'])\n")
+        run = self.queue(command=(sys.executable, "away.py"))
+        run.communicate(timeout=30)
+        self.assertTrue(until(lambda: (self.home / "number").exists() and (self.home / "number").read_text()))
+        number = int((self.home / "number").read_text())
+        self.addCleanup(lambda: seat.living(number) and os.kill(number, signal.SIGKILL))
+        self.assertTrue(until(lambda: not seat.living(number), seconds=6))
 
     def test_refuses_everything_but_the_queue(self):
         good = {"script": "heavy_run.py", "arguments": ["--help"], "at": str(self.home), "variables": {}}
