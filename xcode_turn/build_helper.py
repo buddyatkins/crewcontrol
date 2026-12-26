@@ -66,8 +66,9 @@ def load(path):
     folder = Path(table["folder"]).expanduser()
     if not folder.is_absolute():
         raise SettingsError(f"[copy] in {path}: folder is a full path, or starts with ~")
-    # The real path, because the helper refuses a path that leads somewhere else.
-    return Copy(folder.resolve(), table["project"], table["settings_file"], "\n".join(table["settings"]) + "\n",
+    if folder.resolve() != folder:
+        raise SettingsError(f"[copy] in {path}: folder leads somewhere else, to {folder.resolve()}")
+    return Copy(folder, table["project"], table["settings_file"], "\n".join(table["settings"]) + "\n",
                 tuple(table["bundle_ids"]), tuple(lists[2]))
 
 
@@ -103,6 +104,12 @@ def compiled(copy, bridge=BRIDGE):
                                "Fixed.swift", "-o", "helper"], cwd=folder, capture_output=True, text=True)
         if done.returncode:
             raise SettingsError(f"the helper didn't compile:\n{done.stderr.strip()}")
+        # The hardened runtime: macOS then ignores DYLD_INSERT_LIBRARIES and the like, which would load other
+        # code into the approved program. No certificate, so it's still an unsigned program for Apple.
+        done = subprocess.run(["codesign", "--force", "--sign", "-", "--options", "runtime", "--identifier",
+                               "crewcontrol.xcode-helper", "helper"], cwd=folder, capture_output=True, text=True)
+        if done.returncode:
+            raise SettingsError(f"the helper couldn't be sealed:\n{done.stderr.strip()}")
         return (folder / "helper").read_bytes()
 
 

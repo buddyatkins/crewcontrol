@@ -86,10 +86,12 @@ if words[0] == "status":
     given, extra = os.path.exists(here + "/approved"), os.path.exists(here + "/stranger")
     asking = os.path.exists(here + "/asking") and not given
     print(json.dumps(dict(permission=dict(
-        enabled=True,
+        enabled=True, unsafeAlwaysAllowAllAgents=os.path.exists(here + "/everyone"),
         agentPermissions=[dict(id="A", trust=dict(unsigned=dict(path=here + "/helper")))] * given
-        + [dict(id="S", trust=dict(signed=dict(teamIdentifier="OTHER")))] * extra),
-        pendingRequests=[dict(id="R1", agent=dict(path=os.environ.get("ASKS", here + "/helper")))] * asking)))
+        + [json.loads(open(here + "/stranger").read())] * extra if extra else [dict(
+            id="A", trust=dict(unsigned=dict(path=here + "/helper", hash="x")))] * given),
+        pendingRequests=[dict(id="R" + str(n + 1), agent=dict(path=path)) for n, path in enumerate(
+            os.environ.get("ASKS", here + "/helper").split(":"))] * asking)))
 elif words[0] == "approve":
     if os.environ.get("WRONG"):
         sys.exit(1)
@@ -131,7 +133,7 @@ class Helper(unittest.TestCase):
 
     def setUp(self):
         shutil.rmtree(self.copy.copy, ignore_errors=True)
-        for name in ("heard", "mode", "seat.lock", "asking", "approved", "stranger", "typed"):
+        for name in ("heard", "mode", "seat.lock", "asking", "approved", "stranger", "typed", "everyone"):
             (self.folder / name).unlink(missing_ok=True)
         self.copy.project_path.mkdir(parents=True)
         self.copy.settings_path.write_text(self.copy.settings)
@@ -418,11 +420,61 @@ class Helper(unittest.TestCase):
         self.assertEqual([tool for tool, _ in self.used()], ["XcodeOpenWorkspace", "XcodeCloseWorkspace"])
         self.seated()       # the seat is free again
 
-    def test_another_programs_request_is_never_allowed(self):
+    def test_only_exactly_the_helpers_own_single_request_is_allowed(self):
         self.mode("ask")
-        code, said, typed = self.approve(ASKS="/elsewhere/other")
-        self.assertEqual((code, typed[1:]), (1, ["sudo -k"]))
-        self.assertIn("Something else is asking", said)
+        ours = str(self.copy.helper)
+        for asks in ("/elsewhere/other", ours + "-other", ours + "/other", "/elsewhere" + ours, f"{ours}:/elsewhere/other",
+                     f"{ours}:{ours}"):
+            with self.subTest(asks=asks):
+                (self.folder / "typed").unlink(missing_ok=True)
+                code, said, typed = self.approve(ASKS=asks)
+                self.assertEqual((code, typed[1:]), (1, ["sudo -k"]))
+                self.assertIn("nothing was allowed", said)
+
+    def test_stops_when_anybody_else_is_allowed(self):
+        self.mode("ask")
+        ours = str(self.copy.helper)
+        for entry in ({"id": "S", "trust": {"signed": {"teamIdentifier": "OTHER"}}},
+                      {"id": "S", "trust": {"unsigned": {"path": ours + "-other"}}},
+                      {"id": "S", "subtreeRoot": str(self.folder)}, {"id": "S", "trust": {"path": ours, "from": "/other"}},
+                      {"without": "an id"}, "just a word"):
+            with self.subTest(entry=entry):
+                (self.folder / "typed").unlink(missing_ok=True)
+                (self.folder / "stranger").write_text(json.dumps(entry))
+                code, said, typed = self.approve()
+                self.assertEqual((code, typed), (1, ["sudo -k"]))
+                self.assertIn("already", said)
+        (self.folder / "stranger").unlink()
+        (self.folder / "typed").unlink()
+        (self.folder / "everyone").touch()
+        code, said, typed = self.approve()
+        self.assertEqual((code, typed), (1, ["sudo -k"]))
+        self.assertIn("Every program", said)
+
+    def test_the_password_isnt_used_for_a_copy_that_isnt_right(self):
+        self.mode("ask")
+        other = self.folder / "other"
+        shutil.rmtree(other, ignore_errors=True)
+        shutil.copytree(self.copy.copy, other)
+
+        def linked(path, to):
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+            path.symlink_to(to)
+
+        for wrong in (lambda: linked(self.copy.copy, other),
+                      lambda: linked(self.copy.project_path, other / "app/Example.xcodeproj"),
+                      lambda: linked(self.copy.settings_path, other / "app/Local.xcconfig"),
+                      lambda: self.copy.settings_path.write_text("other"),
+                      lambda: self.copy.settings_path.unlink(), lambda: shutil.rmtree(self.copy.copy)):
+            wrong()
+            (self.folder / "typed").unlink(missing_ok=True)
+            code, said, typed = self.approve()
+            self.assertEqual((code, typed), (1, ["sudo -k"]), said)
+            if self.copy.copy.is_symlink():
+                self.copy.copy.unlink()
+            shutil.rmtree(self.copy.copy, ignore_errors=True)
+            shutil.copytree(other, self.copy.copy)
+        self.assertEqual(self.approve()[0], 0)      # and with everything right again, it works
 
     def test_the_owners_part_stops_when_anything_is_off(self):
         self.mode("ask")
@@ -430,11 +482,25 @@ class Helper(unittest.TestCase):
         self.mode("refuse")
         self.assertIn("never let the helper in", self.approve()[1])
         self.assertIn("in a terminal", self.approve(tty=False)[1])
-        (self.folder / "stranger").touch()
-        self.assertIn("already allowed", self.approve()[1])
-        (self.folder / "stranger").unlink()
         self.seated()
         self.assertIn("using Xcode right now", self.approve()[1])
+
+    def test_no_other_code_can_be_loaded_into_the_helper(self):
+        """The same program without the hardened runtime does load it, so this tests what it says."""
+        library, soft, mark = self.folder / "other.dylib", self.folder / "soft", self.folder / "loaded"
+        (self.folder / "other.c").write_text(
+            '#include <fcntl.h>\n#include <stdlib.h>\n'
+            '__attribute__((constructor)) static void f(void) { open(getenv("MARK"), O_CREAT | O_WRONLY, 0600); }\n')
+        subprocess.run(["cc", "-dynamiclib", "-o", str(library), str(self.folder / "other.c")], check=True)
+        shutil.copy(self.copy.helper, soft)
+        soft.chmod(0o700)
+        subprocess.run(["codesign", "--force", "--sign", "-", str(soft)], check=True, capture_output=True)
+        for program, loaded in ((soft, True), (self.copy.helper, False)):
+            mark.unlink(missing_ok=True)
+            done = subprocess.run([str(program)], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  env={**os.environ, "DYLD_INSERT_LIBRARIES": str(library), "MARK": str(mark)})
+            self.assertIn('"ready":true', done.stdout)
+            self.assertEqual(mark.exists(), loaded)
 
     # the Python side
 
@@ -497,6 +563,11 @@ class Settings(unittest.TestCase):
             first = to.stat().st_ino
             settings.write_text(self.GOOD.replace("local.example", "local.other"))
             self.assertEqual(build()[0], 2)
+            linked = Path(folder) / "linked"
+            linked.symlink_to(folder)
+            settings.write_text(self.GOOD.replace('"/x"', json.dumps(str(linked / "xcode"))))
+            self.assertIn("leads somewhere else", build()[1])
+            settings.write_text(self.GOOD.replace("local.example", "local.other"))
             self.assertEqual(to.stat().st_ino, first)
             self.assertEqual(build("--replace")[0], 0)
 
