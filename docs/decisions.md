@@ -1104,6 +1104,29 @@ Not proven yet: everything about Apple's service, and the fence around a real wo
 
 Affects: `xcode_turn/`, `heavy_run.py`, `local_checks.py`. Extends D-077 and D-079. From I-057.
 
+### D-082 · Screens first: work without a screen needs no Xcode, and the owner sees a rough page early
+Accepted, as a trial for one feature · 2026-12-25 · owner
+
+Hidden parts used to be built first and the screen last, so the owner waited hours for something to look at. For one feature the crew now works the other way round, by rules in one file, `bots/shared/screens-first.md`. One line in the app's project facts switches them on, and taking it out switches them off.
+
+- **A mark on each ticket:** "Xcode: no" or "Xcode: yes, for …", in the ticket, the plan and the ledger (`ticket_marked`). The seat asks the ledger. A ticket marked no, or without a mark, doesn't get in, for its building or its review.
+- **The check goes by the changed files, not by the mark** (D-079). An app's facts can say which sides need Xcode, and which side includes another. Two sides without Xcode, or the contract with them, get everything but the screens. A forgotten word means "needs Xcode".
+- **The full check takes the seat first,** then the app's turn, then a place in the queue. A check without a screen waits for none of the first.
+- **One worker builds a whole screen,** a rough page with invented data first, then in normal-sized steps with a review each.
+- **An early look is a plain message with pictures.** It's recorded, but every reader of the ledger passes over it: it's no approval, no sign of progress and no answer to a card.
+- **What stays:** the independent readers, every limit, the protection of private data, and everything on the whole feature before staging.
+
+The price: a contract or shared-code change that breaks the app shows up in the next ticket with Xcode, or on the whole feature.
+
+Rejected:
+- **An early look as a card.** An open card says that the owner has something to do.
+- **The mark decides the check.** A wrong word would skip tests without anybody noticing.
+- **New rules in every bot's instructions at once.** The trial has to show first that they help.
+
+Not proven yet: whether one Orca worker can take several tickets in a row, and all of it on a real feature. `scripts/screens_report.py` gives the numbers.
+
+Affects: `local_checks.py`, `take_over.py`, `ledger.py`, `roll_call.py`, `crew_view/model.py`, `xcode_mark.py`, `screens_report.py`, `bots/shared/screens-first.md`, ticket and plan templates, the takeover's guides. Extends D-079 and D-081.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
