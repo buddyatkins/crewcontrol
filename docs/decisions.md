@@ -1094,6 +1094,32 @@ Only one agent on this Mac may use Xcode at a time, whatever the app or the crew
 
 What it can't do, and the owner accepted: something started outside the fence, through a new Orca terminal, can run for up to 5 seconds before the watch stops it. An agent that goes round it on purpose isn't stopped by this either.
 
+**Build plug-ins, for the test.** Apple's service doesn't build an app with a package plug-in until the owner has trusted that plug-in in Xcode, and nobody else may decide that. So `xcode_turn/ready_made.py` lets the app's normal build make the code, puts it into the fixed copy as ordinary files and takes the plug-in out of that copy. The app itself stays as it is. It's enough for the short test only: an agent's own commit would bring the plug-in back.
+
+**The previews' simulators stay.** Apple's service makes a simulator of its own for each kind of device, and its first start is slow and heavy. So those the crew's turns made are kept, switched off, and remembered in the crew's folder. The short test's own simulator stays in the same way. `turn.py remove-simulators` deletes exactly those. In the short test one uncounted picture for each kind of device comes first. The load of that first start stands on its own line in the report, and the limit of 80 counts for everything else.
+
+**One heavy thing after the other.** A turn waits until the load is below 20, for at most 5 minutes. Before its first build, the turn waits until Apple's service has read the project, for at most a minute. The service has no answer for that, so the turn looks at two things: whether the app's packages are there, and whether the service has had nothing to do for 3 seconds. When the app has to be built from nothing, it's built before a simulator of the previews starts. A turn's first build that fails is tried once more, after at least 10 seconds of the same wait. The answer and the report say that there were two tries. The report also says how long all these waits took, because that's their price in real work.
+
+**A turn chooses the app's scheme, and reads back that it's chosen.** The fixed copy has no saved choice, so Apple's service picks one by itself. In the test of 2026-12-26 it picked a wrong one, very likely a package's, and no page of that turn could be drawn. When the scheme can't be chosen or read back, the turn doesn't begin, and it says why. A page that is refused because of the scheme says so in the test's report.
+
+**Two programs never fetch the app's packages at once.** The question for the build settings fetches them, and so does Apple's service while it reads the project. In the same test they broke each other's. So a turn asks for the build settings only when the service is ready. When it isn't after a minute, nothing is drawn, and the agent asks again.
+
+**Two simulators never start at once, and each start waits for a calm Mac.** The previews' iPhone and iPad may stay on together. The simulator that the app is tried in runs without the others: the turn first switches off those it started itself, and never anybody else's, nor one that was on before the turn. The reason is the test of 2026-12-26. With the two of the previews on, the load was about 8 to 13, but starting a third one beside them took it to 108. Strictly one at a time was the other choice. Then every change between iPhone and iPad pictures would have cost an estimated 60 to 90 seconds.
+
+**Xcode's small programs end with the turn.** Some, such as `ibtoold`, go into the background and outlive a build that was stopped. The clean-up ends those that the turn started. The proof is macOS's own mark of who started a program, or that macOS holds the turn's own service responsible for it and it began while that service ran. One that can't be proven stays, and so do all of them while Xcode is open or somebody else builds. The clean-up looks a second time after a second, and the next turn's clean-up once more.
+
+**DeviceHub is closed after a turn,** Apple's window with the simulators, which its service opens by itself. That happens only when macOS says that the turn's own service opened it. One that was open before stays, and so does one while Xcode is open. It's only asked to quit, never forced. While it doesn't quit, it's named as left over and the next turn doesn't begin.
+
+**The watch asks macOS itself what runs.** It used the program `ps`, and on a very busy Mac that alone took up to 12 seconds, so the 5 seconds couldn't be kept. Measured side by side for 150 seconds with first starts of simulators and a load of up to 91: at most 2.0 seconds between two looks, against 5.3 with `ps`. An empty answer from macOS counts as a look that didn't happen, not as a quiet Mac, and without a list no turn begins.
+
+**What Apple's service starts for a turn belongs to the turn,** but only when its number proves it: the one real service, started by macOS during this turn, started it in or for the fixed copy, while a request of the turn was open and nobody else was connected. Two agents connected to the service at the same moment can't be told apart there, so everything it newly starts then counts as a stranger's and is stopped.
+
+**The test stops a turn in the middle of its own build.** Apple's service starts compilers of its own while it reads the project. So a stop counts only after the turn has asked for its build, and with a compiler that began after that.
+
+**A pass mark needs a smallest number of tries.** With fewer it's "not measured", unless what was seen is enough to fail it.
+
+**Not every page can be drawn.** Apple's service rewrites a page for its preview. A button that is handed a function by its name, as in `Button("Go", action: go)`, then doesn't compile, and whether a picture still comes is a race. `Button("Go") { go() }` works.
+
 Rejected:
 - **Only a rule in the instructions.** D-077's queue was got round on its first day (D-079).
 - **The seat without the fence.** Simpler, but any script could start a build for some seconds.

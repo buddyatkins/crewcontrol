@@ -18,6 +18,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 import crewcontrol  # noqa: E402
 import heavy_run  # noqa: E402
+import mac_processes  # noqa: E402
 import review_waiting  # noqa: E402
 from crewcontrol import Branches, parse_profile  # noqa: E402
 from tests.test_policy import base_profile  # noqa: E402
@@ -102,13 +103,36 @@ class HeavyRun(unittest.TestCase):
                          "xcodebuild test -destination platform=macOS,arch=arm64", f"grep {test}A log"):
             self.assertIsNone(said(harmless, exclusive=False), harmless)
 
+    def test_macos_says_directly_what_ps_says(self):
+        """The watch over Xcode can't wait for a program to start. (D-081)"""
+        child = subprocess.Popen(["/bin/sleep", "20"], cwd=self.slots)
+        ended = subprocess.Popen(["/usr/bin/true"])
+        self.addCleanup(lambda: (child.kill(), child.wait(), ended.wait()))
+        time.sleep(0.3)
+        row = (child.pid, os.getpid(), "sleep", "/bin/sleep 20")
+        direct, said = heavy_run.processes(), heavy_run.by_ps()
+        self.assertIn(row, direct)
+        self.assertIn(row, said)
+        both = {one[0]: one for one in direct}.keys() & {one[0]: one for one in said}.keys()
+        self.assertGreater(len(both), 0.9 * len(said))
+        by_number = {one[0]: one for one in said}
+        others = [one for one in direct if one[0] in both and (one[1], one[2][:15]) != (
+            by_number[one[0]][1], by_number[one[0]][2][:15].strip())]
+        self.assertLess(len(others), 5, others)     # one that just became another program, between the two looks
+        self.assertIn((child.pid, os.getpid(), "sleep", "/bin/sleep"), heavy_run.processes(heavy_run.needed))     # only where it is
+        self.assertEqual([mac_processes.living(one) for one in (child.pid, ended.pid, 1)], [True, False, True])
+        self.assertNotIn(ended.pid, [one[0] for one in direct])
+        self.assertEqual(mac_processes.folder_of(child.pid), str(Path(self.slots).resolve()))
+        with mock.patch.object(mac_processes, "_numbers", lambda: []):
+            self.assertIn(row, heavy_run.processes())        # `ps`, when macOS doesn't say it directly
+
     def test_a_script_with_two_simulators_is_stopped_with_all_it_started(self):
         left = self.slots / "left"
         script = f"(sleep 9; touch '{left}') & (sleep 9; touch '{left}') & wait"
         real = heavy_run.processes()
         self.assertIn(os.getpid(), [row[0] for row in real])
 
-        def pretend():
+        def pretend(*_):
             return [(a, b, "xcodebuild", "xcodebuild test -destination platform=iOS Simulator,id=A")
                     if program == "sleep" else (a, b, program, command) for a, b, program, command in heavy_run_processes()]
         heavy_run_processes, before = heavy_run.processes, [signal.getsignal(number) for number in heavy_run.STOP]

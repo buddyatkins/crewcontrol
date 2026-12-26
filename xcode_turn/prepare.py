@@ -25,6 +25,17 @@ def git(folder, *command):
     return done.stdout.strip()
 
 
+READY_MADE = "Ready-made code instead of a build plug-in, only for the crew's copy"      # what ready_made.py commits
+
+
+def is_ready_made(folder, commit):
+    """Whether what is checked out is this whole commit of the app with ready-made code on top."""
+    try:
+        return git(folder, "log", "-1", "--format=%s") == READY_MADE and git(folder, "rev-parse", "HEAD~1") == commit
+    except SettingsError:
+        return False
+
+
 def make_copy(copy, source, commit):
     """The app at that commit, whole and unchanged, plus its own settings file."""
     commit = git(source, "rev-parse", "--verify", f"{commit}^{{commit}}")
