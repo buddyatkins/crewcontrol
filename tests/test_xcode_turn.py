@@ -55,9 +55,11 @@ for line in sys.stdin:
                         supportedOverrides=dict(renderDestinations=offered))
             if mode() == "error":
                 said = dict(errors=[dict(message="it doesn't compile")])
-            if mode() == "build":
+            if mode() in ("build", "page"):         # as the real service said it on 2026-12-25
+                inner = "SchemeBuildError: Failed to build the scheme" if mode() == "build" else "CompileDylibError: Failed to build Page.swift"
+                text = json.dumps(dict(type="error", data="PreviewFailedError: Preview errored.\\n\\n|  UpdateSessionError\\n|  |  " + inner))
                 print(json.dumps(dict(jsonrpc="2.0", id=message["id"], result=dict(isError=True, content=[dict(
-                    type="text", text="SchemeBuildError: Failed to build the scheme. The extended reason is missing")]))), flush=True)
+                    type="text", text=text)]))), flush=True)
                 continue
         elif tool == "GetBuildLog":
             open(here + "/whole-log", "w").write("fine\\nPage.swift:1: error: no such thing\\n")
@@ -238,6 +240,8 @@ class ATurn(unittest.TestCase):
         self.assertIn("emittedIssues", Path(said["build_log"]).read_text())
         self.assertIn("no such thing", Path(said["build_log"]).with_suffix(".txt").read_text())
         self.assertNotIn("turn", said)
+        (self.folder / "mode").write_text("page")       # only this page can't be drawn
+        self.assertNotIn("build_failed", self.turn("picture", number, "Page.swift", "--device", "iphone"))
         (self.folder / "mode").write_text("error")      # no picture, and nothing says that the build failed
         said = self.turn("picture", number, "Page.swift", "--device", "iphone")
         self.assertNotIn("build_failed", said)
@@ -340,6 +344,27 @@ class ATurn(unittest.TestCase):
         self.assertIn("no answer", said["refused"])
         self.assertEqual(said["turn"], "over")
         self.assertTrue(self.free())
+
+
+class Reasons(unittest.TestCase):
+    def test_only_apples_own_kind_of_error_says_why(self):
+        def refusal(text, tool="RenderPreview"):
+            return f"{tool}: {json.dumps({'type': 'error', 'data': text})}"
+        bars = "PreviewFailedError: Preview errored.\n\n====\n\n|  UpdateSessionError\n|  \n|  |  %s\n|  |  \n|  |  "
+        copy = "the fixed copy's settings file isn't the one this was built with"
+        for why, expected in (
+                (refusal(bars % "SchemeBuildError: Failed to build the scheme “App”"), {"build_failed"}),
+                (refusal(bars % "CompileDylibError: Failed to build Page.swift\n|  |  Compiling failed: ambiguous use"), set()),
+                (refusal(bars % 'CompileDylibError: Failed to build Page.swift\n|  |  12 | Text("SchemeBuildError: Failed to build '
+                                'the scheme, build failed, settings file isn\'t the one, SourceFileNotFoundInProjectError: x")'), set()),
+                (refusal("SourceFileNotFoundInProjectError: File not found in project structure: Page.swift"), {"file_not_found"}),
+                (refusal(bars % "CompileDylibError: x\n|  |  SourceFileNotFoundInProjectError: y"), set()),
+                (copy, {"wrong_app"}), (f"RenderPreview: {copy}", set()), ("RunProject: Build failed", set()),
+                ("the helper ended", set()), ("", set()), (refusal(["SchemeBuildError: Failed to build the scheme"]), set())):
+            self.assertEqual(set(turn.reasons(why)), expected, why)
+        for why, gone in (("no answer within 240 seconds", True), ("the helper ended", True), ("Apple's connection ended", True),
+                          ("RenderPreview: the helper ended", False), ("the helper ended the preview", False)):
+            self.assertEqual(bool(turn.GONE.match(why)), gone, why)
 
 
 class WhichDevice(unittest.TestCase):

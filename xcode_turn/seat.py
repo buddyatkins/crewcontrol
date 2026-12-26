@@ -25,14 +25,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import heavy_run  # noqa: E402
+import mac_processes  # noqa: E402
 
 FOLDER = Path.home() / ".crewcontrol" / "xcode"
 KINDS = ("check", "fix", "screen")      # the order in the line
 EVERY = 2               # seconds between two looks of the watch
+AFTERWARDS = 10         # seconds after a request in which Apple's service may still start something for it
 XCRUN = ["/usr/bin/xcrun"]
 SERVICE = "Xcode Service"
+SERVICE_IS = "Contents/Developer/Library/Xcode/Agents/Xcode Service.app/Contents/MacOS/Xcode Service"     # in Xcode
 XCODE = "/Applications/Xcode.app/"
-TOOLS = {"xcodebuild", "simctl", "mcpbridge", "mcp-server"}
+TOOLS = heavy_run.XCODE_TOOLS
 ONLY_TELLS = re.compile(r"\s-(version|help|list|showsdks|usage|license|find|find-library)\b")     # xcodebuild, without building
 STATUS = re.compile(r"\s(status|show-logs|list|help|--help|-h)(\s|$)")          # the other tools
 DEVICE = re.compile(r"/CoreSimulator/Devices/([0-9A-F-]{36})/")
@@ -135,20 +138,13 @@ def wait_for(folder, kind, taking, stopped, tell=None, pause=0.5):
 
 def works_in(rows):
     """{process: the folder it works in}, for those that say."""
-    if not rows:
-        return {}
-    try:
-        done = subprocess.run(["/usr/sbin/lsof", "-a", "-d", "cwd", "-Fpn", "-p", ",".join(str(row[0]) for row in rows)],
-                              capture_output=True, text=True, errors="replace", timeout=10)
-    except (OSError, subprocess.TimeoutExpired):
-        return {}
-    found, process = {}, None
-    for line in done.stdout.splitlines():
-        if line.startswith("p"):
-            process = int(line[1:])
-        elif line.startswith("n"):
-            found[process] = line[1:]
-    return found
+    found = {row[0]: mac_processes.folder_of(row[0]) for row in rows}
+    return {process: folder for process, folder in found.items() if folder}
+
+
+def needed(program, path):
+    """Whose whole command the clean-up needs: also of Xcode's other programs, which name the folder they work on."""
+    return heavy_run.needed(program, path) or path.startswith(XCODE)
 
 
 def uses_xcode(row):
@@ -216,14 +212,7 @@ def crews(rows, folders, folder):
 
 def living(process):
     """Whether it still runs. One that ended, but that its parent hasn't noticed yet, doesn't."""
-    try:
-        os.kill(process, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        pass
-    done = subprocess.run(["/bin/ps", "-o", "stat=", "-p", str(process)], capture_output=True, text=True)
-    return not done.stdout.strip().startswith("Z") and done.returncode == 0
+    return mac_processes.living(process)
 
 
 def stop(processes, patience=1):
@@ -299,7 +288,7 @@ def places_of(device):
 def remove_kept(folder):
     """Delete the simulators the crew's turns made, with everything named after them, and no others. For whoever has the
     seat. Gives those that are still there."""
-    mine, table = kept(folder), heavy_run.processes()
+    mine, table = kept(folder), heavy_run.processes(heavy_run.needed)
     if not mine:
         return []
     if not table or somebody_looks(table):
@@ -325,7 +314,7 @@ def remove_kept(folder):
 def left_over(folder, folders):
     """(processes, whether Apple's service runs, simulators, the previews' simulators): what an ended turn left running.
     For whoever has the seat."""
-    table = heavy_run.processes()
+    table = heavy_run.processes(needed)
     if not table:
         raise NotClean("this Mac doesn't say what is running, so nobody can be sure to be alone")
     mine = {row[0] for row in heavy_run.started_by(os.getpid(), table)}
@@ -384,20 +373,22 @@ class Watch:
     def __init__(self, folder, roots, folders=None, knows=False):
         """roots: the processes whose children belong to the seat. knows: this turn says when Apple's service may
         start a simulator for it, by setting `open` until then. Any other new one is a stranger. A check can't know,
-        so there they are only written down."""
+        so there they are only written down. The same goes for the programs that Apple's service starts."""
         self.folder, self.roots, self.knows, self.open = Path(folder), roots, knows, 0
         self.folders = crew_folders(folder) if folders is None else folders
-        table = heavy_run.processes()
+        table = heavy_run.processes(heavy_run.needed)
         self.before, self.previews_before, self.there_before = devices(table), previews(table), there()
-        self.seen, self.told = set(), set()
+        self.services_before = {row[0] for row in table if row[2] == SERVICE}
+        self.seen, self.told, self.turns, self.stranger = set(), set(), set(), float("-inf")
 
     def look(self):
         """[(what it was, whether it was stopped)] for everything new that doesn't belong here."""
-        table = heavy_run.processes()
+        table = heavy_run.processes(heavy_run.needed)
         if not table:
             return []
         self.note_previews(table)
         ours = {row[0] for root in self.roots for row in heavy_run.started_by(root, table)}
+        ours |= self.for_the_turn(table, ours)
         others = [row for row in table if row[0] not in ours and uses_xcode(row)]
         crew = crews(others, self.folders, self.folder)
         found = []
@@ -410,11 +401,35 @@ class Watch:
                 found.append((f"{row[2]} (process {row[0]}) outside the crew's folders", False))
         return found + self.simulators(table)
 
+    def for_the_turn(self, table, ours):
+        """What Apple's service started for this turn: its number has to say so, not its name. All of this has to be true
+        when it's first seen, and whatever is in doubt isn't the turn's:
+        - Exactly one of Apple's service runs. It's the program inside Xcode, macOS itself started it, and it came
+          during this turn. One that was there before belongs to somebody else.
+        - macOS says that this service started the program, or something between them.
+        - A request of this turn is being worked on, or was a moment ago.
+        - The program works in the turn's own fixed copy, or names it.
+        - Nobody else is connected to the service, now or a moment ago. Two agents' work can't be told apart there:
+          both come from the same service, and may be about the same copy."""
+        now = time.monotonic()
+        self.turns = {row[0] for one in self.turns for row in heavy_run.started_by(one, table)}     # what they started too
+        if any(row[2] == "mcpbridge" and row[0] not in ours for row in table):
+            self.stranger = now
+        services = [row for row in table if row[2] == SERVICE]
+        if not self.knows or now >= self.open or now < self.stranger + AFTERWARDS or len(services) != 1:
+            return self.turns
+        number, parent = services[0][:2]
+        if parent != 1 or number in self.services_before or mac_processes.path_of(number) != XCODE + SERVICE_IS:
+            return self.turns
+        started = [row for row in heavy_run.started_by(number, table) if uses_xcode(row) and row[0] not in self.turns]
+        self.turns |= {row[0] for row in in_folders(started, [self.folder / "copy"])} if started else set()
+        return self.turns
+
     def note_previews(self, table=None):
         """Write down the previews' simulators that came on since this began, for the clean-up. Call it once more right
         before that. One that was on before is never noted, and none while Xcode or the Simulator app is open. The new
         ones among them are the crew's own, and are kept."""
-        table = heavy_run.processes() if table is None else table
+        table = heavy_run.processes(heavy_run.needed) if table is None else table
         if somebody_looks(table):
             self.there_before |= there()        # these may be the owner's
             return

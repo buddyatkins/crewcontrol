@@ -34,6 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import crewcontrol  # noqa: E402
+import mac_processes  # noqa: E402
 
 SLOTS_DIR = Path.home() / ".crewcontrol" / "heavy"
 SEAT_DIR = Path.home() / ".crewcontrol" / "xcode"
@@ -44,6 +45,7 @@ CALM = 2 * CORES        # what --alone waits for
 SETTLE = 600            # seconds, at most
 FULL_CHECK = "--limited"     # how local_checks.py starts the app's own check. It holds the app's lock already
 DEVICE = re.compile(r"(?<!generic/)platform=\w+ Simulator\b")
+XCODE_TOOLS = {"xcodebuild", "simctl", "mcpbridge", "mcp-server"}
 OVERLOADED = "heavy_run: this computer was overloaded"      # local_checks.py looks for it
 
 
@@ -120,8 +122,18 @@ def take_turn(args, profile, stopped):
     return held
 
 
-def processes():
-    """[(process, its parent, program, whole command)] for everything on this computer, or nothing if it can't be read."""
+def processes(whole=None):
+    """[(process, its parent, program, whole command)] for everything on this computer, or nothing if it can't be read.
+    whole: for whoever is in a hurry. It says for (program, where it is) whether the whole command is needed."""
+    try:
+        found = mac_processes.processes(whole)
+    except (AttributeError, OSError):       # it isn't a Mac
+        found = []
+    return found or by_ps()
+
+
+def by_ps():
+    """The same from the program `ps`, which can take many seconds on a busy Mac. Only when macOS doesn't say it directly."""
     try:
         done = subprocess.run(["ps", "-Aww", "-o", "pid=,ppid=,ucomm=,command="], capture_output=True, text=True,
                               errors="replace", timeout=10)
@@ -130,6 +142,11 @@ def processes():
     # The program's name has 16 columns, because it can have spaces in it, as "Xcode Service" does.
     lines = [re.match(r"\s*(\d+)\s+(\d+) (.{16}) (.+)", line) for line in done.stdout.splitlines()]
     return [(int(line[1]), int(line[2]), line[3].strip(), line[4]) for line in lines if line]
+
+
+def needed(program, _path):
+    """Whose whole command says whether Xcode is used, and by whom."""
+    return program in XCODE_TOOLS or program == "launchd_sim"
 
 
 def started_by(root, table):
@@ -192,7 +209,7 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False):
             loads.append(os.getloadavg()[0])
             for what, gone in watch.look() if watch and code is None else []:
                 say(f"heavy_run: somebody else used Xcode: {what}. {'Stopped' if gone else 'Only reported'}")
-            rows = started_by(child.pid, processes()) if (watched or strict) and code is None else []
+            rows = started_by(child.pid, processes(needed)) if (watched or strict) and code is None else []
             why = (not_allowed(rows, exclusive) if watched else None) or (without_seat(rows) if strict else None)
             if why:
                 print(f"heavy_run: stopped, because {why}. Shut down the simulators it left on",

@@ -1098,6 +1098,14 @@ What it can't do, and the owner accepted: something started outside the fence, t
 
 **The previews' simulators stay.** Apple's service makes a simulator of its own for each kind of device, and its first start is slow and heavy. So those the crew's turns made are kept, switched off, and remembered in the crew's folder. `turn.py remove-simulators` deletes exactly those. In the short test one uncounted picture for each kind of device comes first. The load of that first start stands on its own line in the report, and the limit of 80 counts for everything else.
 
+**The watch asks macOS itself what runs.** It used the program `ps`, and on a very busy Mac that alone took up to 12 seconds, so the 5 seconds couldn't be kept. Measured side by side for 150 seconds with first starts of simulators and a load of up to 91: at most 2.0 seconds between two looks, against 5.3 with `ps`.
+
+**What Apple's service starts for a turn belongs to the turn,** but only when its number proves it: the one real service, started by macOS during this turn, started it in or for the fixed copy, while a request of the turn was open and nobody else was connected. Two agents connected to the service at the same moment can't be told apart there, so everything it newly starts then counts as a stranger's and is stopped.
+
+**A pass mark needs a smallest number of tries.** With fewer it's "not measured", unless what was seen is enough to fail it.
+
+**Not every page can be drawn.** Apple's service rewrites a page for its preview. A button that is handed a function by its name, as in `Button("Go", action: go)`, then doesn't compile, and whether a picture still comes is a race. `Button("Go") { go() }` works.
+
 Rejected:
 - **Only a rule in the instructions.** D-077's queue was got round on its first day (D-079).
 - **The seat without the fence.** Simpler, but any script could start a build for some seconds.

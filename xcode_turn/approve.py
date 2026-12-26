@@ -132,7 +132,7 @@ def approve(helper, copy):
                 helper.wait(1)
                 return
             except HelperError as error:
-                if "no answer" not in str(error):
+                if not str(error).startswith("no answer within"):
                     break       # refused, or the connection ended
             waiting = requests(status())
             if waiting:

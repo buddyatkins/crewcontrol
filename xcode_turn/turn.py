@@ -52,9 +52,10 @@ PLACES = 2              # in the queue. The same as max_heavy_runs has always be
 BUILD_FILES = re.compile(r"\.(xcconfig|plist|entitlements)$|\.xcodeproj/|/Package\.(swift|resolved)$")
 KEEPER = [sys.executable, str(Path(__file__).resolve())]
 STOP = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
-NOT_BUILT = re.compile("(?i)SchemeBuildError|failed to build|build failed")
-SETTINGS_CHANGED = re.compile("settings file isn't the one")          # the helper's words: another address, perhaps
-GONE = re.compile("(no answer within|the helper ended|Apple's connection ended)")      # at the start: the helper's own words
+# The helper's own words, and nothing else in the message. Another address, perhaps:
+SETTINGS_CHANGED = re.compile("the fixed copy's settings file isn't the one this was built with$")
+GONE = re.compile(r"(no answer within \d+ seconds|the helper ended|Apple's connection ended)$")
+APPLES_ERROR = re.compile(r"(?m)^[|\s]*(\w+Error): *(.*)$")      # a line of its own, perhaps behind the bars of a nested one
 
 
 class Refused(Exception):
@@ -93,6 +94,27 @@ def messages(data):
         own = data.get("message")
         return [own] * (isinstance(own, str) and bool(own)) + [one for value in data.values() for one in messages(value)]
     return [one for value in data for one in messages(value)] if isinstance(data, list) else []
+
+
+# why was it refused?
+
+def apples_errors(why):
+    """[(kind, what it says)] for each error that Apple's service names in a refusal, the outermost first. A compiler's
+    message or a line of the app can have any words in it, so only the kinds count, and only where Apple puts them."""
+    text = re.sub(r"^\w+: (?=\{)", "", why)      # the helper puts the tool's name before it
+    with suppress(ValueError, LookupError, TypeError):
+        text = json.JSONDecoder().raw_decode(text)[0]["data"]
+    return APPLES_ERROR.findall(text) if isinstance(text, str) else []
+
+
+def reasons(why):
+    """What a refusal means for whoever asked, as far as it's certain. Only a build of the whole app counts as a failed
+    build: a page that Apple's service can't rewrite for a preview is `CompileDylibError`, and says nothing about others."""
+    found = apples_errors(why)
+    said = {"build_failed": any(kind == "SchemeBuildError" and text.startswith("Failed to build the scheme") for kind, text in found),
+            "file_not_found": bool(found) and found[0][0] == "SourceFileNotFoundInProjectError",
+            "wrong_app": bool(SETTINGS_CHANGED.match(why))}
+    return {name: True for name, so in said.items() if so}
 
 
 # which device was it?
@@ -193,7 +215,7 @@ class Turn:
         try:
             return work()
         finally:
-            self.watch.open = time.monotonic() + 10
+            self.watch.open = time.monotonic() + seat.AFTERWARDS
 
     def heavy(self, work):
         """The same, with a place in the queue, so kit and server checks can go on beside a turn that only thinks."""
@@ -286,14 +308,12 @@ class Turn:
         kept.write_text(json.dumps(facts, indent=2) + "\n")
         return Refused(why, kept=str(kept))
 
-    def not_drawn(self, why, name, said):
-        """The refusal for a picture that didn't come, with what the build log says. The log is kept with the pictures."""
+    def not_drawn(self, why, name, said, errors=None):
+        """The refusal for a picture that didn't come, with what the build log says. The log is kept with the pictures.
+        errors: Apple's own words, when why has more than those."""
         if self.ending:
             return Refused(why)
-        more = {"build_failed": True} if NOT_BUILT.search(why) else {}
-        if SETTINGS_CHANGED.search(why):
-            more["wrong_app"] = True
-        more |= self.not_right(why, name, said).more
+        more = {**reasons(why if errors is None else errors), **self.not_right(why, name, said).more}
         try:
             log = self.helper.tool("GetBuildLog", 60, severity="error")
         except HelperError as error:
@@ -334,10 +354,10 @@ class Turn:
         offered = (said.get("supportedOverrides") or {}).get("renderDestinations")
         self.places = [place for place in offered if isinstance(place, dict) and place.get("identifier")] \
             if isinstance(offered, list) else self.places
-        errors = "; ".join(error.get("message", "") for error in said.get("errors") or [])
+        errors = "\n".join(str(error.get("message", "")) for error in said.get("errors") or [])
         source, drawn = (said.get("snapshot") or {}).get("path"), said.get("renderedDestination") or {}
         if not source or not Path(source).is_file():
-            raise self.not_drawn(f"no picture came: {errors or json.dumps(said)[:500]}", name, said)
+            raise self.not_drawn(f"no picture came: {errors or json.dumps(said)[:500]}", name, said, errors)
         if not is_it(drawn, wanted, others):    # Apple's service picks another by itself when it can't use the one asked for
             raise self.not_right(f"it was drawn on {json.dumps(drawn)}, not on {device}", name, said, source)
         word = drawn.get("platformName")
@@ -380,7 +400,7 @@ class Turn:
         self.stop_app()
         places = self.helper.tool("XcodeListRunDestinations", 60)
         mac = next((place["displayTitle"] for place in places.get("destinations", [])
-                    if place.get("displayTitle", "").startswith("My Mac")), None)
+                    if place.get("displayTitle") == "My Mac"), None)     # not the iPad app on this Mac
         if not mac:
             raise Refused("this app has no Mac version here")
         self.helper.tool("XcodeSwitchRunDestination", 60, displayTitle=mac)
@@ -472,7 +492,8 @@ class Turn:
             said = self.answer(request)
         except (Refused, HelperError, ValueError, OSError, LookupError, TypeError, AttributeError,
                 subprocess.TimeoutExpired) as error:
-            said = {"refused": str(error) or type(error).__name__, **getattr(error, "more", {})}
+            said = {"refused": str(error) or type(error).__name__,
+                    **(reasons(str(error)) if isinstance(error, HelperError) else getattr(error, "more", {}))}
             if isinstance(error, HelperError) and GONE.match(str(error)):
                 said["turn"], self.lost = "over", True      # Apple's service may still be at it
                 self.ending.set()

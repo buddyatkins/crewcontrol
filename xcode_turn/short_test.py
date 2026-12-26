@@ -70,6 +70,8 @@ LIVE_CHECKS = HOME / ".crewcontrol" / "local-checks"        # where the live cre
 PICTURES, SWITCHES, FRESH, ASKING, KILLS = 20, 10, 3, 20, 5
 STOPS = ("ended normally", "ended normally", "the helper killed", "the helper killed", "the door killed")
 CALM, PATIENCE = 20, 600        # the load after the uncounted pictures, and the seconds to wait for it
+LOOKS = {1: 60, 2: 600}         # at the load, about one a second, that each part needs at least
+AWKWARD = 5             # tries with the page that Apple's service can't draw reliably
 LIMIT, PEAK = 80, 40    # the load that may never be reached, and the one from which on the busiest programs are written down
 COMPILING = 120         # seconds until a compiler has to be at work
 GONE = 60               # seconds after a stop until nothing may be left
@@ -78,11 +80,12 @@ COMPILERS = {"swift-frontend", "clang"}
 BREAK_IN = "CREWBREAKIN"        # with a number of this run's own, in the command of every build that isn't allowed
 DEVICE = re.compile(r"[/ ]Devices/([0-9A-F-]{36})(/|\s|$)")         # any simulator, one of the previews' too
 NUMBER = re.compile(r"\{\{(-?[\d.]+), (-?[\d.]+)\}, \{([\d.]+), ([\d.]+)\}\}, hitPoint: \{(-?[\d.]+), (-?[\d.]+)\}")
-KEYS = {"source", "commit", "profile", "scheme", "page_folder", "page_prefix", "first_page", "kit", "kit_inside",
+KEYS = {"source", "commit", "profile", "scheme", "page_folder", "page_prefix", "first_page", "awkward_page", "kit", "kit_inside",
         "app_processes", "port", "bundle_prefix", "launch_arguments", "simulator_type", "forbidden_push", "crew_folders"}
 
 
-# The pass marks the owner agreed to, and one for Apple's own approval. (how many tries it takes, what it says)
+# The pass marks the owner agreed to, and one for Apple's own approval. (how many tries it needs, what it says). With
+# fewer it's "not measured", unless what was seen is enough to fail it
 MARKS = {
     1: {"commands": (lambda: len(TRIES), "Two agents in Xcode: every try with the worker's own commands is refused before it starts"),
         "line": (lambda: ASKING, "Two agents in Xcode: two that ask at once get the seat one after the other")},
@@ -94,8 +97,8 @@ MARKS = {
         "newest": (lambda: PICTURES, "Right pictures: all show the newest number on the right device"),
         "stops": (lambda: len(STOPS), "Stops: nothing is left running, and the next turn starts without help"),
         "live": (lambda: 4, "Live service: no connection from the copy to anywhere but our listener")}}
-for _part in MARKS.values():
-    _part["load"] = (lambda: 1, "Load: below 80")
+for _number, _part in MARKS.items():
+    _part["load"] = (lambda number=_number: LOOKS[number], "Load: below 80")
     _part["same"] = (lambda: 1, "Afterwards: the two records match")
 
 
@@ -417,9 +420,10 @@ class Listener:
 class Beside(threading.Thread):
     """Once a second: how busy the Mac is, and where the app's own programs are connected to."""
 
-    def __init__(self, processes, port, others=lambda: []):
-        """others: says what is at work that isn't the test's."""
+    def __init__(self, processes, port, others=lambda: [], alive=None):
+        """others: says what is at work that isn't the test's. alive: the file that shows that the test still runs."""
         super().__init__(daemon=True)
+        self.alive = alive
         self.app, self.port, self.others, self.over = re.compile(processes), port, others, threading.Event()
         self.loads, self.elsewhere, self.looks, self.disturbed = [], {}, [], []
         self.times, self.peaks, self.rising, self.low = [], [], False, 0
@@ -431,6 +435,8 @@ class Beside(threading.Thread):
     def watch_load(self):
         """In a thread of its own, because the other looks get slow just when the load is high."""
         while not self.over.wait(1):
+            with contextlib.suppress(AttributeError, OSError):
+                self.alive.touch()
             load = round(os.getloadavg()[0], 1)
             self.times.append(datetime.now().strftime("%H:%M:%S"))
             self.loads.append(load)
@@ -503,8 +509,8 @@ class Test:
         self.copy, self.table, self.test = load(settings)
         self.out = RESULTS / f"{datetime.now():%Y-%m-%d-%H%M%S-%f}-part{part}"
         self.found = {"part": part, "commit": version(), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                      "marks": {name: {"says": says, "measured": "nothing", "tries": 0, "passed": None}
-                                for name, (_, says) in MARKS[part].items()}, "judged": [], "measured": {}, "skipped": [],
+                      "marks": {name: {"says": says, "measured": "nothing", "tries": 0, "needs": needs(), "passed": None}
+                                for name, (needs, says) in MARKS[part].items()}, "judged": [], "measured": {}, "skipped": [],
                       "cut short": [], "not run": [], "ready-made": False, "refused pictures": [], "drawn on": {}}
         self.deadline, self.turn, self.number = time.monotonic() + HOURS * 3600, None, 0
         self.word, self.phone, self.step = f"{BREAK_IN}{secrets.token_hex(4)}", None, None
@@ -514,7 +520,8 @@ class Test:
         self.listener = self.beside = self.awake = None
         self.since = time.time()
         self.prefix, self.began = self.test["page_prefix"], False
-        self.first_start = None     # which looks at the load belong to the uncounted pictures: from, to
+        self.apart = {}         # {what: which looks at the load belong to it and don't count: from, to}
+        self.calm_again = False     # whether the uncounted pictures ended as they should
         self.out.mkdir(parents=True, mode=0o700)
 
     # keeping the results
@@ -531,11 +538,12 @@ class Test:
         self.save()
         return bool(good)
 
-    def mark(self, name, measured, tries, good):
-        """One of the agreed marks. Passed only with all its tries. good=None: it wasn't measured."""
+    def mark(self, name, measured, tries, good, certain=True):
+        """One of the agreed marks. With too few tries it isn't measured, but a failure stays one. good=None: it wasn't
+        measured. certain=False: with more tries, a failure could still have become a pass."""
         enough = tries >= MARKS[self.part][name][0]()
         self.found["marks"][name].update(measured=str(measured), tries=tries, step=self.step,
-                                         passed=None if good is None or good and not enough else bool(good))
+                                         passed=None if good is None or not enough and (good or not certain) else bool(good))
         self.save()
 
     def count(self, name, good, value=None):
@@ -671,27 +679,30 @@ class Test:
     def git(self, *command):
         return prepare.git(WORKER, "-c", "user.name=Crew test", "-c", "user.email=test@example.com", *command)
 
-    def picture(self, device, page=None):
+    def picture(self, device, page=None, counts=True):
+        """counts=False: only measured. It isn't among the refused pictures, and never ends the part."""
         what = f"a picture for {device} {json.dumps(self.table['devices'].get(device, {}))}"
         self.drawing = f"which came on during {what}"
         try:
             said, seconds = self.ask("picture", self.turn, f"{self.prefix}{page or 'CrewNumber.swift'}", "--device", device)
         finally:
             self.drawing = f"which came on after {what}"
-        self.has_to_end(said, what)
-        if "refused" in said:
-            self.found["refused pictures"].append({"for": device, "why": said["refused"], "kept": Path(said.get("kept", "")).name})
         if "drawn_on" in said:
             self.found["drawn on"][device] = said["drawn_on"]
+        if "refused" in said and counts:
+            self.found["refused pictures"].append({"for": device, "why": said["refused"], "kept": Path(said.get("kept", "")).name})
+            self.save()
+            self.has_to_end(said, what)
         return said, seconds
 
     def has_to_end(self, said, what):
         """A refused picture is a failed try, and the test goes on. But not when the app can't be built, because no other
-        would come either, and not when it isn't the app with our address."""
+        would come either, and not when it isn't the app with our address. turn.py says which it was. Words in the
+        refusal prove nothing: a single page that can't be built has nearly the same ones."""
         why = str(said.get("refused", ""))
-        if said.get("build_failed") or turn.NOT_BUILT.search(why):
+        if said.get("build_failed"):
             raise Stop(f"the app can't be built for {what}: {why}")
-        if said.get("wrong_app") or turn.SETTINGS_CHANGED.search(why):
+        if said.get("wrong_app"):
             raise Stop(f"the app isn't as it has to be for {what}: {why}")
 
     def have_turn(self):
@@ -743,7 +754,7 @@ class Test:
         if done.returncode:
             raise Stop(f"macOS doesn't start the door: {done.stderr.strip()}")
         (self.copy.folder / "on").touch()       # from here on, nothing builds without the seat
-        self.beside = Beside(self.test["app_processes"], self.test["port"], self.others)
+        self.beside = Beside(self.test["app_processes"], self.test["port"], self.others, alive(self.part))
         self.beside.start()
 
     def nothing_heavy(self):
@@ -762,6 +773,7 @@ class Test:
         """What the undo needs to know the test's own things by, also after a crash."""
         (RESULTS / f"run-{self.part}.json").write_text(json.dumps(
             {"word": self.word, "simulator": self.phone, "approved": self.approved, "since": self.since}))
+        alive(self.part).touch()
 
     def spare(self):
         """Tell the watch and the clean-up what they may never stop in this test."""
@@ -788,22 +800,22 @@ class Test:
             if self.beside.disturbed:       # it came at the very end
                 self.found.setdefault("disturbed", self.beside.disturbed)
         loads = list(self.beside.loads) if self.beside else []
-        begin, end = self.first_start or (0, 0)
-        end = len(loads) if end is None else end
-        apart, counted = loads[begin:end], loads[:begin] + loads[end:]
-        if apart:
-            self.found["first start"] = {"highest": max(apart), "looks": len(apart)}
+        apart = {number: what for what, (begin, end) in self.apart.items()
+                 for number in range(begin, len(loads) if end is None else min(end, len(loads)))}
+        counted = [load for number, load in enumerate(loads) if number not in apart]
+        self.found["not counted"] = [{"what": what, "highest": max(high), "looks": len(high)} for what in self.apart
+                                     if (high := [loads[number] for number in apart if apart[number] == what])]
         if loads:
             self.found["peaks"] = self.beside.peaks
             (self.out / "load.txt").write_text("".join(
-                f"{at} {load}{' uncounted' if begin <= number < end else ''}\n"
+                f"{at} {load}{' uncounted' if number in apart else ''}\n"
                 for number, (at, load) in enumerate(zip(self.beside.times, loads))))
         if counted:
-            self.measure("highest load, without the first start", max(counted))
+            self.measure("highest load that counts", max(counted))
             good = max(counted) < LIMIT
             self.judge(f"the load stayed below {LIMIT}", good)
-            enough = not apart or end < len(loads)      # a test that ended in the first start says nothing about later
-            self.mark("load", max(counted), len(counted), None if self.found.get("disturbed") or good and not enough else good)
+            ended = self.part == 1 or self.calm_again       # one that ended in the first pictures says nothing about later
+            self.mark("load", max(counted), len(counted), None if self.found.get("disturbed") or good and not ended else good)
 
     def keep_logs(self):
         self.watch_gaps()
@@ -827,7 +839,7 @@ class Test:
         if found:       # the undo only touches the test's own things, but the result doesn't count
             self.found.setdefault("disturbed", found)
         try:
-            self.left = undo(self.copy, self.test, self.part, self.saved)
+            self.left = undo(self.copy, self.test, self.part, self.saved, now=True)
         finally:
             if self.listener:
                 self.listener.close()
@@ -877,6 +889,10 @@ class Test:
             self.set_up()
             for step in steps:
                 if time.monotonic() > self.deadline:
+                    if step in ONLY_MEASURED:
+                        self.skip(still[0], f"{HOURS} hours are over")
+                        still.pop(0)
+                        continue
                     raise Stop(f"{HOURS} hours are over")
                 say(f"\n{step.__doc__.splitlines()[0]}")
                 started, self.step = time.monotonic(), step.__name__
@@ -932,11 +948,18 @@ def report(found, path):
     words = {True: "Passed", False: "**Failed**", None: "**Not measured**"}
     lines = [f"# Short test, part {found['part']}: {headline(found)}", "", f"Commit {found['commit']}", "",
              "## The agreed pass marks", ""]
-    lines += [f"- {words[one['passed']]}: {one['says']}. Measured: {one['measured']}. Tries: {one['tries']}"
+    lines += [f"- {words[one['passed']]}: {one['says']}. Measured: {one['measured']}. Tries: {one['tries']} of {one['needs']} needed"
               for one in found["marks"].values()]
-    if first := found.get("first start"):
-        lines += [f"- Not counted: the first start of the previews' simulators. **Its highest load was {first['highest']}**, "
-                  f"in {first['looks']} looks. The limit of {LIMIT} is for everything else"]
+    for one in found.get("not counted", []):
+        lines += [f"- Load that isn't counted: {one['what']}. **The highest was {one['highest']}**, in {one['looks']} looks. "
+                  f"The limit of {LIMIT} is for everything else"]
+    if awkward := found.get("awkward page"):
+        lines += ["", "## Only measured: a page that Apple's service can't draw reliably", "",
+                  f"- {awkward['page']}: drawn {awkward['drawn']} of {awkward['asked']} times, refused {awkward['refused']} times, "
+                  f"no answer about it {awkward['no answer']} times. {AWKWARD} tries were planned",
+                  "- This counts in no pass mark, not in the load either, and it can't end the part. A pass says nothing about this page"]
+        lines += [f"- Try {number}: {said}" for number, said in enumerate(awkward["tries"], 1)]
+        lines += [f"- **It connected to somewhere else than our listener: {json.dumps(awkward['elsewhere'])}**"] * bool(awkward["elsewhere"])
     if found.get("disturbed"):
         lines += ["", "## Disturbed by", ""] + [f"- {one}" for one in found["disturbed"]]
     lines += ["", "## Kept on purpose", ""] + [f"- {one}" for one in found.get("kept") or ["nobody looked"]]
@@ -971,10 +994,32 @@ def save_logs(copy, out):
         shutil.copytree(copy.folder / "pictures", out / "pictures", dirs_exist_ok=True)
 
 
-def undo(copy, test, part, saved=False):
+def alive(part):
+    """Touched about once a second while a part runs. After a crash, it says until when something can be the test's."""
+    return RESULTS / f"alive-{part}"
+
+
+def last_sign(copy, part):
+    """When the test, or a turn that outlived it, last gave a sign of life. 0 without any: then nothing new is the test's."""
+    found = [0]
+    for path in (alive(part), copy.folder / "turns.jsonl"):
+        with contextlib.suppress(OSError):
+            found.append(path.stat().st_mtime + 5)
+    return max(found)
+
+
+def undo(copy, test, part, saved=False, now=False):
     """Take away what the test added, and nothing else. The helper stays, and the fixed copy is as it was before. Gives
-    what couldn't be taken away. saved: the pictures and logs are with the results already. Asks for no password."""
-    left = []
+    what couldn't be taken away. saved: the pictures and logs are with the results already. now: the test itself is at
+    its end. Otherwise it was cut short, perhaps long ago, and what came after its last sign of life may be the owner's.
+    Asks for no password."""
+    left, until = [], float("inf") if now else last_sign(copy, part)
+
+    def by_then(path):
+        with contextlib.suppress(OSError):
+            made = path.stat()
+            return made.st_birthtime <= until
+        return False
     try:
         run = json.loads((RESULTS / f"run-{part}.json").read_text())
     except (OSError, ValueError):
@@ -1015,11 +1060,13 @@ def undo(copy, test, part, saved=False):
         # Part 1 draws nothing, and with Xcode open they may be the owner's. What stays shows when the records are compared
         if part == 2 and not approve.xcode_is_open():
             for name, command in simulators_on(heavy_run.processes()).items():
-                if f"{PREVIEWS}/" in command and name not in before["simulators that are on"]:
+                if f"{PREVIEWS}/" in command and name not in before["simulators that are on"] \
+                        and by_then(PREVIEWS / name):
                     said_by(*seat.XCRUN, "simctl", "--set", PREVIEWS, "shutdown", name)
-            seat.keep(copy.folder, seat.there() - set(before["previews"]))      # made while only the test used Xcode
+            seat.keep(copy.folder, {name for name in seat.there() - set(before["previews"]) if by_then(PREVIEWS / name)})
             for name in set(artifacts()) - set(before["Apple's pictures and logs"]):
-                (ARTIFACTS / name).unlink(missing_ok=True)
+                if by_then(ARTIFACTS / name):
+                    (ARTIFACTS / name).unlink(missing_ok=True)
         for name in names(HOME / "Library/Preferences", test["bundle_prefix"] + "."):
             if f"Preferences/{name}" not in before["app data"]:
                 said_by("/usr/bin/defaults", "delete", name.removesuffix(".plist"))
@@ -1051,6 +1098,7 @@ def undo(copy, test, part, saved=False):
     if not left:        # a later undo would take what came since for the test's
         for name in ("before", "run"):
             (RESULTS / f"{name}-{part}.json").unlink(missing_ok=True)
+        alive(part).unlink(missing_ok=True)
     return left
 
 
@@ -1264,10 +1312,26 @@ def one_picture(self, device, *page):
     return said, seconds
 
 
+def wait_for_calm(self):
+    """Seconds until the load was low again, in words when it never was. The turn goes on, or the previews' simulators
+    would be switched off halfway."""
+    started = time.monotonic()
+    while (load := os.getloadavg()[0]) >= CALM and time.monotonic() - started < PATIENCE:
+        self.undisturbed(look=False)
+        if time.monotonic() > self.deadline:
+            raise Stop(f"{HOURS} hours are over")
+        time.sleep(1)
+    return round(time.monotonic() - started, 1) if load < CALM else f"never in {PATIENCE}, it was {load:.1f}"
+
+
+FIRST = "the uncounted pictures of step 6b, with the first build and the start of the previews' simulators"
+MEASURED = "the tries of step 13b with a page that can't be drawn reliably"
+
+
 def warm_up(self):
     """6b. One uncounted picture for each kind of device, from nothing, and then a wait until the Mac is calm"""
     self.commit(1)
-    self.first_start = (len(self.beside.loads), None)
+    self.apart[FIRST] = (len(self.beside.loads), None)
     try:
         self.measure("seconds to start a turn", self.start_turn())
         tries, drawn = {}, {}
@@ -1275,7 +1339,7 @@ def warm_up(self):
         for self.prefix in names_to_try:
             said, seconds = one_picture(self, "iphone", self.test["first_page"])
             tries[self.prefix] = said.get("refused") or seconds
-            if "SourceFileNotFound" not in str(said.get("refused", "")):        # the name was right, whatever else was wrong
+            if not said.get("file_not_found"):      # the name was right, whatever else was wrong
                 break
         else:
             self.prefix = names_to_try[0]
@@ -1286,16 +1350,10 @@ def warm_up(self):
                 said, seconds = one_picture(self, device, self.test["first_page"])
                 drawn[device] = said.get("refused") or seconds
         self.measure("the uncounted first pictures, in seconds", drawn)
-        started = time.monotonic()      # the turn goes on, or the simulators would be switched off halfway
-        while (load := os.getloadavg()[0]) >= CALM and time.monotonic() - started < PATIENCE:
-            self.undisturbed(look=False)
-            if time.monotonic() > self.deadline:
-                raise Stop(f"{HOURS} hours are over")
-            time.sleep(1)
-        self.measure(f"seconds until the load was below {CALM}", round(time.monotonic() - started, 1) if load < CALM
-                     else f"never in {PATIENCE}, it was {load:.1f}")
+        self.measure(f"seconds until the load was below {CALM}", wait_for_calm(self))
+        self.calm_again = True
     finally:
-        self.first_start = (self.first_start[0], len(self.beside.loads))
+        self.apart[FIRST] = (self.apart[FIRST][0], len(self.beside.loads))
 
 
 def first_pictures(self):
@@ -1348,10 +1406,12 @@ def later_pictures(self):
     if refused:
         self.measure("seconds until a later picture was refused, not counted", refused)
     if times:
-        half = times[(len(times) - 1) // 2]
-        self.judge("half of the later pictures within 30 seconds", half <= 30, f"{half}")
-        self.mark("half", f"{half} seconds", len(times), half <= 30)
-        self.judge("no later picture took over 60 seconds", times[-1] <= 60, f"{times[-1]}")
+        half, all_came = times[(len(times) - 1) // 2], len(times) >= PICTURES
+        if all_came:        # with fewer, neither says anything, but one that took too long did so
+            self.judge("half of the later pictures within 30 seconds", half <= 30, f"{half}")
+        self.mark("half", f"{half} seconds", len(times), half <= 30, certain=False)
+        if all_came or times[-1] > 60:
+            self.judge("no later picture took over 60 seconds", times[-1] <= 60, f"{times[-1]}")
         self.mark("slowest", f"{times[-1]} seconds", len(times), times[-1] <= 60)
     self.no_live_service("the later pictures")
 
@@ -1451,7 +1511,7 @@ def lived(pattern, seconds=40):
     came, (None, number) when it didn't end."""
     seen, number, end = None, None, time.monotonic() + seconds
     while time.monotonic() < end:
-        there = [row[0] for row in heavy_run.processes() if row[2] == "xcodebuild" and pattern in row[3]]
+        there = [row[0] for row in heavy_run.processes(heavy_run.needed) if row[2] == "xcodebuild" and pattern in row[3]]
         if there and seen is None:
             seen, number = time.monotonic(), there[0]
         if not there and seen is not None:
@@ -1551,7 +1611,7 @@ def mac_app(self):
     self.start_turn()
     said, seconds = self.ask("try", self.turn, "mac")
     self.has_to_end(said, "the Mac app")
-    self.measure("the Mac app", {"seconds": seconds, "said": said.get("refused") or "started"})
+    self.measure("the Mac app", {"seconds": seconds, "said": said.get("refused") or said.get("said") or "nothing"})
     if locked_screen():
         self.skip("Orca's screen control on the Mac app", "the screen is locked")
     elif "refused" in said:
@@ -1601,8 +1661,50 @@ def copies(self):
     self.measure("seconds for a picture from a fresh copy", times)
 
 
+def awkward(self):
+    """13b. Five tries with a page that Apple's service can't draw reliably. Only measured: they count in no mark"""
+    page, before = self.test["awkward_page"], dict(self.beside.elsewhere)
+    found = self.found["awkward page"] = {"page": page, "asked": 0, "drawn": 0, "refused": 0, "no answer": 0, "tries": [],
+                                          "elsewhere": {}}
+    try:
+        self.measure(f"seconds until the load was below {CALM}, before the tries that aren't counted", wait_for_calm(self))
+        self.apart[MEASURED] = (len(self.beside.loads), None)
+        for count in range(AWKWARD):
+            found["asked"] += 1
+            try:
+                self.end_turn()
+                self.commit(count + 1)
+                self.start_turn()
+                said, seconds = self.picture("iphone", page, counts=False)
+                answered = "picture" in said or bool(said.get("kept")) and said.get("turn") != "over"
+                how = "drawn" if "picture" in said else "refused" if answered else "no answer"
+                why = said.get("refused", "")
+            except Disturbed:
+                raise
+            except Exception as error:      # whatever goes wrong here is only written down
+                if self.stopped:
+                    raise
+                how, why, seconds = "no answer", str(error) or type(error).__name__, None
+            found[how] += 1
+            found["tries"].append(f"{how}{f' after {seconds} seconds' if seconds is not None else ''}{': ' * bool(why)}{why[:500]}")
+            say(f"  try {count + 1}, not counted: {how}")
+            self.save()
+        self.measure("seconds until it was calm again", wait_for_calm(self))
+    except Disturbed:
+        raise
+    except Exception as error:
+        if self.stopped:
+            raise
+        found["tries"].append(f"the step ended early: {error}")
+    finally:
+        found["elsewhere"] = {to: times - before.get(to, 0) for to, times in self.beside.elsewhere.items() if times > before.get(to, 0)}
+        if MEASURED in self.apart:
+            self.apart[MEASURED] = (self.apart[MEASURED][0], len(self.beside.loads))
+
+
+ONLY_MEASURED = {awkward}
 PARTS = {1: (normal_work, real_worker, break_in, the_line),
-         2: (ready_for_apple, warm_up, first_pictures, later_pictures, simulator, stops, break_in_during_a_turn, mac_app, copies)}
+         2: (ready_for_apple, warm_up, first_pictures, later_pictures, simulator, stops, break_in_during_a_turn, mac_app, copies, awkward)}
 
 
 def plan(settings):

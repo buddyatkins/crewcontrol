@@ -1,0 +1,87 @@
+"""What runs on this Mac, asked from macOS itself. Nothing is started for it.
+
+`ps` and `lsof` are programs, and starting one can take many seconds on a very busy Mac. The watch over the seat has to
+notice a second user of Xcode within 5 seconds, so it can't wait for that (D-081). Not every direct way is quick either:
+the list that `ps` itself asks for (KERN_PROC) waited as long as `ps` in a simulator's first start, and the calls used
+here didn't. A whole command comes from an older call, so whoever is in a hurry asks for it only where it matters.
+"""
+
+import ctypes
+import os
+import struct
+
+LIBC = ctypes.CDLL(None, use_errno=True)
+KERN, ARGMAX, PROCARGS2 = 1, 8, 49                  # <sys/sysctl.h>
+FACTS, FACTS_SIZE = 13, 64                          # PROC_PIDT_SHORTBSDINFO in <sys/proc_info.h>
+FOLDERS, FOLDER_AT, FOLDER_SIZE = 9, 152, 2352      # PROC_PIDVNODEPATHINFO
+PATH = 4096
+
+
+def _numbers():
+    """The numbers of all processes, or nothing if macOS doesn't say."""
+    for _ in range(5):          # there may be more by the time of the second question
+        room = LIBC.proc_listallpids(None, 0) + 200
+        found = (ctypes.c_int * room)()
+        count = LIBC.proc_listallpids(found, ctypes.sizeof(found))
+        if 0 < count < room:
+            return [number for number in found[:count] if number > 0]
+    return []
+
+
+def _facts(number):
+    """(its parent, program), or None for one that has ended, also when its parent hasn't noticed yet."""
+    buffer = ctypes.create_string_buffer(FACTS_SIZE)
+    if LIBC.proc_pidinfo(number, FACTS, ctypes.c_uint64(0), buffer, FACTS_SIZE) != FACTS_SIZE:
+        return None
+    return struct.unpack_from("<I", buffer, 4)[0], buffer.raw[16:32].split(b"\0")[0].decode(errors="replace").strip()
+
+
+def path_of(number):
+    """Where its program is, or None when macOS doesn't say."""
+    path = ctypes.create_string_buffer(PATH)
+    return os.fsdecode(path.value) if LIBC.proc_pidpath(number, path, PATH) > 0 else None
+
+
+def _longest():
+    limit, size = ctypes.c_int(0), ctypes.c_size_t(4)
+    LIBC.sysctl((ctypes.c_int * 2)(KERN, ARGMAX), 2, ctypes.byref(limit), ctypes.byref(size), None, ctypes.c_size_t(0))
+    return limit.value or 1 << 20
+
+
+def _command(number, buffer):
+    """The whole command, or None, as for somebody else's process."""
+    size = ctypes.c_size_t(len(buffer))
+    if LIBC.sysctl((ctypes.c_int * 3)(KERN, PROCARGS2, number), 3, buffer, ctypes.byref(size), None, ctypes.c_size_t(0)) \
+            or size.value <= 4:
+        return None
+    count, said = struct.unpack_from("<i", buffer)[0], ctypes.string_at(ctypes.byref(buffer, 4), size.value - 4)
+    words = said[said.find(b"\0"):].lstrip(b"\0").split(b"\0", count)[:count]       # before it, the path once more
+    return b" ".join(words).decode(errors="replace") if any(words) else None
+
+
+def processes(whole=None):
+    """[(process, its parent, program, whole command)] for everything on this computer, or nothing if it can't be read.
+    whole: says for (program, where it is) whether the whole command is needed. The others have only where they are."""
+    buffer, found = ctypes.create_string_buffer(_longest()), []
+    for number in _numbers():
+        facts = _facts(number)
+        if not facts:
+            continue
+        parent, name = facts
+        path = path_of(number)
+        said = _command(number, buffer) if whole is None or whole(name, path or "") else None
+        found.append((number, parent, name, said or path or f"({name})"))
+    return found
+
+
+def living(number):
+    """Whether it still runs. One that ended, but that its parent hasn't noticed yet, doesn't."""
+    return _facts(number) is not None
+
+
+def folder_of(number):
+    """The folder a process works in, or None when macOS doesn't say, as for somebody else's."""
+    buffer = ctypes.create_string_buffer(FOLDER_SIZE)
+    if LIBC.proc_pidinfo(number, FOLDERS, ctypes.c_uint64(0), buffer, FOLDER_SIZE) != FOLDER_SIZE:
+        return None
+    return os.fsdecode(buffer.raw[FOLDER_AT:FOLDER_AT + 1024].split(b"\0")[0]) or None

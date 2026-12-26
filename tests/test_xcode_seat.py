@@ -19,6 +19,7 @@ PATHS = [str(ROOT / "scripts"), str(ROOT / "xcode_turn")]
 sys.path[:0] = PATHS
 
 import heavy_run  # noqa: E402
+import mac_processes  # noqa: E402
 import seat  # noqa: E402
 
 PROFILE = str(ROOT / "examples/profile.toml")
@@ -186,7 +187,7 @@ class Clean(Programs):
         self.orphan("build")
         with mock.patch.object(seat, "stop", lambda processes: processes), self.assertRaisesRegex(seat.NotClean, "doesn't end"):
             seat.clean(self.folder)
-        with mock.patch.object(heavy_run, "processes", lambda: []), self.assertRaisesRegex(seat.NotClean, "doesn't say"):
+        with mock.patch.object(heavy_run, "processes", lambda *_: []), self.assertRaisesRegex(seat.NotClean, "doesn't say"):
             seat.clean(self.folder)
 
     def test_leaves_everything_elsewhere_alone(self):
@@ -202,7 +203,7 @@ class Clean(Programs):
         other = DEVICE.replace("0F", "AB")
         on, ran = {DEVICE, other}, []
 
-        def table():
+        def table(*_):
             return [(1, 0, "launchd", "launchd")] + [
                 (50 + n, 1, "launchd_sim", f"launchd_sim /Users/x/Library/Developer/CoreSimulator/Devices/{device}/data/x")
                 for n, device in enumerate(sorted(on))] + [(os.getppid(), 1, seat.SERVICE, "x")] * service
@@ -226,7 +227,7 @@ class Watching(Programs):
     def test_stops_a_second_user_in_a_crew_folder_and_only_reports_others(self):
         ours, owners = self.build("build"), self.build("build", at=self.home / "the-owners-app")
         watch = seat.Watch(self.folder, [ours.pid])
-        with mock.patch.object(heavy_run, "processes", lambda real=heavy_run.processes: [
+        with mock.patch.object(heavy_run, "processes", lambda *_, real=heavy_run.processes: [
                 row for row in real() if row[0] in (ours.pid, owners.pid) or f"{self.tools}/" in row[3]]):
             self.assertEqual([gone for _, gone in watch.look()], [False])
             second, stubborn = self.build("build"), self.build("stubborn")
@@ -239,6 +240,74 @@ class Watching(Programs):
         self.assertIsNotNone(stubborn.poll())
         self.assertIsNone(ours.poll())
         self.assertIsNone(owners.poll())
+
+    def test_what_apples_service_started_for_the_turn_is_the_turns_and_nothing_else(self):
+        """Each case differs from the turn's own program in one thing only, and is stopped or reported as before."""
+        self.folder.mkdir()
+        service, copy = seat.XCODE + seat.SERVICE_IS, self.folder / "copy"
+        inside = f"xcodebuild -project {copy}/app/X.xcodeproj -json -describeAllArchivableProducts"
+        launchd, own, other = (1, 0, "launchd", "x"), (10, 1, seat.SERVICE, "x"), (11, 1, seat.SERVICE, "x")
+        bridge, stranger = (20, 900, "mcpbridge", "mcpbridge"), (21, 1, "mcpbridge", "mcpbridge")
+        turn, new = (900, 1, "python3", "turn.py"), (30, 10, "xcodebuild", inside)
+        for what, rows, change, is_the_turns in (
+                ("the turn's own", [own, new], {}, True),
+                ("through a program between them", [own, (29, 10, "sh", "sh"), (30, 29, "xcodebuild", inside)], {}, True),
+                ("only its name", [own, (30, 1, "xcodebuild", inside)], {}, False),
+                ("another program with the service's name", [own, new], {"path": "/tmp/Xcode Service"}, False),
+                ("a service that an agent started", [(10, 40, seat.SERVICE, "x"), (40, 1, "zsh", "zsh"), new], {}, False),
+                ("a service from before the turn", [own, new], {"before": [own]}, False),
+                ("two services", [own, other, new], {}, False),
+                ("another project", [own, (30, 10, "xcodebuild", "xcodebuild -project /x/Other.xcodeproj")], {}, False),
+                ("no request", [own, new], {"open": 0}, False),
+                ("a second agent is connected", [own, stranger, new], {}, False),
+                ("a check, not a turn", [own, new], {"knows": False}, False)):
+            table, stopped = [launchd, turn, bridge, *change.get("before", [])], []
+            with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), \
+                    mock.patch.object(mac_processes, "path_of", lambda _number: change.get("path", service)), \
+                    mock.patch.object(mac_processes, "folder_of", lambda _number: "/"), \
+                    mock.patch.object(seat, "stop", lambda processes: stopped.extend(processes)):
+                watch = seat.Watch(self.folder, [900], [self.folder], knows=change.get("knows", True))
+                watch.open = change.get("open", float("inf"))
+                table[3:] = rows
+                found = [who for who, _ in watch.look() if "xcodebuild" in who]
+                self.assertEqual((found == [], 30 in stopped), (is_the_turns, not is_the_turns and "another project" != what), what)
+                if is_the_turns:        # it stays the turn's when somebody else comes later, but nothing new does
+                    table += [stranger, (31, 30, "xcodebuild", "xcodebuild"), (32, 10, "xcodebuild", inside)]
+                    self.assertIn("process 32", str(watch.look()))
+                    self.assertEqual(stopped, [32])
+                    table.remove(stranger)
+                    table.append((33, 10, "xcodebuild", inside))        # what the stranger asked for may still go on
+                    watch.look()
+                    self.assertIn(33, stopped)
+
+    def test_a_real_program_of_the_service_is_spared_and_a_pretender_is_stopped(self):
+        """With real processes: who started whom comes from macOS."""
+        service = self.tools / "Xcode Service"
+        (self.tools / "service.c").write_text(
+            "#include <unistd.h>\n#include <sys/wait.h>\nint main(int n, char **a) { if (!fork()) { execv(a[1], a + 1); _exit(1); }"
+            " wait(0); return 0; }\n")
+        subprocess.run(["cc", "-o", str(service), str(self.tools / "service.c")], check=True)
+        copy = self.folder / "copy"
+        copy.mkdir(parents=True)
+
+        def start(*command):
+            done = subprocess.run(["/bin/bash", "-c", '"$@" >/dev/null 2>&1 & echo $!', "x", *map(str, command)], cwd=copy,
+                                  capture_output=True, text=True)
+            self.addCleanup(lambda: seat.living(int(done.stdout)) and os.kill(int(done.stdout), signal.SIGKILL))
+            return int(done.stdout)
+        with mock.patch.object(seat, "XCODE", f"{self.tools}/"), mock.patch.object(seat, "SERVICE_IS", "Xcode Service"), \
+                mock.patch.object(heavy_run, "processes", lambda *_, real=heavy_run.processes: [
+                    row for row in real() if row[0] == 1 or f"{self.tools}/" in row[3]]):
+            watch = seat.Watch(self.folder, [], [self.folder], knows=True)
+            watch.open = float("inf")
+            its = start(service, self.tools / "xcodebuild", "for-the-turn")
+            pretender = start(self.tools / "xcodebuild", "for-the-turn")
+            self.assertTrue(until(lambda: sum(row[2] == "xcodebuild" for row in heavy_run.processes()) == 2))
+            child = next(row[0] for row in heavy_run.processes() if row[1] == its)
+            self.addCleanup(lambda: seat.living(child) and os.kill(child, signal.SIGKILL))
+            self.assertEqual(watch.look(), [(f"xcodebuild (process {pretender}) in a crew folder", True)])
+        self.assertTrue(seat.living(child))
+        self.assertFalse(seat.living(pretender))
 
     def test_the_previews_simulators_of_a_turn_are_shut_down_and_no_others(self):
         self.folder.mkdir()
@@ -255,7 +324,7 @@ class Watching(Programs):
         for app in (None, *apps):
             for opened in ("before", "after") if app else ("never",):       # it came on, or it is to be cleaned up
                 table, ran[:] = list(base), []
-                with mock.patch.object(heavy_run, "processes", lambda: list(table)), mock.patch.object(seat, "xcrun", xcrun):
+                with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), mock.patch.object(seat, "xcrun", xcrun):
                     seat.note(self.folder)
                     watch = seat.Watch(self.folder, [], knows=True)
                     table.append(row(6, new))
@@ -280,7 +349,7 @@ class Watching(Programs):
             ran.append(command[3:])
             if command[3] == "delete":
                 shutil.rmtree(previews / command[4])
-        with mock.patch.object(heavy_run, "processes", lambda: list(table)), mock.patch.object(seat, "xcrun", xcrun), \
+        with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), mock.patch.object(seat, "xcrun", xcrun), \
                 mock.patch.object(seat, "PREVIEWS", previews), mock.patch.object(seat.Path, "home", lambda: home):
             (previews / old).mkdir(parents=True)
             watch = seat.Watch(self.folder, [], knows=True)
@@ -306,7 +375,7 @@ class Watching(Programs):
     def test_a_killed_turns_previews_are_shut_down_by_the_next_one(self):
         self.folder.mkdir()
         table = [(1, 0, "launchd", "/sbin/launchd"), (6, 1, "launchd_sim", f"launchd_sim {seat.PREVIEWS}/{DEVICE}/data")]
-        with mock.patch.object(heavy_run, "processes", lambda: list(table)), \
+        with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), \
                 mock.patch.object(seat, "xcrun", lambda *command, **_: table.pop()):
             seat.note(self.folder, devices=["other"], previews=[DEVICE])
             seat.clean(self.folder)
@@ -319,7 +388,7 @@ class Watching(Programs):
         (self.folder / "spared").write_text(json.dumps({"folders": [str(live)], "simulators": [DEVICE]}))
         self.assertTrue(until(lambda: len(seat.works_in([(spared.pid,), (plain.pid,)])) == 2))
         watch = seat.Watch(self.folder, [])
-        with mock.patch.object(heavy_run, "processes", lambda real=heavy_run.processes: [
+        with mock.patch.object(heavy_run, "processes", lambda *_, real=heavy_run.processes: [
                 row for row in real() if row[0] in (spared.pid, plain.pid)]):
             found = watch.look()
             seat.clean(self.folder)
@@ -341,7 +410,7 @@ class Watching(Programs):
         self.folder.mkdir()
         table, ran = [(1, 0, "launchd", "launchd")], []
         path = "launchd_sim /Users/x/Library/Developer/CoreSimulator/Devices/%s/data"
-        with mock.patch.object(heavy_run, "processes", lambda: list(table)), \
+        with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), \
                 mock.patch.object(seat, "xcrun", lambda *command, **_: ran.append(command)):
             for knows, open_until, app, gone in ((False, 0, False, None), (True, 1e12, False, None), (True, 0, False, True),
                                                  (True, 0, True, False)):

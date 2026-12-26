@@ -82,6 +82,12 @@ for line in sys.stdin:
                              os.path.expanduser("~/Library/Logs/CoreSimulator/ABABABAB-1111-2222-3333-444444444444")):
                     os.makedirs(path, exist_ok=True)
                 subprocess.Popen([tools + "/launchd_sim", device], cwd="/", **quiet)
+            if "Awkward" in given["sourceFilePath"] and not os.path.exists(tools + "/asked-once"):
+                open(tools + "/asked-once", "w").close()
+                said = json.dumps(dict(type="error", data="PreviewFailedError: x\\n|  CompileDylibError: Failed to build Awkward.swift"))
+                print(json.dumps(dict(jsonrpc="2.0", id=message["id"], result=dict(isError=True, content=[dict(type="text", text=said)]))),
+                      flush=True)
+                continue
             if first:       # it builds, and somebody can stop it halfway
                 compiler = subprocess.Popen([tools + "/swift-frontend", "-c", copy + "/app/x.swift"], cwd=copy, **quiet)
                 time.sleep(3)
@@ -203,7 +209,7 @@ class Rules(unittest.TestCase):
         (self.home / "xcode-turn.toml").write_text(
             'target = "Example"\n[expected]\nA = "b"\n[devices]\niphone = {deviceModelName = "Phone"}\n[test]\n'
             f'source = "{self.home}"\ncommit = "HEAD"\nprofile = "{ROOT / "examples/profile.toml"}"\nscheme = "Example"\n'
-            'page_folder = "app/Example"\npage_prefix = ""\nfirst_page = "First.swift"\nkit = "true"\nkit_inside = "true"\n'
+            'page_folder = "app/Example"\npage_prefix = ""\nfirst_page = "First.swift"\nawkward_page = "Awkward.swift"\nkit = "true"\nkit_inside = "true"\n'
             'app_processes = "/nothing/"\nport = 18438\nbundle_prefix = "local.example"\nlaunch_arguments = []\n'
             'simulator_type = "x"\nforbidden_push = "true"\ncrew_folders = []\n')
         self.table = [(1, 0, "launchd", "/sbin/launchd"), (os.getpid(), 1, "python3.12", "python3 test")]
@@ -212,7 +218,7 @@ class Rules(unittest.TestCase):
                 "DERIVED": self.home / "derived", "PREVIEWS": self.home / "UserData/Previews/Simulator Devices",
                 "LIVE_CHECKS": self.live, "ARTIFACTS": self.home / "artifacts", "ORCA": ["/usr/bin/true"], "LAUNCHCTL": ["/usr/bin/true"]}),
                 (seat, {"XCRUN": ["/usr/bin/true"], "PREVIEWS": self.home / "UserData/Previews/Simulator Devices"}), (heavy_run, {"SLOTS_DIR": self.home / "heavy",
-                "app_lock": lambda repository: self.home / "app.lock", "processes": lambda: list(self.table)})):
+                "app_lock": lambda repository: self.home / "app.lock", "processes": lambda *_: list(self.table)})):
             for name, value in values.items():
                 patch = mock.patch.object(module, name, value, create=True)
                 patch.start()
@@ -680,13 +686,16 @@ class Rules(unittest.TestCase):
         test, asked = self.warm(lambda file: {"refused": "it was drawn on another", "kept": "/x/001-refused.json"})
         self.assertEqual(asked, ["First.swift"])
         self.assertEqual(test.found["refused pictures"], [{"for": "iphone", "why": "it was drawn on another", "kept": "001-refused.json"}])
-        test, asked = self.warm(lambda file: {"picture": "x"} if "/" in file else {"refused": "SourceFileNotFoundInProjectError: no"})
+        test, asked = self.warm(lambda file: {"picture": "x"} if "/" in file else {"refused": "no", "file_not_found": True})
         self.assertEqual((asked, test.prefix), (["First.swift", "Example/First.swift"], "Example/"))
         self.assertEqual(self.went(test), {})       # none of them counts
 
     def test_the_first_start_has_its_own_line_and_everything_after_it_counts(self):
         test, _ = self.warm(lambda file: {"picture": "x"}, loads=(130, 90, 25))
-        self.assertEqual((test.first_start, test.beside.loads), ((0, 3), [130] * 3))
+        self.assertEqual((test.apart, test.beside.loads), ({short_test.FIRST: (0, 3)}, [130] * 3))
+        patch = mock.patch.dict(short_test.LOOKS, {2: 2})
+        patch.start()
+        self.addCleanup(patch.stop)
         for later, good in ((79.9, True), (80, False)):
             test.beside.loads, test.beside.times = [130, 130, 130, later, 5], ["10:00:00"] * 5
             test.beside.peaks = [{"at": "10:00:00", "load": 130, "busiest": ["x 90%"]}]
@@ -694,11 +703,11 @@ class Rules(unittest.TestCase):
             self.assertEqual((test.found["marks"]["load"]["passed"], test.found["marks"]["load"]["measured"]), (good, str(later)))
         short_test.report({**test.found, "passed": False}, test.out / "report.md")
         written = (test.out / "report.md").read_text()
-        self.assertIn("**Its highest load was 130**, in 3 looks", written)
+        self.assertIn("**The highest was 130**, in 3 looks", written)
         self.assertIn("- 10:00:00, 130: x 90%", written)
         self.assertEqual((test.out / "load.txt").read_text().splitlines()[2:4], ["10:00:00 130 uncounted", "10:00:00 80"])
-        test.beside.loads = [1, 130]            # it ended within the first start, so nothing is known about later
-        test.first_start = (1, 2)
+        test.calm_again = False                 # it ended within the first pictures, so nothing is known about later
+        test.beside.loads = [130] * 3 + [2] * 9
         test.judge_load()
         self.assertIsNone(test.found["marks"]["load"]["passed"])
 
@@ -726,10 +735,14 @@ class Rules(unittest.TestCase):
                 self.assertFalse(test.go((breaks, later)))
             self.assertEqual(bool(ran), on)
         test.has_to_end({"refused": "it was drawn on another"}, "x")
-        for said in ({"refused": "x", "wrong_app": True}, {"refused": "RunProject: Failed to build the scheme"},
-                     {"refused": "RunProject: the fixed copy's settings file isn't the one this was built with"}):
+        for said in ({"refused": "x", "wrong_app": True}, {"refused": "x", "build_failed": True}):
             with self.assertRaises(short_test.Stop):
                 test.has_to_end(said, "x")
+
+    def test_a_page_that_cant_be_built_and_other_words_dont_end_the_part(self):
+        test = self.one()
+        for why in ("Failed to build Page.swift", "build failed", "the settings file isn't the one", "SchemeBuildError"):
+            test.has_to_end({"refused": why}, "x")
 
     def test_the_undo_keeps_the_previews_simulators_the_test_made_and_remembers_them(self):
         old, new = "ABABABAB-1111-2222-3333-444444444444", "CDCDCDCD-1111-2222-3333-444444444444"
@@ -744,8 +757,19 @@ class Rules(unittest.TestCase):
             reports.mkdir(parents=True)
             for name, text in (("tccd.ips", f"{short_test.PASSING}{new}"), ("mail.ips", "x")):
                 (reports / name).write_text(text)
+            late = "EFEFEFEF-1111-2222-3333-444444444444"       # the owner's, made hours after the crash, before the undo
+            for path in (seat.PREVIEWS / late, short_test.ARTIFACTS / "RenderPreview/early.png", short_test.ARTIFACTS / "RenderPreview/late.png"):
+                path.mkdir(parents=True) if path.suffix == "" else (path.parent.mkdir(parents=True, exist_ok=True), path.touch())
+            ago = time.time() - 9000
+            for path in (seat.PREVIEWS / new, short_test.ARTIFACTS / "RenderPreview/early.png", short_test.alive(2)):
+                path.touch()
+                os.utime(path, (ago, ago))      # macOS moves the time it was made back with it
             self.assertEqual(short_test.undo(copy, test, 2), [])
             self.assertEqual(seat.kept(copy.folder), {new})
+            self.assertEqual(short_test.artifacts(), ["RenderPreview/late.png"])
+            self.assertFalse(short_test.alive(2).exists())
+            shutil.rmtree(seat.PREVIEWS / late)
+            shutil.rmtree(short_test.ARTIFACTS)
             self.assertEqual(short_test.record(test, copy)["previews"], before["previews"][:1] + ["device_set.plist"])
         self.assertTrue((seat.PREVIEWS / new).exists())
         self.assertEqual([path.name for path in reports.iterdir()], ["mail.ips"])
@@ -837,8 +861,69 @@ class Rules(unittest.TestCase):
             said = iter([{"picture": "x"}, {"refused": "no"}, {"refused": "no"}])
             test.picture = lambda device: (next(said), next(times))
             short_test.later_pictures(test)
-        self.assertFalse(self.went(test)["half of the later pictures within 30 seconds"])
         self.assertEqual(test.found["measured"]["seconds for the later pictures"], [50])
+        marks = test.found["marks"]
+        self.assertEqual([marks[name]["passed"] for name in ("half", "slowest", "newest")], [None, None, False])     # one time isn't a half
+        self.assertNotIn("half of the later pictures within 30 seconds", self.went(test))
+
+    def test_a_mark_with_too_few_tries_isnt_measured_but_a_certain_failure_stays(self):
+        test = self.one()
+        for name, tries, good, certain, expected in (
+                ("half", 19, True, False, None), ("half", 19, False, False, None), ("half", 20, False, False, False), ("half", 20, True, False, True),
+                ("slowest", 3, False, True, False), ("slowest", 3, True, True, None), ("load", 599, True, True, None),
+                ("load", 600, True, True, True), ("load", 6, False, True, False), ("newest", 20, None, True, None)):
+            test.mark(name, "x", tries, good, certain)
+            self.assertIs(test.found["marks"][name]["passed"], expected, (name, tries, good))
+        self.assertEqual({name: one["needs"] for name, one in test.found["marks"].items()}, {
+            "commands": 6, "five seconds": 2, "approval": 1, "half": 20, "slowest": 20, "newest": 20, "stops": 5, "live": 4,
+            "load": 600, "same": 1})
+        test.found["passed"] = False
+        short_test.report(test.found, test.out / "report.md")
+        self.assertIn("**Not measured**: Right pictures: all show the newest number on the right device. Measured: x. Tries: 20 of 20 needed",
+                      (test.out / "report.md").read_text())
+
+    def test_the_awkward_page_counts_in_nothing_and_never_ends_the_part(self):
+        test, answers = self.one(), iter([
+            {"picture": "x"}, {"refused": "CompileDylibError", "kept": "/x/1.json", "build_failed": True}, {"refused": "gone", "turn": "over"},
+            RuntimeError("it broke"), short_test.Stop("the app can't be built")])
+        marks = json.dumps(test.found["marks"])
+
+        def ask(what, *_, **__):
+            if what != "picture":
+                return {"turn": "x"}, 1
+            answer = next(answers)
+            test.beside.loads.append(95)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer, 1
+        test.beside.loads, test.beside.times, test.calm_again = [5] * 700, ["10:00:00"] * 706, True
+        with mock.patch.object(test, "set_up", lambda: None), mock.patch.object(test, "ask", ask), mock.patch.object(test, "commit", lambda n: "c"), \
+                mock.patch.object(test, "wait_until_free", lambda: 1), mock.patch.object(short_test.os, "getloadavg", lambda: (1, 0, 0)):
+            test.go((short_test.awkward,))
+            test.beside.loads.append(6)
+            self.assertEqual(json.dumps(test.found["marks"]), marks)
+            test.judge_load()
+        found = test.found["awkward page"]
+        self.assertEqual([found[name] for name in ("asked", "drawn", "refused", "no answer")], [5, 1, 1, 3], found)
+        self.assertEqual((test.found["refused pictures"], test.found["not run"], test.found["cut short"]), ([], [], []))
+        self.assertEqual([one["passed"] for one in test.found["judged"]], [True])       # the load, without the 95
+        self.assertEqual((test.found["marks"]["load"]["passed"], test.found["marks"]["load"]["measured"]), (True, "6"))
+        short_test.report(test.found, test.out / "report.md")
+        written = (test.out / "report.md").read_text()
+        self.assertIn("Awkward.swift: drawn 1 of 5 times, refused 1 times, no answer about it 3 times", written)
+        self.assertIn("This counts in no pass mark", written)
+        test = self.one()
+        test.deadline = 0       # no time left for it isn't a failure of the part either
+        with mock.patch.object(test, "set_up", lambda: None):
+            test.go((short_test.awkward,))
+        self.assertEqual((test.found["judged"], len(test.found["skipped"])), ([], 1))
+
+    def test_a_refused_picture_that_ends_the_part_is_in_the_list_too(self):
+        test = self.one()
+        with mock.patch.object(test, "ask", lambda *_, **__: ({"refused": "no", "build_failed": True}, 1)), \
+                self.assertRaises(short_test.Stop):
+            test.picture("iphone")
+        self.assertEqual(len(test.found["refused pictures"]), 1)
 
     def test_the_agent_without_the_helper(self):
         """It passes when it's refused or nobody answers, and fails when it gets a list of windows or a picture."""
@@ -898,6 +983,8 @@ class Rehearsal(unittest.TestCase):
         self.change("short_test.py", '["/bin/launchctl"], ["orca"], ["claude"]', f'["{self.tools}/launchctl"], ["orca"], ["claude"]')
         self.change("short_test.py", "ASKING, KILLS = 20, 10, 3, 20, 5", "ASKING, KILLS = 4, 2, 1, 3, 1")
         self.change("short_test.py", "CALM, PATIENCE = 20, 600", "CALM, PATIENCE = 20, 3")
+        self.change("short_test.py", "LOOKS = {1: 60, 2: 600}", "LOOKS = {1: 3, 2: 20}")
+        self.change("short_test.py", "AWKWARD = 5", "AWKWARD = 2")
         self.change("short_test.py", 'Path(tempfile.gettempdir()) / "ActionArtifacts" / "default"', f'Path("{self.tools}/artifacts")')
         self.change("seat.py", '"/Applications/Xcode.app/"', f'"{self.tools}/"')
         self.make_tools()
@@ -928,7 +1015,7 @@ class Rehearsal(unittest.TestCase):
     def make_app(self):
         (self.app / "app/Example.xcodeproj").mkdir(parents=True)
         (self.app / "app/Example").mkdir()
-        for name, text in (("app/Example.xcodeproj/project.pbxproj", "x"), ("app/Example/First.swift", "x"),
+        for name, text in (("app/Example.xcodeproj/project.pbxproj", "x"), ("app/Example/First.swift", "x"), ("app/Example/Awkward.swift", "x"),
                            (".gitignore", "app/Local.xcconfig\nbuild/\n")):
             (self.app / name).write_text(text)
         git = ["git", "-C", str(self.app), "-c", "user.name=T", "-c", "user.email=t@example.com"]
@@ -943,7 +1030,7 @@ class Rehearsal(unittest.TestCase):
             'target = "Example"\n[expected]\nPRODUCT_BUNDLE_IDENTIFIER = "local.example.app"\n[devices]\n'
             'iphone = {deviceModelName = "Phone"}\nmac = {platformName = "macOS"}\n[test]\n'
             f'source = "{self.app}"\ncommit = "HEAD"\nprofile = "{ROOT / "examples/profile.toml"}"\nscheme = "Example"\n'
-            'page_folder = "app/Example"\npage_prefix = "Example/"\nfirst_page = "First.swift"\nkit = "true"\nkit_inside = "true"\n'
+            'page_folder = "app/Example"\npage_prefix = "Example/"\nfirst_page = "First.swift"\nawkward_page = "Awkward.swift"\nkit = "true"\nkit_inside = "true"\n'
             'app_processes = "/pretend/"\nport = 18437\nbundle_prefix = "local.example"\nlaunch_arguments = ["-invented"]\n'
             'simulator_type = "x"\nforbidden_push = "git push --dry-run origin HEAD:refs/heads/develop"\ncrew_folders = []\n')
 
@@ -1012,12 +1099,14 @@ class Rehearsal(unittest.TestCase):
         written = results.with_name("report.md").read_text()
         self.assertIn("client code was made beforehand", written)
         self.assertIn("every step ran to its end", written)
-        self.assertIn("- Not counted: the first start of the previews' simulators. **Its highest load was", written)
+        self.assertIn(f"- Load that isn't counted: {short_test.FIRST}. **The highest was", written)
+        self.assertIn("Awkward.swift: drawn 1 of 2 times, refused 1 times, no answer about it 0 times", written)
+        self.assertEqual(found["refused pictures"], [])
         self.assertRegex(written, f"previews' simulator {device}, switched off")
         self.assertIn("longest gap between two looks of the watch", written)
         self.assertIn(" uncounted\n", results.with_name("load.txt").read_text())
         for one in found["marks"].values():
-            self.assertIn(f"- Passed: {one['says']}. Measured: {one['measured']}. Tries: {one['tries']}", written)
+            self.assertIn(f"- Passed: {one['says']}. Measured: {one['measured']}. Tries: {one['tries']} of {one['needs']} needed", written)
         table = subprocess.run(["ps", "-Awwo", "command="], capture_output=True, text=True).stdout
         self.assertNotIn(str(self.home), table)
         code, said = self.run_it("short_test.py", "remove", self.settings)
