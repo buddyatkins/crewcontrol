@@ -545,6 +545,9 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False, door
         child.terminate()
         child.wait()
         return 128 + signal.SIGINT
+    finally:
+        if family:
+            family.leave()
     left = left_behind(family, folder) if strict else []
     if left:
         stop_all(left)

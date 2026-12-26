@@ -42,6 +42,11 @@ class Processes(unittest.TestCase):
             found = family.look()
             self.assertLessEqual({child.pid, left}, found)
             self.assertNotIn(other.pid, found)
+            os.kill(left, 9)
+            time.sleep(0.2)
+            family.leave()
+            self.assertFalse(Path(f"/proc/{left}").exists())        # nobody else would ask for its result
+            left = None
         finally:
             for number in filter(None, (left, child.pid, other.pid)):
                 os.kill(number, 9)

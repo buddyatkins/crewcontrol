@@ -82,6 +82,7 @@ class Family:
 
     def __init__(self, number, door=None):
         """door: only a Mac has one."""
+        self.number = number
         ctypes.CDLL(None).prctl(ADOPT, 1, 0, 0, 0)
         self.others = {one for one, parent in self._parents().items() if parent == os.getpid() and one != number}
 
@@ -98,3 +99,14 @@ class Family:
             found |= new
             todo += new
         return found
+
+    def leave(self):
+        """Take in nobody any more. Those that ended meanwhile count as there until somebody asks for their result."""
+        ctypes.CDLL(None).prctl(ADOPT, 0, 0, 0, 0)
+        for number in numbers():
+            found = _stat(number)
+            if found and found[1][0] == "Z" and int(found[1][1]) == os.getpid() and number not in self.others | {self.number}:
+                try:
+                    os.waitpid(number, os.WNOHANG)
+                except ChildProcessError:
+                    pass

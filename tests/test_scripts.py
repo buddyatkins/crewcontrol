@@ -107,14 +107,14 @@ class HeavyRun(unittest.TestCase):
     def test_ps_shows_every_program_on_this_system(self):
         """Its column for the name isn't equally wide everywhere, and one too many made every row vanish."""
         long = self.slots / "a name longer than the column"
-        long.symlink_to(shutil.which("sleep"))
-        children = [subprocess.Popen([shutil.which("sleep"), "20"]), subprocess.Popen([str(long), "20"])]
-        self.addCleanup(lambda: [(child.kill(), child.wait()) for child in children])
+        long.symlink_to("/bin/sh")        # not sleep: newer systems have one program for many names
+        children = [subprocess.Popen([shutil.which("sleep"), "20"]), subprocess.Popen([str(long), "-c", "read x"], stdin=subprocess.PIPE)]
+        self.addCleanup(lambda: [(child.kill(), child.communicate()) for child in children])
         time.sleep(0.3)
         rows = {row[0]: row for row in heavy_run.by_ps()}
         self.assertEqual(rows[children[0].pid][1:3], (os.getpid(), "sleep"))
         self.assertTrue(rows[children[0].pid][3].endswith("sleep 20"))
-        self.assertEqual(rows[children[1].pid][3], f"{long} 20")
+        self.assertEqual(rows[children[1].pid][3], f"{long} -c read x")
         self.assertIn(os.getpid(), rows)
         self.assertIn(os.getpid(), [row[0] for row in heavy_run.processes()])
 

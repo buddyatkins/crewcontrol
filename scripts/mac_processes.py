@@ -141,6 +141,9 @@ class Family:
         return {number for number, (mark, _) in there.items() if number not in (self.door, os.getpid()) and (
             mark in self.marks or self.door and responsible_for(number) == self.door) and living(number)}
 
+    def leave(self):
+        """Nothing to undo on a Mac. On Linux there is."""
+
 
 def work_of(number):
     """The seconds of processor time it has used so far. None when macOS doesn't say."""
