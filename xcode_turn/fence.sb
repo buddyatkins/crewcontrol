@@ -10,11 +10,14 @@
   (xcode "Developer/Library/Xcode/Agents/Xcode Service\\.app/Contents/MacOS/.*")
   (regex "/Simulator\\.app/Contents/MacOS/Simulator$")
   (literal "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/bin/simctl")
-  (literal "/bin/launchctl"))
+  (literal "/bin/launchctl")
+  (literal "/usr/bin/shortcuts") (literal "/usr/bin/automator"))        ; their work is done by a service outside
 
-; The Product Owner's bot opens crew view with these two. It builds nothing.
+; The Product Owner's bot opens crew view with these two. It builds nothing. Any program can also ask macOS itself to open
+; something, or tell another app what to do, without starting either of them. So those two ways are closed as well.
 (if (not (equal? (param "MAY_OPEN") "yes"))
-  (deny process-exec* (literal "/usr/bin/open") (literal "/usr/bin/osascript")))
+  (begin (deny process-exec* (literal "/usr/bin/open") (literal "/usr/bin/osascript"))
+         (deny lsopen) (deny appleevent-send)))
 
 ; The seat, the helper and the fixed copy are only changed from outside, through the door.
 (deny file-write* (subpath (param "XCODE_FOLDER")))

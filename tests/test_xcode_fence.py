@@ -25,6 +25,20 @@ FENCE = str(ROOT / "xcode_turn" / "fence")
 PROFILE = str(ROOT / "examples/profile.toml")
 TOOLS = Path("/Applications/Xcode.app/Contents/Developer/usr/bin")
 
+# Opens an app as Finder does, then asks whether this fence closes both ways out: opening, and telling another app.
+ASK_MACOS = """
+import ctypes, os, sys
+frameworks = "/System/Library/Frameworks/"
+cf = ctypes.CDLL(frameworks + "CoreFoundation.framework/CoreFoundation")
+services = ctypes.CDLL(frameworks + "CoreServices.framework/CoreServices")
+make, path = cf.CFURLCreateFromFileSystemRepresentation, os.fsencode(sys.argv[1])
+make.restype, make.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]
+services.LSOpenCFURLRef.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+print(services.LSOpenCFURLRef(make(None, path, len(path), True), None))
+check = ctypes.CDLL("/usr/lib/libsandbox.1.dylib").sandbox_check
+print(check(os.getpid(), b"lsopen", 0), check(os.getpid(), b"appleevent-send", 0))
+"""
+
 
 class Folder(unittest.TestCase):
     def setUp(self):
@@ -73,6 +87,24 @@ class Fence(Folder):
         allowed = self.inside("osascript -e 1+1; launchctl version", CREW_MAY_OPEN="yes")
         self.assertEqual(allowed.stdout.strip(), "2")
         self.assertIn("not permitted", allowed.stderr)
+
+        for command in ("shortcuts help", "automator"):         # not for the Product Owner's bot either
+            for variables in ({}, {"CREW_MAY_OPEN": "yes"}):
+                self.assertIn("not permitted", self.inside(command, **variables).stderr, command)
+
+    def test_nor_can_a_program_that_asks_macos_itself(self):
+        """What `open` does, called from Python. The app is the test's own, has no window and would only write a file."""
+        inner = self.home / "Try.app/Contents"
+        (inner / "MacOS").mkdir(parents=True)
+        (inner / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": "local.crewtest.try", "CFBundleExecutable": "try", "CFBundlePackageType": "APPL",
+            "LSBackgroundOnly": True}))
+        (inner / "MacOS/try").write_text(f"#!/bin/bash\ntouch '{self.home}/got-out'\n")
+        (inner / "MacOS/try").chmod(0o700)
+        (self.home / "ask.py").write_text(ASK_MACOS)
+        done = self.inside(f"{sys.executable} ask.py '{self.home}/Try.app'")
+        self.assertEqual(done.stdout.split(), ["-54", "1", "1"], done.stderr)       # -54: macOS doesn't allow it
+        self.assertFalse(until((self.home / "got-out").exists, seconds=1))
 
     def test_ordinary_work_goes_on(self):
         done = self.inside("git --version && ps -o pid= -p $$ && echo \"a  'b'\" | cat && touch here && exit 7")
