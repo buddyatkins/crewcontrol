@@ -1310,6 +1310,86 @@ Not proven yet: that the live bots record a hold each time, and end it (T21).
 
 Affects: `scripts/hold.py`, `ledger.py`, `roll_call.py`, `review_waiting.py`, crew view, the Product Owner's, Project Manager's, Builder's and Architect's souls, `roll-call.md`, design.md, design.html, runbook.md. Changes D-043.
 
+### D-091 · Each ticket gets a level, and the level picks the models
+Proposed · 2026-12-26 · owner's idea, waiting for the owner's 👍
+
+The Architect rates every ticket **low**, **medium** or **high** by how hard it is, not by how long. The rating picks the coding worker, the readers and who gives the verdict. A ticket that fails its review moves up. It replaces the ticket size (small, regular, large), which picks only the worker and has the same model on all three today.
+
+**The rating**
+
+- **Low:** one obvious place, copies a pattern the app already has, easy to check. Wording, colors, spacing, a simple setting.
+- **Medium:** normal work with a clear plan, the way the app already does things.
+- **High:** a new pattern, several parts of the app at once, tricky timing or syncing, sign-in, private data or data changes. Every quick fix to the live app is high.
+- Not sure: the higher one. The change can raise the level, never lower it: a "low" ticket that turns out to touch sign-in or private data becomes high.
+
+**The models**
+
+| | Low | Medium | High | Stuck |
+|---|---|---|---|---|
+| Coding worker | Sonnet 5.6 low | Sonnet 5.6 high | Opus 5.6 medium | Opus 5.6 high |
+| Verdict | Opus 5.6 medium | Opus 5.6 medium | Opus 5.6 high | Opus 5.6 high |
+| Reader: correctness | Sonnet 5.6 medium | Codex `gpt-6.3-astra` medium, or Sonnet 5.6 high | Codex `gpt-6.3-astra` high, or Sonnet 5.6 high | as high |
+| Reader: tests | Sonnet 5.6 low | Sonnet 5.6 low | Sonnet 5.6 medium | as high |
+| Reader: maintainability | none | Sonnet 5.6 low | Sonnet 5.6 low | as high |
+| Reader: design and docs | only if the change touches it, as medium | Sonnet 5.6 medium | Sonnet 5.6 high | as high |
+| Reader: security, by the rule of D-086 | the ticket moves up instead | Sonnet 5.6 medium | Sonnet 5.6 high | as high |
+
+"Stuck" is never a rating. Where there are two, the second is for when Codex isn't there or the Xcode lock is on (D-087).
+
+**Moving up**
+
+| Rated | After the first failed review | After the second, and the Architect's call |
+|---|---|---|
+| Low | medium, fresh worker | stuck, fresh worker |
+| Medium | high, fresh worker | stuck, fresh worker |
+| High | the same worker fixes it | stuck, fresh worker |
+
+- The review moves up with the ticket. After a move, the new level's readers all run once. Otherwise a later round runs only the readers that found a blocker, and any whose subject the fix touches.
+- What doesn't count as a failed review today (a retest, a failed full check) doesn't move a ticket up either. If the ticket itself is wrong, it goes to the Architect, not to a stronger model.
+- The limits stay: two rounds, the Architect's call, one more round, then the owner.
+- **A finished feature always gets a high review,** whatever its tickets had.
+
+**The Reviewer becomes a coordinator, like the Builder.** We found no way in Orca to choose a bot's model for one chat, only for the workers it starts. So the Reviewer runs on Sonnet with medium effort, starts the readers, keeps the record and passes the result on. A new worker, the **judge**, runs on the level's Opus. It checks the findings, tries to break the change, runs the full check and writes the one verdict.
+
+**With another provider**
+
+- With both plans, the profile names the preferred one. It does the work, and the other does the Architect's critic and the correctness reader. We suggest Claude.
+- With one plan, those two checks run on another model of the same provider.
+- When the preferred plan reaches its cap, new tickets may start on the other one. The owner switches this on; it's off to begin with.
+- Codex coding workers would be: low `Sol 6.2` medium, medium `Sol 6.2` xhigh, high and stuck `gpt-6.3-astra` high. Low effort isn't used on either: on the benchmark it loses 8 points or more, to save about $0.24 a task or less. The exact name of Sol has to be checked first.
+
+**In three steps, each with its own 👍**
+
+1. The rating, the levels, moving up, fewer readers in later rounds, and the judge. Claude does the coding.
+2. The preferred provider, and going over to the other plan at the cap. Codex can code only where it runs inside the fence (D-083), or where there is no Xcode lock.
+3. A crew without Claude, only if somebody needs it. The bots and some of the limits are built around Claude (D-011), so this is a project of its own.
+
+Why: the owner wants to run more tickets at once for the same plan. On the first app, in the first nine hours of 2026-12-26, review took 46% of the crew's use at list prices and the coding workers 16%. On the Artificial Analysis Coding Agent Index, the coding settings compare like this:
+
+| Setting | Score | Cost per task |
+|---|---|---|
+| Sonnet 5.6 low | 48.4 | $0.51 |
+| Sonnet 5.6 high | 53.6 | $1.00 |
+| Opus 5.6 low | 57.4 | $1.56 |
+| Opus 5.6 medium | 57.6 | $1.64 |
+| Opus 5.6 high | 58.7 | $2.07 |
+
+The scores and costs are read off the chart, so they're approximate. We estimate that a low review costs about 40% less than a full one does today. All savings here are estimates.
+
+Watch, for each level, after about 20 tickets:
+
+- **Cost per merged ticket, and how many pass the first review.** Medium pays off while the cheaper worker causes fewer than about one extra failed review in seven tickets, low fewer than about one in eight. If low misses that, those tickets start at medium.
+- **Problems found in the finished feature that a ticket's review should have caught.** Failed reviews don't show these. If a level lets more through, its review is strengthened first.
+
+Rejected: six complete teams of bots, because that is over 80 settings to keep right, and most bots work across many tickets; the Project Manager rating tickets, because the Architect knows the code and sets the size already; moving up only in round 3, because a round costs more than the cheaper worker saves; Opus with low effort, because it saves about 5%; and a verdict from Sonnet, because a cheap worker needs a stronger last check.
+
+The owner settled two questions on 2026-12-26:
+
+- **The Architect stays on high effort for now,** because it sets every rating. Medium would save about 4% of the crew's use. We look at it again with the first numbers.
+- **Without Codex, the Architect's critic runs on Sonnet 5.6 with high effort,** never on the Architect's own model.
+
+Would affect: `crewcontrol.py`, `examples/profile.toml`, `scripts/new_project.py`, `scripts/ledger.py`, `xcode_turn/switch.py`, crew view, the Architect's, Builder's, Reviewer's and Project Manager's souls, `bots/reviewer/readers.md`, a new procedure for the judge, `bots/shared/screens-first.md`, the ticket and verdict templates, design.md, design.html, policy.md, SETUP.md. Would change D-026, D-072, D-073, D-086 and D-087.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
