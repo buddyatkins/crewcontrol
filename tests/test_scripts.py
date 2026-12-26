@@ -150,14 +150,17 @@ class HeavyRun(unittest.TestCase):
         pids = self.slots / "pids"
         # A script that waits for one deaf to the friendly signal, and for one that another script started.
         script = (f"(trap '' TERM; while :; do sleep 1; done) & echo $! >> '{pids}'; "
-                  f"/bin/bash -c 'sleep 60 & echo $! >> \"{pids}\"; wait' & wait")
-        done = subprocess.run(self.with_options("--minutes", "0.05", command=("/bin/bash", "-c", script)),
+                  f"/bin/bash -c 'sleep 60 & echo $! >> \"{pids}\"; wait' & "
+                  # And for one that starts another while it's being stopped.
+                  f"(trap 'sleep 60 & echo $! >> \"{pids}\"; /bin/sleep 0.3; exit' TERM; while :; do sleep 1; done) & wait")
+        done = subprocess.run(self.with_options("--minutes", "0.05", "--busy", "0", command=("/bin/bash", "-c", script)),
                               stderr=subprocess.PIPE, text=True, timeout=60)
         self.assertEqual(done.returncode, heavy_run.OUT_OF_TIME, done.stderr)
         self.assertIn("stopped after 0.05 minutes", done.stderr)
+        self.assertNotIn(heavy_run.OVERLOADED, done.stderr)     # or the test that hangs would be started once more
         numbers = [int(line) for line in pids.read_text().split()]
-        self.assertEqual(len(numbers), 2)
-        self.assertEqual([mac_processes.living(number) for number in numbers], [False, False])
+        self.assertEqual(len(numbers), 3)
+        self.assertEqual([mac_processes.living(number) for number in numbers], [False] * 3)
         held = [heavy_run.take_slot(self.slots, 2) for _ in range(2)]
         self.assertNotIn(None, held)
         for slot in held:
@@ -177,8 +180,8 @@ class HeavyRun(unittest.TestCase):
         step = ("/bin/sh", "-c", "sleep 6", heavy_run.FULL_CHECK)
         self.assertEqual(subprocess.run(self.with_options("--minutes", "0.01", command=step)).returncode, 0)
         self.assertEqual(subprocess.run(self.with_options("--minutes", "0"), stderr=subprocess.DEVNULL).returncode, 2)
-        # Nobody who says nothing is cut off early: three times the longest run seen.
-        self.assertGreaterEqual(heavy_run.LONGEST, 90)
+        # Nobody who says nothing is cut off early: twice the longest run seen.
+        self.assertGreaterEqual(heavy_run.LONGEST, 60)
 
     def test_the_wait_for_a_simulators_start_isnt_the_commands_own_time(self):
         class Starts:

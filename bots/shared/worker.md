@@ -48,7 +48,8 @@ If something you need is missing, or the ticket contradicts the code, ask the co
 
 - Add `--exclusive` before the `--` if the command uses a simulator, the screen or anything else your brief says only one run may use.
 - It waits for its turn, so run it in the background. A wait isn't a fault: carry on with something light, and never go round it.
-- A run is stopped after 90 minutes, with "heavy_run: stopped after…". Give a test that could go on for good, such as one with random input, a shorter limit: `--minutes 10` before the `--`. Give more only to a run that you know needs it.
+- A run is stopped after 60 minutes, with "heavy_run: stopped after…". Give a test that could go on for good, such as one with random input, a shorter limit: `--minutes 10` before the `--`. Give more only to a run that you know needs it.
+- Give a container you start a name of its own, and remove it yourself when you're done, also after a stopped run: stopping the run leaves it on. Never remove one that isn't yours.
 - Build once for several tries, not once per edit. Shut down the simulator or server you started when you're done.
 - If it ends with "this computer was overloaded", the failure may not be yours. Run it once more. If a test you didn't touch still fails, say so in the pull request and leave it to the full check.
 

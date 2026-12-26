@@ -5,7 +5,7 @@ Newest first. Each entry names the decisions it applies.
 ## 2026-12-26 · Less work for the processor: one look at the screens, and an end for runs that hang
 
 - The judge walks a ticket's screens on one device, looks at the others once, and reads the tested lines from the full check. The full check, the whole feature's walk and every check of safety and private data stay as they were (D-095).
-- A heavy run is stopped after 90 minutes with everything it started. `--minutes` gives it less or more time.
+- A heavy run is stopped after 60 minutes with the programs it started. `--minutes` gives it less or more time: 10 for the judge's own tests, 180 for a full check that runs as one command. Containers stay on, so whoever starts one names it and removes it.
 - The crew's fence refuses a `find` through the whole disk or home folder, and the rules forbid every other such search.
 
 ## 2026-12-26 · A simulator that starts has the queue to itself

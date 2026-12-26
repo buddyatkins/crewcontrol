@@ -20,8 +20,9 @@ for one that a merge waits for, fix for a fix, and screen for the rest. Not in u
 --alone waits until no other heavy run is left and the computer has calmed down,
 for up to 10 minutes. The last line says how busy the computer was, because a
 test that fails on an overloaded one says little about the code.
---minutes is how long the command may run, 90 without it. Then it is stopped with all it started, because one that hangs
-would hold its place for good. Waiting for a turn doesn't count. The full check's own steps have their own limit (D-095).
+--minutes is how long the command may run, 60 without it. Then it is stopped with the programs it started, because one
+that hangs would hold its place for good. A container stays on: it belongs to Docker. Waiting for a turn doesn't count.
+The steps of local_checks.py have their own limit. A full check that runs as one command here needs more (D-095).
 
 A simulator that starts has the queue to itself until it has settled: it waits until the other runs have ended,
 and no new one begins meanwhile. Both waits have a limit, and whoever reaches it goes on and says so. A command that
@@ -53,7 +54,7 @@ WITHOUT_SEAT = "without the seat"       # local_checks.py looks for it
 BUSY = 8 * CORES        # load average from which a failed test may be the computer's fault
 CALM = 2 * CORES        # what --alone waits for
 SETTLE = 600            # seconds, at most
-LONGEST = 90            # minutes a command may run, unless --minutes says otherwise. The longest seen took about 30
+LONGEST = 60            # minutes a command may run, unless --minutes says otherwise. The longest seen took about 30
 OUT_OF_TIME = 124       # the exit code then, as the program `timeout` has it
 # A simulator's start (D-092). It takes most of the computer for about 40 seconds. All in seconds, but for the cores.
 START_WAIT = 480        # for the runs that are going on, at most. A check of one side usually takes less
@@ -457,7 +458,7 @@ def stop_all(rows):
 
 def everything(child, family):
     """The numbers of all that a run started and that is still there. Without the door, one in the background whose own
-    starter is gone already can be missed. It no longer holds a place then."""
+    starter ended at once can be missed. It no longer holds a place then."""
     found = {row[0] for row in started_by(child.pid, processes(needed))}
     return list(found | (family.look() if family else set()) | {child.pid})
 
@@ -498,9 +499,11 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False, door
             loads.append(os.getloadavg()[0])
             waited = waited_for_starts(starts.folder / "asks") if starts else 0
             if minutes and watched and code is None and time.monotonic() - began - waited > minutes * 60:
-                say(f"heavy_run: stopped after {minutes:g} minutes, with everything it started, so that others get their turn. "
+                say(f"heavy_run: stopped after {minutes:g} minutes, with the programs it started, so that others get their turn. "
+                    "Containers stay on: remove yours. "
                     "Find out whether it hangs before you start it again. If it only needs longer, give it --minutes <more>")
-                seat_module().stop(everything(child, family), patience=5)
+                for _ in range(2):      # again for what was started while the first ones were ending
+                    seat_module().stop(everything(child, family), patience=5)
                 child.wait()
                 return OUT_OF_TIME
             if starts and code is None:
@@ -655,7 +658,7 @@ def main(argv=None):
         say(f"{INSIDE_FENCE}, because it didn't ask for the seat. After \"sandbox_apply: Operation "
             "not permitted\", give Swift --disable-sandbox. What needs Xcode asks with --xcode --ticket <KEY>")
     most = max(loads, default=0)
-    said = OVERLOADED if code and most >= args.busy else "heavy_run: done"
+    said = OVERLOADED if code not in (0, OUT_OF_TIME) and most >= args.busy else "heavy_run: done"
     print(f"{said} (highest load {most:.0f}, {CORES} cores)", file=sys.stderr, flush=True)
     return code
 
