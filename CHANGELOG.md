@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · A check leaves your simulators and Apple's agent service alone
+
+- The clean-up around an app check shuts down only a simulator that the check itself started, and Apple's agent service only when it came for the crew's own work. Before, it ended whatever came on meanwhile (D-081).
+- What stays on for that reason is named in the check's output.
+
 ## 2026-12-26 · Screens first, not switched on
 
 - The rules for a try-out are here: the Architect marks which tickets need Xcode, only those get the seat, and the owner sees pictures of a screen early (D-082).

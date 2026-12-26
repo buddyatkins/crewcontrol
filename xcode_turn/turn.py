@@ -241,7 +241,7 @@ class Turn:
         if not self.helper:
             return False
         self.started = self.last = time.monotonic()
-        seat.clean(self.copy.folder, self.folders, tell)
+        seat.clean(self.copy.folder, self.folders, tell, needs_service=True)
         self.watch = seat.Watch(self.copy.folder, [os.getpid()], self.folders, knows=True)
         threading.Thread(target=self.keep_looking, daemon=True).start()
         self.log("started", waited=line, seconds=round(self.started - asked, 1), **whose)

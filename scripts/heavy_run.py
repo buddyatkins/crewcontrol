@@ -341,6 +341,8 @@ def main(argv=None):
         print(f"error: can't run {args.command[0]} ({error.strerror})", file=sys.stderr)
         return 127
     finally:
+        if watch:
+            watch.last_look()
         if seat:
             try:
                 watch.note_previews()
