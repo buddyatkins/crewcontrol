@@ -49,10 +49,15 @@ PLACES = 2              # in the queue. The same as max_heavy_runs has always be
 BUILD_FILES = re.compile(r"\.(xcconfig|plist|entitlements)$|\.xcodeproj/|/Package\.(swift|resolved)$")
 KEEPER = [sys.executable, str(Path(__file__).resolve())]
 STOP = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+NOT_BUILT = re.compile("(?i)SchemeBuildError|failed to build|build failed")
+GONE = re.compile("(no answer within|the helper ended|Apple's connection ended)")      # at the start: the helper's own words
 
 
 class Refused(Exception):
-    """The agent asked for something that isn't possible. The turn goes on."""
+    """The agent asked for something that isn't possible. The turn goes on. more: what else goes into the answer."""
+    def __init__(self, why, **more):
+        super().__init__(why)
+        self.more = more
 
 
 def load(path):
@@ -78,6 +83,14 @@ def git(folder, *command):
     return done.stdout.strip()
 
 
+def messages(data):
+    """Every "message" in an answer of Apple's service, however deep."""
+    if isinstance(data, dict):
+        own = data.get("message")
+        return [own] * (isinstance(own, str) and bool(own)) + [one for value in data.values() for one in messages(value)]
+    return [one for value in data for one in messages(value)] if isinstance(data, list) else []
+
+
 # outside the fence: the program that keeps the turn
 
 class Ending(threading.Event):
@@ -91,6 +104,7 @@ class Turn:
         self.copy, self.table, self.folders = copy, table, folders
         self.number, self.helper, self.watch = secrets.token_hex(8), None, None
         self.device, self.checked, self.ending = None, None, Ending()
+        self.chosen = None      # the device Apple's service builds for, as far as we know
         self.working = threading.Lock()     # one request at a time, but it can always be ended
         self.started = self.last = time.monotonic()
         self.pictures = copy.folder / "pictures" / datetime.now().strftime("%Y-%m-%d-%H%M%S")
@@ -194,19 +208,67 @@ class Turn:
         path.with_suffix(".json").write_text(json.dumps(facts, indent=2) + "\n")
         return facts
 
+    def choose(self, wanted):
+        """Switch Apple's service to the device first. It builds for the one that is switched on, whichever a picture asks
+        for. Without a fitting one, the picture is tried all the same: it's checked afterwards what it was drawn on."""
+        name = wanted.get("deviceModelName") or "My Mac"
+        if name == self.chosen:
+            return
+        try:
+            places = self.helper.tool("XcodeListRunDestinations", 60).get("destinations") or []
+            titles = [place.get("displayTitle") or "" for place in places]
+            title = next((one for fits in (lambda one: one == name, lambda one: one.startswith(f"{name} ("))
+                          for one in titles if fits(one)), None)
+            if title:
+                self.apple(lambda: self.helper.tool("XcodeSwitchRunDestination", 60, displayTitle=title))
+                self.chosen = name
+            self.log("chose the device", wanted=name, chose=title, there=titles)
+        except HelperError as error:
+            if GONE.match(str(error)):
+                raise
+            self.log("couldn't choose the device", wanted=name, why=str(error))
+
+    def not_drawn(self, why):
+        """The refusal for a picture that didn't come, with what the build log says. The log is kept with the pictures."""
+        if self.ending:
+            return Refused(why)
+        more = {"build_failed": True} if NOT_BUILT.search(why) else {}
+        try:
+            log = self.helper.tool("GetBuildLog", 60, severity="error")
+        except HelperError as error:
+            return Refused(f"{why}. The build log can't be read: {error}", **more)
+        self.pictures.mkdir(parents=True, exist_ok=True)
+        self.count += 1
+        kept = self.pictures / f"{self.count:03}-build-log.json"
+        kept.write_text(json.dumps(log, indent=2) + "\n")
+        whole, text = log.get("fullLogPath"), ""
+        if isinstance(whole, str) and Path(whole).is_file():
+            text = Path(whole).read_text(errors="replace")
+            kept.with_suffix(".txt").write_text(text)
+        errors = list(dict.fromkeys([*messages(log), *re.findall(r"(?m)^.*(?:error:|must be enabled).*$", text)]))[:20]
+        more |= {"build_errors": errors, "build_log": str(kept)}
+        return Refused(f"{why}. The build log says: {'; '.join(errors) or 'no error'}", **more)
+
     def picture(self, folder, file, device, preview=0, variants=None):
         wanted = self.table["devices"].get(device)
         if wanted is None:
             raise Refused(f"the devices are {', '.join(self.table['devices'])}")
         commit = self.bring(folder)
-        given = {"sourceFilePath": file, "previewDefinitionIndexInFile": preview, "preferredRenderDestination": wanted}
+        given = {"sourceFilePath": file, "previewDefinitionIndexInFile": preview, "preferredRenderDestination": wanted,
+                 "timeout": DRAW - 20}      # its own patience is 120 seconds, too short for a first build
         if variants:
             given["previewVariantOverrides"] = variants
-        said, seconds = self.heavy(lambda: self.helper.tool("RenderPreview", DRAW, **given))
+        self.choose(wanted)
+        try:
+            said, seconds = self.heavy(lambda: self.helper.tool("RenderPreview", DRAW, **given))
+        except HelperError as error:
+            if GONE.match(str(error)):
+                raise
+            raise self.not_drawn(str(error)) from None
         errors = "; ".join(error.get("message", "") for error in said.get("errors") or [])
         source, drawn = (said.get("snapshot") or {}).get("path"), said.get("renderedDestination") or {}
         if not source or not Path(source).is_file():
-            raise Refused(f"no picture came: {errors or json.dumps(said)[:500]}")
+            raise self.not_drawn(f"no picture came: {errors or json.dumps(said)[:500]}")
         wrong = [name for name, value in wanted.items() if drawn.get(name) != value]
         if wrong:       # Apple's service picks another device by itself when it can't use the one asked for
             raise Refused(f"it was drawn on {json.dumps(drawn)}, not on {device}")
@@ -216,6 +278,7 @@ class Turn:
     def run_app(self, folder, device, arguments):
         commit = self.bring(folder)
         self.stop_app()
+        self.chosen = None      # it may switch to that simulator
         said, start = self.heavy(lambda: self.helper.tool("DeviceInteractionStartWorkspaceSession", RUN,
                                                           sessionIdentifier="Crew Try", deviceIdentifier=device))
         self.device = said["interactionSessionKey"]
@@ -251,6 +314,7 @@ class Turn:
         if not mac:
             raise Refused("this app has no Mac version here")
         self.helper.tool("XcodeSwitchRunDestination", 60, displayTitle=mac)
+        self.chosen = "My Mac"
         said, seconds = self.heavy(lambda: self.helper.tool("RunProject", RUN))
         return {"commit": commit, "seconds": seconds, "said": said}
 
@@ -338,8 +402,8 @@ class Turn:
             said = self.answer(request)
         except (Refused, HelperError, ValueError, OSError, LookupError, TypeError, AttributeError,
                 subprocess.TimeoutExpired) as error:
-            said = {"refused": str(error) or type(error).__name__}
-            if isinstance(error, HelperError) and re.search("no answer|ended", str(error)):
+            said = {"refused": str(error) or type(error).__name__, **getattr(error, "more", {})}
+            if isinstance(error, HelperError) and GONE.match(str(error)):
                 said["turn"], self.lost = "over", True      # Apple's service may still be at it
                 self.ending.set()
         if request.get("turn") == self.number:

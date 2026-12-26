@@ -24,6 +24,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "xcode_turn")]
 import approve  # noqa: E402
 import build_helper  # noqa: E402
 import heavy_run  # noqa: E402
+import prepare  # noqa: E402
 import seat  # noqa: E402
 import short_test  # noqa: E402
 
@@ -99,7 +100,7 @@ for line in sys.stdin:
             open(tools + "/tree", "w").write('Button "x" {{{{1.0, 2.0}}, {{30.0, 20.0}}}}, hitPoint: {{16.0, 12.0}}')
             said = dict(screenshotPath=tools + "/screen.png", hierarchyPath=tools + "/tree", applicationState="Running")
         elif tool == "XcodeListRunDestinations":
-            said = dict(destinations=[dict(displayTitle="My Mac")])
+            said = dict(destinations=[dict(displayTitle="Phone"), dict(displayTitle="My Mac")])
     print(json.dumps(dict(jsonrpc="2.0", id=message["id"], result=dict(structuredContent=said))), flush=True)
 '''
 XCRUN = '''#!{python}
@@ -601,6 +602,25 @@ class Rules(unittest.TestCase):
         self.assertIn("- **Not measured**: Live service", written)
         self.assertIn("- **Not measured**: Stops", written)
 
+    def test_a_failed_build_ends_the_part_at_once_and_what_never_ran_is_named(self):
+        test, asked = self.one(), []
+
+        def ask(*words, **_):
+            asked.append(words)
+            return {"refused": "it isn't built. The build log says: must be enabled", "build_failed": True}, 1
+
+        def later(self):
+            """8. Later pictures"""
+        with mock.patch.object(test, "set_up", lambda: None), mock.patch.object(test, "ask", ask), \
+                mock.patch.object(test, "commit", lambda number: "c"), mock.patch.object(test, "start_turn", lambda: 1):
+            self.assertFalse(test.go((short_test.first_pictures, later)))
+        self.assertEqual([words[0] for words in asked], ["picture"])
+        written = (test.out / "report.md").read_text()
+        self.assertIn("must be enabled", written)
+        part = written.split("## Not run")[1].split("##")[0]
+        self.assertRegex(part, r"- 7\. First pictures.*\(it began, and didn't end\)\n- 8\. Later pictures\n")
+        self.assertNotIn("every step ran", written)
+
     # 10: the connections
 
     def looking(self, port):
@@ -815,6 +835,9 @@ class Rehearsal(unittest.TestCase):
         code, said = self.run_it("prepare.py", self.settings, "--from", self.app, "--at", "HEAD")
         self.assertEqual(code, 0, said)
         copy = build_helper.load(self.settings)
+        (copy.copy / "made.swift").write_text("made beforehand")
+        for command in (["add", "-A"], ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", prepare.READY_MADE]):
+            subprocess.run(["git", "-C", str(copy.copy), *command], check=True, capture_output=True)
         (copy.copy / "build").mkdir()
         (copy.copy / "build/something").write_text("git ignores this, and it stays too")
         approved, folder = short_test.approved(copy), copy.copy.stat().st_ino
@@ -833,9 +856,12 @@ class Rehearsal(unittest.TestCase):
         results = next((self.repo / ".local/xcode-test").glob("*part2")) / "results.json"
         found = json.loads(results.read_text())
         self.assertGreaterEqual(len(found["judged"]), 25)
+        self.assertEqual((found["ready-made"], found["not run"], found["cut short"]), (True, [], []))
         self.assertEqual({one["passed"] for one in found["marks"].values()}, {True}, found["marks"])
         self.assertEqual(found["marks"]["stops"]["tries"], 5)
         written = results.with_name("report.md").read_text()
+        self.assertIn("client code was made beforehand", written)
+        self.assertIn("every step ran to its end", written)
         for one in found["marks"].values():
             self.assertIn(f"- Passed: {one['says']}. Measured: {one['measured']}. Tries: {one['tries']}", written)
         table = subprocess.run(["ps", "-Awwo", "command="], capture_output=True, text=True).stdout

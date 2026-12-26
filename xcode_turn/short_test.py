@@ -434,7 +434,8 @@ class Test:
         self.out = RESULTS / f"{datetime.now():%Y-%m-%d-%H%M%S-%f}-part{part}"
         self.found = {"part": part, "commit": version(), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                       "marks": {name: {"says": says, "measured": "nothing", "tries": 0, "passed": None}
-                                for name, (_, says) in MARKS[part].items()}, "judged": [], "measured": {}, "skipped": []}
+                                for name, (_, says) in MARKS[part].items()}, "judged": [], "measured": {}, "skipped": [],
+                      "cut short": [], "not run": [], "ready-made": False}
         self.deadline, self.turn, self.number = time.monotonic() + HOURS * 3600, None, 0
         self.word, self.phone, self.step = f"{BREAK_IN}{secrets.token_hex(4)}", None, None
         self.counted, self.already, self.older = {}, set(), set()
@@ -602,9 +603,12 @@ class Test:
         what = f"a picture for {device} {json.dumps(self.table['devices'].get(device, {}))}"
         self.drawing = f"which came on during {what}"
         try:
-            return self.ask("picture", self.turn, f"{self.prefix}{page or 'CrewNumber.swift'}", "--device", device)
+            said, seconds = self.ask("picture", self.turn, f"{self.prefix}{page or 'CrewNumber.swift'}", "--device", device)
         finally:
             self.drawing = f"which came on after {what}"
+        if said.get("build_failed"):        # no other picture would come either
+            raise Stop(f"the app can't be built for {what}: {said['refused']}")
+        return said, seconds
 
     # setting up and taking away
 
@@ -635,7 +639,12 @@ class Test:
         AREA.mkdir(mode=0o700)
         prepare.git(source, "clone", "-q", "--no-hardlinks", "--no-checkout", str(source), str(WORKER))
         self.git("remote", "set-url", "origin", prepare.git(source, "remote", "get-url", "origin"))
-        self.git("checkout", "-q", "-b", "crew-short-test", prepare.git(source, "rev-parse", self.test["commit"]))
+        commit = prepare.git(source, "rev-parse", self.test["commit"])
+        if prepare.is_ready_made(self.copy.copy, commit):
+            self.found["ready-made"] = True
+            self.git("-c", "protocol.file.allow=always", "fetch", "-q", "--no-tags", str(self.copy.copy), "HEAD")
+            commit = prepare.git(self.copy.copy, "rev-parse", "HEAD")
+        self.git("checkout", "-q", "-b", "crew-short-test", commit)
         (WORKER / self.copy.settings_file).write_text(self.copy.settings)      # so nothing there is the owner's app
         self.spare()
         (self.copy.folder / "folders").write_text(json.dumps([str(AREA)]))
@@ -743,7 +752,7 @@ class Test:
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             if signal.getsignal(number) != signal.SIG_IGN:      # as with nohup: then a closed terminal doesn't matter
                 signal.signal(number, self.on_signal)
-        whole = True
+        whole, still = True, [step.__doc__.splitlines()[0] for step in steps]
         try:
             say("Setting up")
             self.set_up()
@@ -752,6 +761,7 @@ class Test:
                     raise Stop(f"{HOURS} hours are over")
                 say(f"\n{step.__doc__.splitlines()[0]}")
                 started, self.step = time.monotonic(), step.__name__
+                self.found["cut short"] = [still.pop(0)]
                 try:
                     step(self)
                     self.undisturbed()
@@ -764,12 +774,14 @@ class Test:
                         self.end_turn()
                 if self.stopped:        # it came while an error was passed over
                     raise Stop("it was stopped")
+                self.found["cut short"] = []
                 self.found["measured"][f"minutes for {step.__name__}"] = round((time.monotonic() - started) / 60, 1)
         except Exception as error:
             if self.found.get("disturbed"):
                 self.not_counted()
             whole = self.judge("the test ran to its end", False, str(error) or type(error).__name__)
         finally:
+            self.found["not run"] = still
             if self.began:
                 say("\nUndoing")
                 self.finish()
@@ -809,11 +821,16 @@ def report(found, path):
     lines += ["", "## Judged", ""]
     lines += [f"- {'**Disturbed, so not counted**' if one['passed'] is None else words[one['passed']]}: {one['what']}"
               f"{': ' + one['detail'] if one['detail'] else ''}" for one in found["judged"]]
-    lines += ["", "## Skipped, so not passed", ""] + [f"- {one['what']}: {one['why']}" for one in found["skipped"] or
-                                                       [{"what": "Nothing", "why": "every step ran"}]]
+    lines += ["", "## Not run", ""] + ([f"- {one} (it began, and didn't end)" for one in found["cut short"]]
+                                       + [f"- {one}" for one in found["not run"]] or ["- Nothing: every step ran to its end"])
+    lines += ["", "## Skipped on purpose, so not passed", ""] + [f"- {one['what']}: {one['why']}" for one in found["skipped"] or
+                                                                  [{"what": "Nothing", "why": "see also what didn't run"}]]
     lines += ["", "## Measured, not judged", ""] + [f"- {name}: {json.dumps(value, default=str)}"
                                                       for name, value in found["measured"].items()]
     lines += ["", "## Good to know", "", "- The app's connections were looked at about once a second. A shorter one can be missed."]
+    if found["ready-made"]:
+        lines += ["- The copy's client code was made beforehand by the app's normal build, and the copy is built without the plug-in "
+                  "that makes it. So this says nothing about a copy that still has the plug-in."]
     path.write_text("\n".join(lines) + "\n")
 
 

@@ -53,6 +53,14 @@ for line in sys.stdin:
             said = dict(snapshot=dict(path=path), renderedDestination=on, displayName="Page")
             if mode() == "error":
                 said = dict(errors=[dict(message="it doesn't compile")])
+            if mode() == "build":
+                print(json.dumps(dict(jsonrpc="2.0", id=message["id"], result=dict(isError=True, content=[dict(
+                    type="text", text="SchemeBuildError: Failed to build the scheme. The extended reason is missing")]))), flush=True)
+                continue
+        elif tool == "GetBuildLog":
+            open(here + "/whole-log", "w").write("fine\\nPage.swift:1: error: no such thing\\n")
+            said = dict(buildLogEntries=[dict(emittedIssues=[dict(severity="error", message="the plug-in must be enabled")])],
+                        fullLogPath=here + "/whole-log")
         elif tool == "DeviceInteractionStartWorkspaceSession":
             said = dict(interactionSessionKey="k", deviceUUID="U", summary="", skillToTrigger="")
         elif tool == "DeviceInteractionSynthesize":
@@ -60,7 +68,7 @@ for line in sys.stdin:
             open(here + "/tree", "w").write("elements")
             said = dict(screenshotPath=here + "/screen.png", hierarchyPath=here + "/tree", applicationState="Running")
         elif tool == "XcodeListRunDestinations":
-            said = dict(destinations=[dict(displayTitle="iPhone"), dict(displayTitle="My Mac")])
+            said = dict(destinations=[dict(displayTitle=one) for one in ("Phone Max", "Phone (1.0)", "My Mac")])
     print(json.dumps(dict(jsonrpc="2.0", id=message["id"], result=dict(structuredContent=said))), flush=True)
 '''
 XCRUN = '''#!{python}
@@ -149,8 +157,8 @@ class ATurn(unittest.TestCase):
     def start(self, **options):
         said = self.turn("start", str(self.settings), **options)
         self.assertIn("turn", said)
+        self.addCleanup(self.free)      # the last one goes first
         self.addCleanup(self.turn, "end", said["turn"])
-        self.addCleanup(self.free)
         return said["turn"]
 
     def free(self):
@@ -203,6 +211,32 @@ class ATurn(unittest.TestCase):
         refused("settings file")
         self.assertEqual(len(self.lines("heard")), before)
         self.copy.settings_path.write_text(self.copy.settings)
+        self.assertIn("picture", self.turn("picture", number, "Page.swift", "--device", "iphone"))
+
+    def test_the_device_is_chosen_before_a_picture_and_only_when_it_changes(self):
+        number = self.start()
+        for device in ("iphone", "iphone", "mac"):
+            self.assertIn("picture", self.turn("picture", number, "Page.swift", "--device", device))
+        heard = [json.loads(line) for line in self.lines("heard")]
+        self.assertEqual([given["displayTitle"] for tool, given in heard if tool == "XcodeSwitchRunDestination"], ["Phone (1.0)", "My Mac"])
+        tools = [tool for tool, _ in heard]
+        self.assertLess(tools.index("XcodeSwitchRunDestination"), tools.index("RenderPreview"))
+
+    def test_a_failed_build_says_why_and_the_turn_goes_on(self):
+        number = self.start()
+        (self.folder / "mode").write_text("build")
+        said = self.turn("picture", number, "Page.swift", "--device", "iphone")
+        self.assertTrue(said["build_failed"], said)
+        self.assertEqual(said["build_errors"], ["the plug-in must be enabled", "Page.swift:1: error: no such thing"])
+        self.assertIn("must be enabled", said["refused"])
+        self.assertIn("emittedIssues", Path(said["build_log"]).read_text())
+        self.assertIn("no such thing", Path(said["build_log"]).with_suffix(".txt").read_text())
+        self.assertNotIn("turn", said)
+        (self.folder / "mode").write_text("error")      # no picture, and nothing says that the build failed
+        said = self.turn("picture", number, "Page.swift", "--device", "iphone")
+        self.assertNotIn("build_failed", said)
+        self.assertIn("must be enabled", said["refused"])
+        (self.folder / "mode").write_text("")
         self.assertIn("picture", self.turn("picture", number, "Page.swift", "--device", "iphone"))
 
     def test_trying_it_and_ending_leave_nothing_behind(self):
