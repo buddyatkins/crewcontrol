@@ -1137,6 +1137,12 @@ class Rehearsal(unittest.TestCase):
         self.change("short_test.py", 'Path(tempfile.gettempdir()) / "ActionArtifacts" / "default"', f'Path("{self.tools}/artifacts")')
         self.change("seat.py", '"/Applications/Xcode.app/"', f'"{self.tools}/"')
         self.change("seat.py", f'"{seat.SERVICE_IS}"', '"Xcode Service"')      # so the stand-in is known as the turn's own
+        # Everything looks at this Mac's processes through one function. Here it doesn't see what others do with Xcode, so the
+        # rehearsal can't count or stop it, whatever its own rules say. Its stand-ins all live in its folder.
+        self.change("../scripts/heavy_run.py", "    return found or by_ps()\n", f"""    return [row for row in found or by_ps() if row[2] not in (
+        *XCODE_TOOLS, "Xcode", "Xcode Service", "Simulator", "DeviceHub", "launchd_sim")
+        or (mac_processes.path_of(row[0]) or "").startswith({str(self.home) + "/"!r})]
+""")
         self.make_tools()
         self.make_app()
 
@@ -1200,6 +1206,21 @@ class Rehearsal(unittest.TestCase):
     def everything(self):
         """What is in the home folder, apart from the results and what the tools of this Mac leave there themselves."""
         return sorted(str(path.relative_to(self.home)) for path in (self.home / ".crewcontrol").glob("*"))
+
+    def test_it_sees_only_its_own_simulators(self):
+        with tempfile.TemporaryDirectory() as elsewhere:
+            theirs = Path(elsewhere).resolve() / "launchd_sim"
+            shutil.copy(self.tools / "launchd_sim", theirs)
+            both = [subprocess.Popen([str(path)]) for path in (theirs, self.tools / "launchd_sim")]
+            try:
+                look = f"import sys; sys.path.insert(0, {str(self.repo / 'scripts')!r}); import heavy_run; " \
+                    "print([row[0] for row in heavy_run.processes() if row[2] == 'launchd_sim'])"
+                said = subprocess.run([sys.executable, "-c", look], capture_output=True, text=True)
+            finally:
+                for one in both:
+                    one.kill()
+                    one.wait()
+        self.assertEqual(said.stdout.strip(), str([both[1].pid]), said.stderr)
 
     def test_the_plan_starts_nothing(self):
         before = self.everything()
