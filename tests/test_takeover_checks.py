@@ -706,6 +706,7 @@ class LocalChecksTest(unittest.TestCase):
         code, out = self.run_checks(*options)
         self.assertEqual((code, self.states()[-1]), (1, "pending"), out)
         self.assertIn("without the seat", out)
+        self.assertIn("`checks.xcode`", out)        # an app without the new words has that one wrong
 
     @unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in")
     def test_a_check_through_the_door_is_held_to_the_seat_before_it_is_switched_on(self):

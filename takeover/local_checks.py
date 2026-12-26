@@ -439,8 +439,8 @@ def machine_problem(code, output):
     if TOO_LONG in output:
         return "a command ran over the time limit (checks.minutes in facts.json)"
     if code == 75 and heavy_run.WITHOUT_SEAT in output:
-        return ("a command used Xcode without the seat, though facts.json says that this side needs none. Correct "
-                "`xcode` in checks.sides")
+        return ("a command used Xcode without the seat, because facts.json doesn't say that it needs Xcode. Correct "
+                "`checks.xcode`, or `xcode` of this side in `checks.sides`")
     if code == 75:
         return "the check said it can't run right now (exit 75)"
     if code in (126, 127):

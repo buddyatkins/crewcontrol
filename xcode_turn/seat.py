@@ -218,6 +218,13 @@ def stop(processes, patience=1):
     return processes
 
 
+def keep_noted(folder):
+    """After a clean-up: only the noted simulators that were left on stay in the list, so that a later one can end them.
+    One that is off leaves it, because if it comes on again it's somebody else's."""
+    on = devices(heavy_run.processes()) & set(noted(folder).get("devices", []))
+    note(folder, **({"devices": sorted(on)} if on else {}))
+
+
 def note(folder, **what):
     """Write down what this turn started, for the next one in case this one is killed."""
     path = Path(folder) / "turn.json"
@@ -263,7 +270,7 @@ def clean(folder, folders=None, say=None):
     for again in range(3):
         processes, service, booted = left_over(folder, folders, None if again else say)
         if not (processes or service or booted):
-            note(folder)
+            keep_noted(folder)
             no_codex_outside(folder, folders)
             return
         if say:
@@ -280,7 +287,7 @@ def clean(folder, folders=None, say=None):
         raise NotClean("something of an earlier turn doesn't end: " + ", ".join(
             [f"process {process}" for process in processes] + ["Apple's service"] * service
             + [f"simulator {device}" for device in booted]))
-    note(folder)
+    keep_noted(folder)
     no_codex_outside(folder, folders)
 
 

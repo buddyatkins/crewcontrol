@@ -271,8 +271,22 @@ class Watching(Programs):
         with mock.patch.object(heavy_run, "processes", lambda: table), \
                 mock.patch.object(seat, "xcrun", lambda *command, **_: ran.append(command)):
             seat.clean(self.folder, folders=[self.folder], say=said.append)
-        self.assertEqual(ran, [])
-        self.assertIn("stays on", said[0])
+            self.assertEqual(ran, [])
+            self.assertIn("stays on", said[0])
+            seat.clean(self.folder, folders=[self.folder])
+            self.assertEqual(seat.noted(self.folder)["devices"], [DEVICE])      # so that a later one can end it
+            del table[1]
+            with self.assertRaises(seat.NotClean):      # the stand-in doesn't really shut it down
+                seat.clean(self.folder, folders=[self.folder])
+        self.assertIn(("simctl", "shutdown", DEVICE), ran)
+
+    def test_a_simulator_that_went_off_leaves_the_list(self):
+        """If it comes on again, it's somebody else's."""
+        self.folder.mkdir()
+        seat.note(self.folder, devices=[DEVICE])
+        with mock.patch.object(heavy_run, "processes", lambda: [(1, 0, "launchd", "launchd"), (6, 1, "Simulator", "Simulator")]):
+            seat.clean(self.folder, folders=[self.folder])
+        self.assertFalse(seat.noted(self.folder).get("devices"))
 
 
 class HeavyRunWithXcode(Programs):
