@@ -24,6 +24,7 @@ test that fails on an overloaded one says little about the code.
 
 import argparse
 import fcntl
+import json
 import os
 import re
 import signal
@@ -40,6 +41,7 @@ SLOTS_DIR = Path.home() / ".crewcontrol" / "heavy"
 SEAT_DIR = Path.home() / ".crewcontrol" / "xcode"
 STOP = (signal.SIGTERM, signal.SIGHUP)
 CORES = os.cpu_count() or 1
+WITHOUT_SEAT = "without the seat"       # local_checks.py looks for it
 BUSY = 8 * CORES        # load average from which a failed test may be the computer's fault
 CALM = 2 * CORES        # what --alone waits for
 SETTLE = 600            # seconds, at most
@@ -98,7 +100,8 @@ def say(what):
 def given_seat(args):
     """The seat that the caller holds and hands on, None without one, and False when the caller doesn't hold it.
     It counts only when the seat is taken, and taken through this very descriptor: a file that somebody else opened
-    can't be locked a second time, and one that nobody locked never waited in the line."""
+    can't be locked a second time, and one that nobody locked never waited in the line. And whoever took it has to have
+    started this run: the holder could let go while this looks, and then anybody's file could be locked."""
     if args.seat_fd is None:
         return None
     try:
@@ -110,9 +113,18 @@ def given_seat(args):
             free.close()
             return False
         fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+        holder = json.loads((args.seat_dir / "seat.lock").read_text())["pid"]
+    except (OSError, ValueError, KeyError, TypeError):
         return False
-    return file
+    return file if holder in callers() else False
+
+
+def callers():
+    """The processes that this one was started by, without the first one of the Mac, which started them all."""
+    parents, found, one = {row[0]: row[1] for row in processes()}, set(), os.getpid()
+    while (one := parents.get(one, 0)) > 1 and one not in found:
+        found.add(one)
+    return found
 
 
 def take_turn(args, profile, stopped):
@@ -186,7 +198,7 @@ def not_allowed(rows, exclusive):
 def without_seat(rows):
     """Why a run that didn't ask for the seat has to stop, or None."""
     found = next((row for row in rows if seat_module().uses_xcode(row)), None)
-    return f"it uses Xcode ({found[2]}) without the seat. Start it again with --xcode" if found else None
+    return f"it uses Xcode ({found[2]}) {WITHOUT_SEAT}. Start it again with --xcode" if found else None
 
 
 def run(command, stopped, loads, exclusive=False, watch=None, strict=False):
@@ -217,7 +229,8 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False):
                 seat_module().record(watch.folder, "queue", "somebody else used Xcode", who=what, stopped=gone)
                 say(f"heavy_run: somebody else used Xcode: {what}. {'Stopped' if gone else 'Only reported'}")
             rows = started_by(child.pid, processes()) if (watched or strict) and code is None else []
-            why = (not_allowed(rows, exclusive) if watched else None) or (without_seat(rows) if strict else None)
+            no_seat = without_seat(rows) if strict else None
+            why = (not_allowed(rows, exclusive) if watched else None) or no_seat
             if why:
                 print(f"heavy_run: stopped, because {why}. Shut down the simulators it left on",
                       file=sys.stderr, flush=True)
@@ -227,7 +240,7 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False):
                     except OSError:
                         pass
                 child.wait()
-                return 2
+                return 75 if no_seat else 2     # 75: local_checks.py takes it for "couldn't run", not for broken code
     except KeyboardInterrupt:       # Ctrl-C reaches the command by itself
         child.terminate()
         child.wait()
@@ -253,11 +266,14 @@ def main(argv=None):
     parser.add_argument("--feature", help="or the whole feature that is reviewed")
     parser.add_argument("--seat-dir", type=Path, default=SEAT_DIR, help=argparse.SUPPRESS)
     parser.add_argument("--seat-fd", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--strict", action="store_true", help=argparse.SUPPRESS)       # from the door, see below
     parser.add_argument("--slots-dir", type=Path, default=SLOTS_DIR, help=argparse.SUPPRESS)
     parser.add_argument("--busy", type=float, default=BUSY, help=argparse.SUPPRESS)
     parser.add_argument("--settle", type=float, default=SETTLE, help=argparse.SUPPRESS)
     parser.add_argument("command", nargs="+", help="put -- before the command")
     args = parser.parse_args(argv)
+    if args.xcode and args.seat_fd is not None:
+        parser.error("--xcode asks for the seat, and --seat-fd brings it")      # it would wait for itself
     args.exclusive = args.exclusive or args.xcode
     try:
         profile = crewcontrol.load_profile(args.profile)
@@ -276,7 +292,7 @@ def main(argv=None):
     given = given_seat(args)
     if given is False:
         print("error: that isn't the seat for Xcode", file=sys.stderr)
-        return 2
+        return 75
     stopped = []
     for number in STOP:
         signal.signal(number, lambda number, _frame: stopped.append(number))
@@ -294,7 +310,7 @@ def main(argv=None):
     watch = seat_module().Watch(args.seat_dir, []) if seat or given else None
     try:
         code = run(args.command, stopped, loads, args.exclusive, watch,
-                   not watch and (from_door or (args.seat_dir / "on").exists()))
+                   not watch and (from_door or args.strict or (args.seat_dir / "on").exists()))
     except OSError as error:
         print(f"error: can't run {args.command[0]} ({error.strerror})", file=sys.stderr)
         return 127

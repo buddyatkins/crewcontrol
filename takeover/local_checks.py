@@ -438,6 +438,9 @@ def machine_problem(code, output):
     """Why a failed command says nothing about the code, or None."""
     if TOO_LONG in output:
         return "a command ran over the time limit (checks.minutes in facts.json)"
+    if code == 75 and heavy_run.WITHOUT_SEAT in output:
+        return ("a command used Xcode without the seat, though facts.json says that this side needs none. Correct "
+                "`xcode` in checks.sides")
     if code == 75:
         return "the check said it can't run right now (exit 75)"
     if code in (126, 127):
@@ -499,21 +502,24 @@ def latest(record, tree, enough, quality):
     return same[-1] if same else {}
 
 
-def let_it_merge(repository, record, number, tip, seconds, stopped):
-    """Wait while another pull request that just passed on this same base is still to be merged into it.
-    Returns whether it waited."""
-    said = False
-    while not stopped:
-        now = datetime.now(timezone.utc)
-        other = next((entry["pr"] for entry in runs(record)
-                      if entry.get("result") == "success" and entry.get("base") == tip and entry.get("pr") != number
-                      and (now - datetime.fromisoformat(entry["at"])).total_seconds() < seconds), None)
-        if other is None:
-            return said
+def about_to_be_merged(repository, record, number, tip, seconds):
+    """Another pull request that just passed on this same base and is still to be merged into it, or None."""
+    now = datetime.now(timezone.utc)
+    other = next((entry["pr"] for entry in runs(record)
+                  if entry.get("result") == "success" and entry.get("base") == tip and entry.get("pr") != number
+                  and (now - datetime.fromisoformat(entry["at"])).total_seconds() < seconds), None)
+    if other is not None:
         try:
             pull_request(repository, other)
         except (Refused, NotRun):       # merged or closed; or GitHub is away, which the run itself will notice
-            return said
+            return None
+    return other
+
+
+def let_it_merge(repository, record, number, tip, seconds, stopped):
+    """Wait while another pull request is about to be merged. Returns whether it waited."""
+    said = False
+    while not stopped and (other := about_to_be_merged(repository, record, number, tip, seconds)) is not None:
         if not said:
             print(f"Waiting: pull request {other} just passed and is about to be merged", file=sys.stderr, flush=True)
             said = True
@@ -522,7 +528,7 @@ def let_it_merge(repository, record, number, tip, seconds, stopped):
 
 
 def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=heavy_run.SETTLE, merge_wait=MERGE_WAIT,
-          seat_dir=heavy_run.SEAT_DIR):
+          seat_dir=heavy_run.SEAT_DIR, from_door=False):
     """Returns (exit code, the sentence to end with)."""
     repository, profile, limits, branches, whole, sides, exclusive, variables, minutes, xcode = settings(folder)
     quality = json.loads(json.dumps(asdict(limits)))
@@ -616,13 +622,18 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
         env = {key: value for key, value in os.environ.items()
                if key in PASSED_ON or key in variables or key.startswith("LC_")}
         env["CI"] = "1"
-        asked, failed, over = time.monotonic(), None, False
+        asked, failed, over, newest_tip = time.monotonic(), None, False, tip
         while not over:
             with_seat = seat_needed
+            if with_seat:       # nobody waits for a merge with the seat in hand
+                let_it_merge(repository, record, number, newest_tip, merge_wait, stopped)
             with turns(with_seat) as (seat, app_lock):
                 if seat or app_lock:        # it may have waited long: other work can have landed, or the same code can have run
                     newest = look()
-                    if let_it_merge(repository, record, number, newest[2], merge_wait, stopped):
+                    if seat and about_to_be_merged(repository, record, number, newest[2], merge_wait):
+                        newest_tip = newest[2]
+                        continue        # it passed while this waited in line: let go of everything, and wait above
+                    if not seat and let_it_merge(repository, record, number, newest[2], merge_wait, stopped):
                         newest = look()
                     if newest[0] != head:
                         raise NotRun("The pull request moved while this waited its turn. If the new version is ready, run this again")
@@ -637,6 +648,7 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
                         continue        # what landed meanwhile changed what has to run: begin again, the seat first
                 waited = round(time.monotonic() - asked, 1)
                 options = ["--busy", str(busy), "--settle", str(settle), "--seat-dir", str(seat_dir)]
+                options += ["--strict"] * from_door
                 if seat:
                     options += ["--seat-fd", str(seat.fileno())]
                 if latest(record, tree, (commands, whole), quality).get("result") == "overloaded":
@@ -698,11 +710,10 @@ def main(argv=None):
 
     stopped = []
     before = {number: signal.signal(number, lambda number, _frame: stopped.append(number)) for number in STOP}
-    if door:
-        door.follow_the_door()
+    from_door = bool(door and door.follow_the_door())
     try:
         code, sentence = check(args.folder.expanduser().resolve(), args.pr, args.again, args.dry_run, stopped,
-                               args.busy, args.settle, args.merge_wait, args.seat_dir)
+                               args.busy, args.settle, args.merge_wait, args.seat_dir, from_door)
     except Refused as error:
         code, sentence = 2, f"Refused: {error}."
     except (NotRun, SaveError, OSError) as error:

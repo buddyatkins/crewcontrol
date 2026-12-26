@@ -193,7 +193,7 @@ class Door(WithDoor):
         started = time.monotonic()
         run = self.queue(command=("/bin/bash", "-c", "./xcodebuild build"))
         _, err = run.communicate(timeout=30)
-        self.assertEqual(run.returncode, 2)
+        self.assertEqual(run.returncode, 75)
         self.assertIn("--xcode", err)
         self.assertLess(time.monotonic() - started, 6)
 

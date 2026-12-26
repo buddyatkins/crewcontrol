@@ -1,15 +1,18 @@
 """The seat asks the ledger, takes itself from a caller that has it, and keeps a record (D-081, D-082)."""
 
+import argparse
 import json
 import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from tests import test_xcode_mark
 from tests import test_xcode_seat
 from tests.test_xcode_seat import PATHS, PROFILE, ROOT
 
+import heavy_run  # noqa: E402
 import door  # noqa: E402
 import seat  # noqa: E402
 
@@ -37,13 +40,31 @@ class TheQueue(test_xcode_seat.Programs):
             done = self.run_it(*given, pass_fds=[mine.fileno()], command=("/bin/bash", "-c", f"{' '.join(build)} & sleep 5; kill $!"))
             self.assertEqual(done.returncode, 0, done.stderr)               # it may build
             with open(self.home / "other", "a") as other:
-                self.assertEqual(self.run_it("--seat-fd", str(other.fileno()), pass_fds=[other.fileno()]).returncode, 2)
+                self.assertEqual(self.run_it("--seat-fd", str(other.fileno()), pass_fds=[other.fileno()]).returncode, 75)
             with open(self.folder / "seat.lock", "a") as another:            # the right file, but not the holder's
-                self.assertEqual(self.run_it("--seat-fd", str(another.fileno()), pass_fds=[another.fileno()]).returncode, 2)
+                self.assertEqual(self.run_it("--seat-fd", str(another.fileno()), pass_fds=[another.fileno()]).returncode, 75)
         with open(self.folder / "seat.lock", "a") as free:                  # nobody holds it, so nobody hands it on
-            self.assertEqual(self.run_it("--seat-fd", str(free.fileno()), pass_fds=[free.fileno()]).returncode, 2)
-        self.assertEqual(self.run_it("--seat-fd", "77").returncode, 2)
-        self.assertEqual(self.run_it(command=("/bin/bash", "-c", f"{' '.join(build)}; true")).returncode, 2)      # without it, nobody
+            self.assertEqual(self.run_it("--seat-fd", str(free.fileno()), pass_fds=[free.fileno()]).returncode, 75)
+        self.assertEqual(self.run_it("--seat-fd", "77").returncode, 75)
+        self.assertEqual(self.run_it(command=("/bin/bash", "-c", f"{' '.join(build)}; true")).returncode, 75)      # without it, nobody
+
+    def test_a_holder_that_lets_go_in_between_hands_nothing_on(self):
+        """The seat is free by the time this looks a second time, so an own open file could be locked."""
+        self.folder.mkdir()
+        seat.take(self.folder, "somebody else").close()
+        path = self.folder / "seat.lock"
+        for holder in (1, 0, "x"):      # nobody that started this
+            path.write_text(json.dumps({"pid": holder}))
+            mine = os.open(path, os.O_RDWR | os.O_APPEND)
+            args = argparse.Namespace(seat_fd=mine, seat_dir=self.folder)
+            with mock.patch.object(heavy_run, "take", lambda path: None):
+                self.assertIs(heavy_run.given_seat(args), False, holder)
+
+    def test_asking_for_the_seat_and_bringing_it_is_refused(self):
+        self.folder.mkdir()
+        with seat.take(self.folder, "a full check") as mine:
+            done = self.run_it("--xcode", "--seat-fd", str(mine.fileno()), pass_fds=[mine.fileno()])
+        self.assertEqual(done.returncode, 2, done.stderr)
 
     def test_a_ticket_is_looked_up_before_anybody_waits(self):
         place = test_xcode_mark.Marks()

@@ -329,7 +329,7 @@ class HeavyRunWithXcode(Programs):
         runs = [self.run_it(command=script), self.run_it(command=(*script, heavy_run.FULL_CHECK))]
         for run in runs:
             code, said = self.finished(run)
-            self.assertEqual(code, 2)
+            self.assertEqual(code, 75)      # it says nothing about the code
             self.assertIn("--xcode", said)
         self.assertEqual(self.finished(self.run_it(command=("sleep", "3")))[0], 0)
 
