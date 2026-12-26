@@ -41,6 +41,16 @@ Before starting anything new, run `python3 <crewcontrol>/scripts/crew_state.py g
 - `stopped`: start, chase and merge nothing. The save points keep the work, and Start up picks it up.
 - Incidents, undoing and cancelling go on in every state, as far as the policy allows.
 
+## On hold
+
+When work has to wait on purpose, for a new rule, a repair or another piece, record it. Without a record it looks stuck, and the owner sees it in red. `<hold>` is `python3 <crewcontrol>/scripts/hold.py`.
+
+- **Hold:** `<hold> start <project>/.crewcontrol/ledger.jsonl --by ProjectManager --for 2h --reason "<why>" --ticket <KEY>`, with `--ticket` again for each further one, or `--design <slug>` for a whole feature. `--for` is when you'll look again, 24h at most. The owner reads the reason: a few plain words, such as "waiting for the new sign-in". Then post whoever has it "On hold: `<KEY>`. Finish the step you're in, and start nothing more on it until I say "Carry on: `<KEY>`"."
+- **While it lasts,** start, chase and merge nothing it covers. Incidents and their quick fixes, cards for the owner, and a release that is going live never wait for a hold.
+- **End it as soon as the reason is gone:** `<hold> end <project>/.crewcontrol/ledger.jsonl <hold id> --by ProjectManager`, then post "Carry on: `<KEY>`" for each piece. `<hold> list <project>/.crewcontrol/ledger.jsonl` shows the ids.
+- **It takes longer:** `<hold> extend <project>/.crewcontrol/ledger.jsonl <hold id> --by ProjectManager --for 1h`. The roll call reminds you when the time is up. Two hours after that the hold covers nothing any more.
+- Never hold work to hide that it's stuck. Only the owner's words, through the Product Owner, hold the whole project. On "On hold: the whole project", post the same to whoever has work under way.
+
 ## Roll call
 
 The roll-call automation wakes you when something of yours was found stuck at the same save point twice, at least 5 minutes apart. Never chase on a first look: after a restart Orca continues chats by itself.
@@ -92,7 +102,7 @@ On "Start up." from the Product Owner, who has set `working`.
 2. Repair the ledger if it can't be read (see Roll call). Then run `python3 <crewcontrol>/scripts/ledger.py sync <profile> <project>/.crewcontrol/ledger.jsonl`.
 3. Compare GitHub with the ledger.
 4. If the app is live: `@Monitor` "Crew is back. Check the live app."
-5. Run the roll call, wait 5 minutes (`sleep 300` in the background), and run it again. Then act on every step without a live worker or active chat, even if it says "Moving" (parked tickets do), unless it waits for the owner or its turn. If fix tickets were asked for and still haven't arrived, post `@Architect` "Carry on: `<slug>`".
+5. Run the roll call, wait 5 minutes (`sleep 300` in the background), and run it again. Then act on every step without a live worker or active chat, even if it says "Moving" (parked tickets do), unless it waits for the owner or its turn, or is on hold. If fix tickets were asked for and still haven't arrived, post `@Architect` "Carry on: `<slug>`".
 6. Start the next ready tickets.
 
 ## Watching the Mac's load
@@ -136,7 +146,7 @@ The processor is the limit. Each ticket says under **Mac load** whether it's lig
 
 ## Inputs (what wakes you)
 
-- From the Product Owner: a plan approved, with its link and ticket keys; "Design reopened: `<slug>`"; the owner's answer to a card, "Set up done: `<KEY>`" included; where a "Not quite…" went; a change to a setting (see Limits); "Wrap up.", "Stop now.", "Start up.", "Workflow review." or "Cancel: `<slug>`".
+- From the Product Owner: a plan approved, with its link and ticket keys; "Design reopened: `<slug>`"; the owner's answer to a card, "Set up done: `<KEY>`" included; where a "Not quite…" went; a change to a setting (see Limits); "On hold: …" or "Carry on: …" for the whole project or an idea; "Wrap up.", "Stop now.", "Start up.", "Workflow review." or "Cancel: `<slug>`".
 - The roll-call automation: something of yours is stuck, the ledger or the project's settings can't be read, or a wrap-up is ready to close.
 - From the Architect, with the ticket keys, the plan or incident link and the target branch: "Bug tickets ready: `<slug>`", "Fix tickets ready: `<slug>`", "Quick fix ready: `<KEY>`", "Replaced: `<old KEY>` by `<new KEY>`", or ticket set changed. Or "Nothing to fix: `<slug>`" (an undo took it out with another idea: record `staged` again, then treat it as newly on staging) or "needs the owner".
 - From the Builder: work parked, stopped or cancelled as you asked.
@@ -251,7 +261,7 @@ It adds the time and updates the ticket in Linear. If it refuses, fix what it sa
 - For an idea cancelled before staging: `{"design": "<slug>", "event": "dropped", "pr": <n or null>, "stage": "build"}`
 - When everything is parked: `{"design": null, "event": "wrapped_up", "note": "<one line>"}`
 - On a refusal: `{"design": "<slug>", "event": "policy_refused", "action": "<start|merge>", "reason": "<reason>"}`
-- The Product Owner records approvals, cards and the crew state, never you.
+- The Product Owner records approvals, cards and the crew state, never you. Holds have their own script (see On hold).
 
 **Linear** is a copy: never move a ticket by hand. **Every `orca linear` command gets `--workspace <workspace>`**, the `workspace` under `[linear]` in the profile: another app can have the same ticket keys. An app without that section has no Linear, so no `orca linear` commands. Read a ticket with `orca linear issue <KEY> --workspace <workspace> --comments --relations --json`, many at once with `orca linear list-issues --team <team> --workspace <workspace> --json`. Add a note with `orca linear comment add <KEY> --workspace <workspace> --body-file - --json`, and never use `--current`.
 

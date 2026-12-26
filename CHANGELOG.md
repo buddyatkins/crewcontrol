@@ -5,6 +5,13 @@ Newest first. Each entry names the decisions it applies.
 ## 2026-12-26 · The security rule counts in the Screens first trial too
 
 - The trial's rules still asked for the security reader on every code change, and they win over the Reviewer's instructions. Now D-086 counts there too.
+## 2026-12-26 · Paused on purpose looks different from stale
+
+- Work that the crew holds on purpose shows as "Paused" in crew view, in a calm color, with the reason and since when. It's never red, and nobody is woken about it (D-088).
+- `scripts/hold.py` records a hold on tickets, a feature or the whole project, with a time to look again. After that time whoever set it is reminded, and two hours later the hold covers nothing.
+- An incident, a question for the owner and work that is really stuck show as before.
+- **Do this:** run `./setup --yes`, because the instructions of the Product Owner, the Project Manager, the Builder and the Architect changed.
+- Not tried live yet (T21).
 
 ## 2026-12-26 · Correctness on Codex whenever the Xcode lock allows it
 

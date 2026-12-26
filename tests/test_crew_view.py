@@ -304,6 +304,7 @@ class RollCall(ModelCase):
             picture, readings = sample.picture_of(one, now, memory), one.readings()
             rows = roll_call.roll_call([*readings["ledger"]], readings["github"], readings["orca"]["workers"],
                                        cc.parse_profile(one.profile), datetime.fromtimestamp(now, timezone.utc))
+            rows = [r for r in rows if r["step"] != "hold"]        # a reminder for whoever set it, no work of its own
             with self.subTest(name):
                 steps = {t["id"]: t["step"] for t in picture["live"]}
                 self.assertEqual(steps, {r["ticket"]: r["step"] for r in rows if r["ticket"] and not r["finished"]
