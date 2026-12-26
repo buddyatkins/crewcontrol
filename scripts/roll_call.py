@@ -380,6 +380,7 @@ class RollCall:
         self.recorded = {ledger.whole(e.get("pr")) for e in events
                          if e["event"] in ("merged", "staged", "released", "hotfix_released")}
         self.open_prs, self.merged_prs = self.match_pull_requests()
+        self.set_up_only = ledger.set_up_only(events)
 
     # ---- finding things
 
@@ -815,6 +816,8 @@ class RollCall:
                  or e["event"] == "merged" and e.get("into") == production]
         whole_pr = next((p for p in (self.github or {}).get("prs", ()) if p["open"] and p["base"] == staging
                          and p["head_branch"] == feature), None)
+        if idea.slug in self.set_up_only and not whole_pr and not self.shown_on_github(idea, feature, tickets):
+            return self.set_up_done(idea, lines, row)
         text, extra = f"Open the pull request from {feature} into {staging}, record `review_requested`, then ask the " \
                       "Reviewer for the integration verdict", {}
         if whole_pr:
@@ -839,6 +842,54 @@ class RollCall:
                 extra |= {"patience": REVIEW_FOR, "running": bool(worker) and worker["liveness"] == "live",
                           "at_work": at_work(self.workers_on(None, number=number))}
         return row("ready_for_staging", PM, text, since=done, wait=self.staging_taken(idea), also=freed, **extra)
+
+    def shown_on_github(self, idea, feature, tickets):
+        """A pull request of one of its tickets, or any other into its branch, that the ledger lacks. One that was closed
+        without merging brings nothing."""
+        return any(t["ticket"] in self.open_prs or t["ticket"] in self.merged_prs for t in tickets) \
+            or any(p["open"] and p["base"] == feature for p in (self.github or {}).get("prs", ())) \
+            or any(p["base"] == feature and p["number"] not in self.recorded
+                   and (idea.release is None or self.after(p["merged_at"], idea.release))
+                   for p in (self.github or {}).get("merged", ()))
+
+    def set_up_done(self, idea, lines, row):
+        """All it had was set-up work, and that's done. It's over, unless something is missing or a card of it still waits."""
+        def its_own(sent):
+            return sent.get("design") == idea.slug and not sent.get("ticket")
+
+        def any_of_it(sent):        # a finished ticket has no row left to show its card
+            return sent.get("design") == idea.slug or self.board.tickets.get(sent.get("ticket"), {}).get("design") == idea.slug
+        how, live = self.set_up_only[idea.slug]
+        since = idea.entered if how == "no_tickets" else max((i for i, e in lines if e["event"] == "ticket_done"), default=idea.entered)
+        text = {"no_tickets": "The plan is approved but has no tickets. Ask the Architect to create them",
+                "cancelled": "Its set-up work is done, but the rest was cancelled and nothing took its place. Ask the Architect "
+                             "what does, or the Product Owner whether the idea is dropped. If a ticket replaces it, record "
+                             "`ticket_cancelled` for the old one again, with the reason \"replaced by <KEY>\"",
+                "done": "Its set-up work is done, and nothing of it goes to staging. Only a card of it is still open: ask the "
+                        "Product Owner to remind the owner"}[how]
+        left = row("building", PM, text, since=since, cards=False)
+        for mine in (its_own, any_of_it):
+            if mine is any_of_it and not any(map(mine, self.open_cards)):
+                continue            # its answers show on the ticket's own row
+            made = self.with_cards(left | {"nudges": 0}, lines, mine)
+            if made["wait"] or made["asked"] or made["step"] == ledger.ANSWERED:
+                return self.with_cards(left, lines, mine)
+        if how != "done":
+            return self.with_cards(left, lines, its_own)
+        if live and not self.watched(idea):
+            return row("released", "Monitor", f"Ask the Monitor to restart the watch of {idea.sha}", since=since,
+                       patience=timedelta(minutes=self.profile.watch_minutes + self.profile.stall_minutes))
+        if live and not idea.announced:
+            return row("announcing", PM, "Send the Product Owner the It's live card. It records `live_announced`", since=since)
+        if idea.more:
+            return row("next_milestone", PO, "Record `next_milestone` and ask the Architect", PO, since=since)
+        return row("live" if live else "finished", None, None, None, since=since, cards=False)
+
+    def watched(self, idea):
+        """Did its last release, or a later one, come through its watch?"""
+        later = list(enumerate(self.events))[idea.release:]
+        good = {reader.full_sha(e.get("sha")) for _, e in later if e["event"] in ("released", "hotfix_released")}
+        return any(e["event"] == "all_clear" and reader.full_sha(e.get("sha")) in good for _, e in later)
 
     def quick_fix(self, idea, tickets, alone):
         """Its own row, beside whatever else the idea is at. alone: there's nothing else."""
