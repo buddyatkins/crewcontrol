@@ -364,6 +364,7 @@ class Turn:
         def look():
             """(the whole answer, the app's own scheme in it)"""
             said = self.helper.tool("XcodeListSchemes", 60)
+            self.log("the list of schemes", answer=json.dumps(said)[:4000])
             found = [one for one in said.get("schemes") or [] if one.get("name") == wanted]
             if len(found) > 1:      # a package has one with the same name
                 found = [one for one in found if Path(str(one.get("containerName"))).stem == project]
