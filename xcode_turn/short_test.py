@@ -523,7 +523,7 @@ class Beside(threading.Thread):
 def busiest(count=5):
     """The programs of the whole Mac that use the most of its processors now. Those with the same name count as one."""
     used = {}
-    for line in said_by("/bin/ps", "-Awwo", "pcpu=,ucomm=", seconds=20).splitlines():
+    for line in said_by("/bin/ps", "-Awwo", "pcpu=,ucomm=", seconds=2).splitlines():
         with contextlib.suppress(ValueError):
             share, name = line.split(None, 1)
             one = used.setdefault(name.strip(), [0, 0])
