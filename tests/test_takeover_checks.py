@@ -708,6 +708,21 @@ class LocalChecksTest(unittest.TestCase):
         self.assertIn("without the seat", out)
         self.assertIn("`checks.xcode`", out)        # an app without the new words has that one wrong
 
+    @unittest.skipUnless(Path("/usr/bin/sandbox-exec").exists(), "needs macOS")
+    def test_inside_the_fence_a_failed_test_is_failed_and_a_refusal_is_not(self):
+        options = self.seat()
+        self.seat_folder.mkdir()
+        (self.seat_folder / "marks").touch()
+        (self.home / f"crew-xcrun-{os.getuid()}{str(self.home).replace('/', '-')}").touch()     # or the fence looks for Xcode's tools
+        refused = "/usr/bin/sandbox-exec -p '(version 1)(allow default)' true"
+        for check, state in (("echo '1 failed'; false", "failure"), (refused, "pending"), ("/bin/launchctl version | cat", "pending"),
+                             (f"{refused}; seq 5000; echo '1 failed'; exit 2", "pending"), ("true", "success")):
+            self.facts(check)
+            code, out = self.run_checks(*options, "--again", TMPDIR=str(self.home))
+            self.assertEqual((self.states()[-1], code), (state, int(state != "success")), out)
+            self.assertEqual("fence" in out, state == "pending", out)
+            self.assertEqual(heavy_run.INSIDE_FENCE in self.log(), state != "success")
+
     @unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in")
     def test_a_check_through_the_door_is_held_to_the_seat_before_it_is_switched_on(self):
         self.stand_in()

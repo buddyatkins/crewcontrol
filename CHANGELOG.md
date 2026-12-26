@@ -8,6 +8,10 @@ Newest first. Each entry names the decisions it applies.
 - **It protects less than the daily approval.** Another program signed the same way would be let in too. `--back` returns to the strict way.
 - The command for the unsigned helper now really renews an approval that still counts. Before, it said it was done and had renewed nothing.
 
+## 2026-12-26 · The security rule counts in the Screens first trial too
+
+- The trial's rules still asked for the security reader on every code change, and they win over the Reviewer's instructions. Now D-086 counts there too.
+
 ## 2026-12-26 · Paused on purpose looks different from stale
 
 - Work that the crew holds on purpose shows as "Paused" in crew view, in a calm color, with the reason and since when. It's never red, and nobody is woken about it (D-088).

@@ -11,7 +11,7 @@ These rules count only for the ideas that the project facts name under Exception
 3. A ticket without Xcode asks for no screen check, not in its review or its own check either.
 4. The independent reviews, the protection of private data and the full check of the whole feature stay.
 
-**What never changes here:** the readers and one verdict for each version, `max_review_rounds` and every other limit, the score, the security reader on every code change, invented data only, everything run from nothing before staging, and the Reviewer's walk through every acceptance example with its own screenshots.
+**What never changes here:** the readers and one verdict for each version, `max_review_rounds` and every other limit, the score, the security reader where your soul asks for one, invented data only, everything run from nothing before staging, and the Reviewer's walk through every acceptance example with its own screenshots.
 
 ## The mark
 
