@@ -63,7 +63,8 @@ Write `<takeover>/report.md`: one page they can answer from, the most important 
 5. **The first feature,** and why that one.
 6. **What `finish` adds.** Run `python3 takeover/take_over.py finish <app>` for it: without `--yes` it only shows it. Say what a new branch sets off at the host. If that could put something online or reach live data, it has to be sorted out before `finish`. So does a hook in the app's agent settings that pushes, merges or publishes by itself: the block list doesn't stop a hook, and the crew's workers would set it off. It has to be out of production first.
 7. **What the first milestone sets up** ([set-up.md](set-up.md)): the checks, and for a hosted app a practice copy, with its monthly cost. For a live app: the crew releases nothing until backups and a way back are proven, and until then problems in the live app stay theirs.
-8. **Questions only they can answer,** each with your recommendation. A few. Those that belong to a later feature wait until its turn.
+8. **Optional parts that fit,** from [components](../components/README.md), with your recommendation. After `finish`, record their answers and set the parts up as in [the Product Owner's steps](../bots/product-owner/components.md).
+9. **Questions only they can answer,** each with your recommendation. A few. Those that belong to a later feature wait until its turn.
 
 **Choosing the first feature.** Small, visible, wanted, and finished in one go. Nothing with sign-in, payments, stored data or messages to people. If the app doesn't build or start today, the first feature is "It builds and runs again", with a slug such as `builds-again`. Put the slug in `facts.json` as `first_feature`, the same as in `features.json` if it's there.
 

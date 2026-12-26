@@ -1,0 +1,6 @@
+title = "See a rough page early"
+offer = "Instead of waiting until a feature is finished, you see a rough version of its page early, with made-up content, and again as it gets better. You don't have to approve anything on the way."
+fits = "The app has screens, and an idea adds or clearly changes one. Most useful when the owner waits long for something to look at."
+needs_one_of = ["browser", "apple"]
+signs = ["*.html", "*.jsx", "*.tsx", "*.vue", "*.svelte", "*.astro", "*.erb", "*.blade.php", "*.xcodeproj/*", "*.storyboard", "AndroidManifest.xml", "*/AndroidManifest.xml", "pubspec.yaml", "*/pubspec.yaml"]
+ideas = true

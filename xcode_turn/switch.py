@@ -40,6 +40,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "xcode_turn")]
 import allowed  # noqa: E402
 import claude_agents  # noqa: E402
 import codex_agents  # noqa: E402
+import components  # noqa: E402
 import crewcontrol  # noqa: E402
 import door  # noqa: E402
 import heavy_run  # noqa: E402
@@ -54,7 +55,9 @@ LAUNCHCTL, CLAUDE = ["/bin/launchctl"], ["claude"]
 FOLLOWS = 5         # seconds. A running chat read its changed settings within 3 (measured)
 OPENS = "ProductOwner"      # it opens crew view, and builds nothing
 STOP = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-LINE = "`--xcode --ticket <KEY>` instead of `--exclusive`"      # in worker.md and the Reviewer's instructions
+LINE = "`--xcode --ticket <KEY>` instead of `--exclusive`"      # in the rules that workers and the Reviewer read
+PART = "one-xcode"
+RULES = f"components/{PART}/rules.md"
 REFUSED = re.compile(r"(?i)not permitted|can't exec|couldn't spawn")
 NEVER = {"plain": "xcodebuild -version", "through xcrun": "xcrun xcodebuild -version", "simulators": "xcrun simctl help",
          "Apple's connection": "xcrun mcpbridge --help", "Apple's service": "xcrun mcp-server --help",
@@ -130,6 +133,18 @@ def lists(profile, inside, its_bots):
             [folder for name, folder in its_bots.items() if name == OPENS])
 
 
+def not_chosen(app, profile):
+    """Without the part in the app's facts, no worker would read the rules for the seat."""
+    try:
+        known = components.answers_in((app / ".crewcontrol" / "project.md").read_text()).get(PART)
+    except (OSError, ValueError) as error:
+        return [f"the app's project.md can't be read ({error})"]
+    if known and known.answer in ("agreed", "on"):
+        return []
+    return [f"the app's facts don't have the part {PART}. After the owner's yes, run scripts/components.py set {profile} "
+            f"{PART} agreed"]
+
+
 def in_the_way(profile, inside, its_bots, codex_is_fenced):
     """[what has to be done first], in the order of D-082 and D-083."""
     found, app, loaded = [], projects.folder_of(profile), crewcontrol.load_profile(profile, xcode_lock=True)
@@ -150,9 +165,9 @@ def in_the_way(profile, inside, its_bots, codex_is_fenced):
         state = install_bots.state_of(name, its_bots)
         if state != "up to date":
             found.append(f"{name}: {state}. Run ./setup --yes first")
-    for path in ("bots/shared/worker.md", "bots/reviewer/SOUL.md"):
-        if LINE not in (ROOT / path).read_text():
-            found.append(f"{path} doesn't tell about --xcode")
+    if LINE not in (ROOT / RULES).read_text():
+        found.append(f"{RULES} doesn't tell about --xcode")
+    found += not_chosen(app, profile)
     models = {**loaded.models, **{f"builder_workers.{size}": model for size, model in loaded.builder_workers.items()}}
     roles = sorted(role for role, model in models.items() if model.agent == "codex")
     if roles and not codex_is_fenced:

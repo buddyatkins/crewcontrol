@@ -1,0 +1,4 @@
+title = "Looking at a website"
+offer = "The crew opens your website in a browser while it builds, looks at it on a phone, a tablet and a computer, and can show you pictures. There's nothing for you to install."
+fits = "The app has pages that people open in a browser."
+signs = ["*.html", "*.htm", "*.jsx", "*.tsx", "*.vue", "*.svelte", "*.astro", "*.erb", "*.blade.php", "*.cshtml", "*.jinja", "*.jinja2", "*.j2"]

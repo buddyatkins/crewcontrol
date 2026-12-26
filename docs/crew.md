@@ -55,10 +55,11 @@ The bots find each other by these names, so don't change them.
 | | ProjectManager | The private copy is checked, all clear, an incident, or the test account is signed out |
 | | Architect | What broke and needs a fix |
 
-Two more, for every bot:
+Three more, for every bot:
 
 - **A serious security problem** goes straight to the ProductOwner, who tells you at once.
 - **A refusal by the crew's own rules** goes to the ProjectManager. Nobody works around it.
+- **An optional part that would help the app,** such as early pictures, goes to the ProductOwner, who asks you. Once it's on, the ProductOwner tells the Architect and the ProjectManager, and the ProjectManager tells the rest.
 
 ## The path of an idea
 

@@ -237,6 +237,10 @@ class Turn:
     def begin(self, line, stopped, tell, **whose):
         """Wait for the seat, make sure nothing is left of the turn before, and connect. False when stopped."""
         def take():
+            why = build_helper.problem(self.copy)
+            if why:
+                raise Refused(f"{why}, so Xcode stays closed. The Project Manager brings this to the Product Owner, who asks "
+                              "the owner")
             try:
                 return Helper(self.copy.helper)
             except SeatTaken:
