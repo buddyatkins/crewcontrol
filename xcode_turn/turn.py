@@ -153,18 +153,22 @@ def build_files(project):
 
 
 def packages_missing(project):
-    """The packages the project names that aren't there yet. Nothing when it names none."""
+    """The packages the project names that aren't there yet, or only in another version. Nothing when it names none."""
     try:
         pins = json.loads((Path(project) / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved").read_text())["pins"]
-        wanted = {pin["identity"] for pin in pins if pin.get("kind", "remoteSourceControl") != "registry"}
+        wanted = {pin["identity"]: (pin.get("state") or {}).get("revision") for pin in pins
+                  if pin.get("kind", "remoteSourceControl") != "registry"}
     except (OSError, ValueError, LookupError, TypeError):
         return set()
     packages, there = (build_files(project) or Path("/nowhere")) / "SourcePackages", set()
     with suppress(OSError, ValueError, LookupError, TypeError):
         for one in json.loads((packages / "workspace-state.json").read_text())["object"]["dependencies"]:
-            if (packages / "checkouts" / one["subpath"] / "Package.swift").is_file():
-                there.add(one["packageRef"]["identity"])
-    return wanted - there
+            name = one["packageRef"]["identity"]
+            has = ((one.get("state") or {}).get("checkoutState") or {}).get("revision")
+            other = has and wanted.get(name) and has != wanted[name]
+            if not other and (packages / "checkouts" / one["subpath"] / "Package.swift").is_file():
+                there.add(name)
+    return set(wanted) - there
 
 
 # which device was it?

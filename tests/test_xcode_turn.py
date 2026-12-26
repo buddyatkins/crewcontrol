@@ -545,6 +545,12 @@ class FirstBuild(unittest.TestCase):
             (packages / "checkouts" / name).mkdir(parents=True)
             (packages / "checkouts" / name / "Package.swift").write_text("x")
             self.assertEqual(turn.packages_missing(project), missing)
+        resolved.write_text(json.dumps({"pins": [{"identity": "a", "state": {"revision": "2"}}, {"identity": "b"}]}))
+        for revision, missing in (("1", {"a"}), ("2", set())):      # a commit that only raises a version
+            (packages / "workspace-state.json").write_text(json.dumps({"object": {"dependencies": [
+                {"packageRef": {"identity": one}, "subpath": one, "state": {"checkoutState": {"revision": revision}}}
+                for one in ("a", "b")]}}))
+            self.assertEqual(turn.packages_missing(project), missing)
         shutil.rmtree(packages / "checkouts/a")
         one = self.one([None])
         with mock.patch.object(turn, "READY", 30), mock.patch.object(turn, "QUIET_FOR", 0.1):
