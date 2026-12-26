@@ -261,10 +261,21 @@ class Hub(WithSeat):
             seat.clean(self.folder, [self.folder])
         return polite, [number for number in stopped if number == 40]
 
-    def test_one_that_the_turns_service_opened_is_closed_politely_first(self):
+    def test_one_that_the_turns_service_opened_is_asked_to_quit(self):
         self.assertEqual(self.closing(), ([40], []))
-        self.assertEqual(self.closing(stubborn=True), ([40], [40]))
         self.assertNotIn("hubs", seat.noted(self.folder))
+
+    def test_one_that_doesnt_quit_is_never_forced_and_is_named_as_left(self):
+        with mock.patch.object(seat.os, "kill", side_effect=AssertionError("it was forced")), \
+                self.assertRaisesRegex(seat.NotClean, r"doesn't end: DeviceHub \(process 40\)$"):
+            self.closing(stubborn=True)
+        self.assertEqual(seat.noted(self.folder)["hubs"], [[40, 7, 7]])     # the next clean-up asks again
+
+    def test_quitting_gives_a_program_that_ignores_it_back_alive(self):
+        child = subprocess.Popen(["sleep", "30"])       # no app, so macOS can't ask it to quit
+        self.addCleanup(self.end, child)
+        self.assertEqual(seat.quit_apps([child.pid], patience=0.3), [child.pid])
+        self.assertIsNone(child.poll())
 
     def test_every_other_one_stays(self):
         for what, change in {"it was open before": {"before": True}, "somebody else opened it": {"opener": "ASN:0x0-0x6"},

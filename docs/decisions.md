@@ -1100,7 +1100,7 @@ What it can't do, and the owner accepted: something started outside the fence, t
 
 **One heavy thing after the other.** A turn waits until the load is below 20, for at most 5 minutes. When the app has to be built from nothing, it's built before a simulator of the previews starts, with the same wait between them. A turn's first build that fails is tried once more, because Apple's service may begin before the app's packages are ready. The answer and the report say that there were two tries. The report also says how long all these waits took, because that's their price in real work.
 
-**DeviceHub is closed after a turn,** Apple's window with the simulators, which its service opens by itself. That happens only when macOS says that the turn's own service opened it. One that was open before stays, and so does one while Xcode is open. It's asked to quit first.
+**DeviceHub is closed after a turn,** Apple's window with the simulators, which its service opens by itself. That happens only when macOS says that the turn's own service opened it. One that was open before stays, and so does one while Xcode is open. It's only asked to quit, never forced. While it doesn't quit, it's named as left over and the next turn doesn't begin.
 
 **The watch asks macOS itself what runs.** It used the program `ps`, and on a very busy Mac that alone took up to 12 seconds, so the 5 seconds couldn't be kept. Measured side by side for 150 seconds with first starts of simulators and a load of up to 91: at most 2.0 seconds between two looks, against 5.3 with `ps`. An empty answer from macOS counts as a look that didn't happen, not as a quiet Mac, and without a list no turn begins.
 

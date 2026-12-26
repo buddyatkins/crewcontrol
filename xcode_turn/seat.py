@@ -289,14 +289,14 @@ def note_hub(folder, number):
 
 
 def quit_apps(numbers, patience=5):
-    """Ask them as the menu's Quit does, and only then as stop() does. Gives those that are still there."""
+    """Ask them as the menu's Quit does, and never force them. Gives those that are still there."""
     for number in numbers:
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", QUIT, str(number)], capture_output=True, timeout=10)
     end = time.monotonic() + patience
     while any(map(living, numbers)) and time.monotonic() < end:
         time.sleep(0.1)
-    return stop([number for number in numbers if living(number)])
+    return [number for number in numbers if living(number)]
 
 
 # the previews' simulators that the crew's turns made. They stay, switched off, so each has its slow first start only once
