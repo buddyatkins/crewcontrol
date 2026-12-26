@@ -1,5 +1,8 @@
 """The owner's command that signs the helper, against a pretend Apple. The helper is compiled for real. No real key, no
-keychain, no password and nothing of Xcode is used: `codesign`, `security`, `sudo` and Apple's service are stand-ins."""
+keychain, no password and nothing of Xcode is used: `codesign`, `security`, `sudo` and Apple's service are stand-ins.
+
+What the service does when is taken from its own log on a real Mac (ASKED, LATER, REFUSED below), not from what this code
+expects. The first stand-in asked on connecting. The real one doesn't, so the first real signing failed (D-089)."""
 
 import contextlib
 import dataclasses
@@ -28,6 +31,28 @@ import turn  # noqa: E402
 NAME, OTHER, TEAM = "A" * 40, "B" * 40, "EXAMPLE123"
 IDENTITY = ["APP_PREFIX = local.example"]
 DAY = 24 * 3600
+
+# Apple's own log of Xcode 27.3, `xcrun mcp-server show-logs`, without the times, names and numbers, and without the list of
+# workspaces that Apple's bridge asks for by itself after connecting. The first time that the
+# helper was let in, on 25 December: it connects and lists at once, and the question only comes when it opens the project.
+# The owner answered that one in a window three seconds later, and the opening waited for it.
+ASKED = """connected
+agent access pending (the user is asked when this agent first opens or creates a project)
+agent access permitted (approved by user while connected)
+project access permitted
+tool call: XcodeOpenWorkspace
+tool call: XcodeCloseWorkspace
+disconnected"""
+# Every time after that, 81 times until the next day
+LATER = ASKED.replace("agent access pending (the user is asked when this agent first opens or creates a project)\n", "").replace(
+    "approved by user while connected", "already approved, always allow")
+# Another program that nobody answered, on 26 December at 00:39:52: refused after 1m 1s
+REFUSED = """connected
+agent access pending (the user is asked when this agent first opens or creates a project)
+tool call refused: XcodeOpenWorkspace
+tool call: XcodeOpenWorkspace"""
+# A helper that only connected and went away again, on 26 December at 10:21:30, left no line at all: Apple's bridge answered
+# before the service even ran.
 
 # One program for all of Apple's parts. What it knows is in apple.json, and `mode` lets a test make it misbehave.
 APPLE = '''#!{python}
@@ -60,9 +85,13 @@ def me(data):
     if sha(helper) in data["signed"] and not mode("sees-no-signature"):
         return dict(signed=dict(teamIdentifier={team!r}, signingIdentifier="crewcontrol.xcode-helper"))
     return dict(unsigned=dict(path=helper, sha256=sha(helper)))
-def tell(words, one):
+def tell(words, one=None):
     with open(here + "/log", "a") as file:
-        file.write("x | " + words + " | grant: " + one["id"] + (" | via: y" if "folder" in words else "") + "\\n")
+        file.write("x | " + words + (" | grant: " + one["id"] if one else "") + (" | via: y" if "folder" in words else "") + "\\n")
+def allow(data, one, end):
+    for kind, facts in one["trust"].items():
+        data["agents"].append(dict(id=one["id"], trust={{kind: dict(facts, **end)}}))
+    data["pending"] = []
 def how(end):
     return "always" if not end else "24 hours"
 def same(one, other):
@@ -99,6 +128,14 @@ elif words[0] == "server":
     with known() as data:
         if words[0] == "status":
             pending = [dict(id=one["id"], agent=dict(trust=one["trust"], name="x")) for one in data["pending"]]
+            if mode("names-the-project"):
+                pending = [dict(one, project=here + "/copy/app/E.xcodeproj") for one in pending]
+            if mode("names-another-project"):
+                pending = [dict(one, project="/elsewhere/E.xcodeproj") for one in pending]
+            if mode("asks-in-new-words"):
+                pending = [dict(id=one["id"], kind="x") for one in pending]
+            if mode("hides-the-question"):
+                pending = []
             print(json.dumps(dict(permission=dict(enabled=True, unsafeAlwaysAllowAllAgents=False, permittedAgents=data["agents"],
                                                   permittedFolders=data["folders"], pending=dict(requests=pending)), running=False)))
             sys.exit()
@@ -144,39 +181,78 @@ elif words[0] == "server":
                 end = dict(validUntil=now + 86400)
             if mode("no-end"):
                 end = {{}}
-            for kind, facts in asked[0]["trust"].items():
-                data["agents"].append(dict(id=words[1], trust={{kind: dict(facts, **end)}}))
-            data["pending"] = []
+            if mode("a-day-for-the-helper"):
+                end = dict(expiration=now + 86400)
+            if mode("window-first") and data["windows"] == 0:      # the owner was faster
+                data["windows"] += 1
+                allow(data, asked[0], dict(expiration=now + 86400))
+                sys.exit(1)
+            allow(data, asked[0], end)
 else:       # Apple's connection, started by the helper
     def say(**what):
         print(json.dumps(dict(jsonrpc="2.0", **what)), flush=True)
+    def allowed():
+        with known() as data:
+            mine = me(data)
+            found = [one for one in data["agents"] if same(one["trust"], mine) and counts(one, end_of(one))]
+        return found and found[-1]
+    def let_in():
+        """The service asks when a project is opened, and the opening waits for the answer."""
+        global now
+        began = time.time()
+        while not allowed():
+            now = time.time() - 978307200
+            with known() as data:
+                mine = me(data)
+                if not any(same(one["trust"], mine) for one in data["pending"]):
+                    data["count"] += 1
+                    data["pending"].append(dict(id="R%d" % data["count"], trust=mine))
+                if mode("window") and time.time() > began + 1.5:
+                    allow(data, data["pending"][0], dict(expiration=now + 86400))
+            if time.time() > began + (2 if mode("nobody-answers") else 61):
+                with known() as data:
+                    data["pending"] = []
+                tell("tool call refused: XcodeOpenWorkspace | reason: awaiting user approval")
+                return False
+            if os.getppid() == 1:
+                sys.exit()
+            time.sleep(0.05)
+        return True
+    served = False
     for line in sys.stdin:
         message = json.loads(line)
         if message.get("method") == "initialize":
-            while True:
-                now = time.time() - 978307200
-                with known() as data:
-                    mine = me(data)
-                    allowed = [one for one in data["agents"] if same(one["trust"], mine) and counts(one, end_of(one))]
-                    if allowed:
-                        tell("agent access permitted (already approved, " + ("always allow" if end_of(allowed[-1]) is None and not
-                             mode("log-says-until") else "until 2030-01-01T00:00:00-0500") + ")", allowed[-1])
-                        break
-                    if not any(same(one["trust"], mine) for one in data["pending"]):
-                        data["count"] += 1
-                        data["pending"].append(dict(id="R%d" % data["count"], trust=mine))
-                if os.getppid() == 1:
-                    sys.exit()
-                time.sleep(0.05)
-            say(id=message["id"], result=dict())
+            say(id=message["id"], result=dict())        # the bridge does, whoever connects, and without the service
         elif message.get("method") == "tools/call":
+            tool = message["params"]["name"]
+            before = allowed()
+            if not served:
+                served = True
+                tell("connected")
+                if before:
+                    tell("agent access permitted (already approved, " + ("always allow" if end_of(before) is None and not
+                         mode("log-says-until") else "until 2030-01-01T00:00:00-0500") + ")", before)
+                else:
+                    tell("agent access pending (the user is asked when this agent first opens or creates a project)")
+            if tool == "XcodeOpenWorkspace":
+                if not let_in():
+                    tell("tool call: " + tool)
+                    say(id=message["id"], result=dict(isError=True, content=[dict(type="text", text="awaiting user approval")]))
+                    continue
+                if not before:
+                    tell("agent access permitted (approved by user while connected)")
             with known() as data:
-                closed = not any(counts(one, one.get("expiration")) for one in data["folders"]) \\
+                closed = not any(counts(one, one.get("expiration")) for one in data["folders"]) or mode("opens-nothing") \\
                     or mode("signed-opens-nothing") and "signed" in me(data)
-            if closed and message["params"]["name"] == "XcodeOpenWorkspace":
+            if closed and tool == "XcodeOpenWorkspace":
                 say(id=message["id"], result=dict(isError=True, content=[dict(type="text", text="no")]))
             else:
+                if tool == "XcodeOpenWorkspace":
+                    tell("project access permitted")
+                tell("tool call: " + tool)
                 say(id=message["id"], result=dict(structuredContent=dict(workspaceIdentifier="W")))
+    if served:
+        tell("disconnected")
 '''
 
 
@@ -214,7 +290,7 @@ class Signing(unittest.TestCase):
         self.identities(f'  1) {NAME} "{sign_helper.KIND}: A Person (X)"')
         self.left = 5 * 3600        # today's approval has some hours to go
         end = time.time() - approve.APPLES_ZERO + self.left
-        self.say(signed=[], pending=[], count=0, folders=[{"id": "F0", "subtreeRoot": str(self.copy.copy), "expiration": end}],
+        self.say(signed=[], pending=[], count=0, windows=0, folders=[{"id": "F0", "subtreeRoot": str(self.copy.copy), "expiration": end}],
                  agents=[{"id": "A0", "trust": {"unsigned": {"path": str(self.copy.helper), "expiration": end,
                                                             "sha256": build_helper.fingerprint(self.unsigned)}}}])
         apple = str(self.apple)
@@ -223,7 +299,8 @@ class Signing(unittest.TestCase):
                     mock.patch.object(sign_helper, "SECURITY", [apple, "security"]),
                     mock.patch.object(approve, "xcode_is_open", lambda: False), mock.patch.object(approve, "TRIES", 1),
                     mock.patch.object(approve, "LATE", (0, 0)),
-                    mock.patch.object(approve, "ANSWER", 4), mock.patch.object(build_helper, "compiled", lambda _copy: self.unsigned),
+                    mock.patch.object(approve, "ANSWER", 4), mock.patch.object(approve, "OPENS", 10),
+                    mock.patch.object(approve, "WINDOW", 1), mock.patch.object(build_helper, "compiled", lambda _copy: self.unsigned),
                     mock.patch.object(sys, "stdin", mock.Mock(isatty=lambda: True))):
             one.start()
             self.addCleanup(one.stop)
@@ -253,8 +330,9 @@ class Signing(unittest.TestCase):
         with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
             code = command.main([str(self.settings), *more])
         self.said = said.getvalue()
+        self.kept = self.settings.with_name("xcode-approval.log").read_text()
         for secret in (NAME, OTHER, TEAM, "A Person"):
-            self.assertNotIn(secret, self.said)
+            self.assertNotIn(secret, self.said + self.kept)
         with seat.ahead_of_all(self.folder) as mine:
             self.assertTrue(mine)       # the seat and the line are free again
         self.assertFalse((self.folder / "helper.new").exists())
@@ -285,7 +363,7 @@ class Signing(unittest.TestCase):
                          [{"signed": {"teamIdentifier": TEAM, "signingIdentifier": "crewcontrol.xcode-helper"}}])
         self.assertEqual([(one["subtreeRoot"], "expiration" in one) for one in data["folders"]], [(str(self.copy.copy), False)])
         self.assertEqual([line.split()[0] if line[0] == "-" else line.split()[2] for line in self.typed()],
-                         ["-v", "approve", "allow-folder", "-k"])
+                         ["-v", "allow-folder", "approve", "-k"])
         self.assertNotEqual(self.copy.helper.read_bytes(), self.unsigned)
         self.assertEqual(self.copy.helper.stat().st_mode & 0o777, 0o500)
         self.assertTrue(build_helper.belongs(self.copy))
@@ -328,13 +406,97 @@ class Signing(unittest.TestCase):
             self.assertTrue(build_helper.belongs(self.copy))
         self.assertNotEqual(self.copy.helper.read_bytes(), before)
 
+    # Apple's question
+
+    def log(self):
+        """What the stand-in wrote about the helper, in the words of Apple's own log."""
+        return "\n".join(line.split(" | ")[1] for line in (self.folder / "log").read_text().splitlines() if "folder" not in line)
+
+    def test_apple_asks_when_the_project_is_opened_and_not_before(self):
+        """The stand-in does what the real log shows, and connecting alone asks nothing and leaves no line."""
+        helper = approve.Helper(self.copy.helper)
+        self.say(**{**self.knows(), "agents": []})
+        helper.ask("connect")
+        time.sleep(0.3)
+        self.assertEqual((self.knows()["pending"], (self.folder / "log").read_text()), ([], ""))
+        helper.close()
+        self.mode("nobody-answers")
+        helper = approve.Helper(self.copy.helper)
+        helper.ask("connect")
+        with self.assertRaises(approve.HelperError):
+            helper.ask("open")
+        helper.close()
+        self.assertEqual(self.log().removesuffix("\ndisconnected"), REFUSED)
+        (self.folder / "log").write_text("")
+        self.mode("")
+        self.signed()
+        self.assertEqual(self.log(), f"{ASKED}\n{LATER}")       # the approval, and the check after it
+
+    def test_the_question_may_name_the_crews_own_project(self):
+        self.mode("names-the-project")
+        self.signed()
+
+    def test_a_question_that_cant_be_found_is_answered_in_the_window(self):
+        for word in ("hides-the-question", "asks-in-new-words"):
+            with self.subTest(word=word):
+                self.doCleanups()
+                self.setUp()
+                self.mode(word + " window")
+                self.assertEqual(self.run_it(command=approve), 0, self.said)
+                self.assertIn("please allow it there", self.said)
+                self.assertFalse([line for line in self.typed() if " approve " in line])        # never one that isn't surely ours
+
+    def test_the_owner_may_be_faster_in_the_window(self):
+        self.mode("window-first")
+        self.assertEqual(self.run_it(command=approve), 0, self.said)
+        self.setUp()
+        self.mode("window-first")
+        self.signed()       # the window gave one day, so that went away and the second question got the lasting answer
+        self.assertIn("only for a time", self.said)
+        self.assertEqual(len([one for one in self.knows()["agents"] if "signed" in one["trust"]]), 1)
+
+    def test_todays_approval_only_goes_when_everything_else_works(self):
+        self.mode("opens-nothing")
+        self.assertEqual(self.run_it(command=approve), 1)
+        self.assertIn("didn't open", self.said)
+        self.assertNotIn("gone too", self.said)
+        self.assertEqual([one["id"] for one in self.knows()["agents"]], ["A0"])
+        self.assertFalse([line for line in self.typed() if " deny " in line])
+
+    def test_what_was_said_is_kept_for_the_crew(self):
+        self.mode("sees-no-signature")
+        self.assertEqual(self.run_it(), 1)
+        path = self.settings.with_name("xcode-approval.log")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        for words in ("2. macOS asks for your Mac password", "doesn't see that the helper is signed", '"pending"', "allow-folder",
+                      "Exit code 0", "the end of Apple's log", "NOT DONE, for the reason above"):
+            self.assertIn(words, self.kept)
+        approve.hide("a secret")
+        approve.note(f'"teamIdentifier": "ABCDE12345", signed by: ABCDE12345 | {"C" * 40} a secret, signed by: crewcontrol.xcode-helper')
+        last = path.read_text().splitlines()[-1]
+        self.assertTrue(last.endswith('"teamIdentifier": "(hidden)", signed by: (hidden) | (hidden) (hidden), signed by: crewcontrol.xcode-helper'), last)
+        elsewhere = self.top / "elsewhere"
+        elsewhere.mkdir()
+        approve.keep_words(elsewhere / "xcode.toml")
+        self.assertEqual(list(elsewhere.iterdir()), [])       # only in .local/, which git leaves alone
+
     # it fails, and everything is as it was
 
     def test_every_failure_leaves_todays_helper_and_its_approval(self):
-        for word, why, first in (("key-refused", "wasn't signed", "sign"), ("wrong-certificate", "not in the way", "sign"),
-                                 ("wrong-password", "password", "password"), ("no-approval", "wasn't allowed", ""),
-                                 ("sees-no-signature", "doesn't see", ""), ("a-day-at-most", "lasting", ""),
-                                 ("log-says-until", "only allowed for a time", ""), ("no-lasting-folder", "folder wasn't allowed", ""), ("signed-opens-nothing", "didn't open", "")):
+        self.fails(("key-refused", "wasn't signed", "sign"), ("wrong-certificate", "not in the way", "sign"),
+                   ("wrong-password", "password", "password"), ("no-approval", "wasn't allowed", ""),
+                   ("sees-no-signature", "doesn't see", ""))
+
+    def test_every_failure_with_apples_approvals_does_too(self):
+        self.fails(("a-day-at-most", "not for the time", ""), ("log-says-until", "only allowed for a time", ""),
+                   ("no-lasting-folder", "folder wasn't allowed", ""), ("signed-opens-nothing", "didn't open", ""))
+
+    def test_every_failure_with_apples_question_does_too(self):
+        self.fails(("a-day-for-the-helper", "write down a lasting approval", ""), ("names-another-project", "nothing was allowed", ""),
+                   ("nobody-answers hides-the-question", "never let the helper in", ""))
+
+    def fails(self, *cases):
+        for word, why, first in cases:
             with self.subTest(word=word):
                 self.doCleanups()
                 self.setUp()
@@ -347,6 +509,8 @@ class Signing(unittest.TestCase):
                     self.assertFalse([line for line in self.typed() if line[0] != "-"])
                 else:
                     self.assertIn("The crew can go on as before", self.said)
+                    self.assertTrue(self.said.rstrip().splitlines()[-1].startswith("NOT DONE"))       # not only somewhere above
+                self.assertIn("NOT DONE", self.kept)
 
     def test_says_so_when_the_new_approval_cant_be_taken_back(self):
         self.mode("signed-opens-nothing deny-fails")

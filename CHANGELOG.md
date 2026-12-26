@@ -2,6 +2,13 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · Signing the crew's helper waits for Apple's question at the right moment
+
+- The first real signing put everything back, because Apple's service asks when the helper opens a project, not when it connects. Both commands for the approval now do that (D-089).
+- They keep what happened in a file in `.local/`, so the owner doesn't have to copy the window.
+- Part 2 of the short test knows a signed helper as the crew's own.
+- The tests' stand-in for Apple's service has a name of its own. Under the real name it could stop a real turn.
+
 ## 2026-12-26 · Optional parts, so the crew fits any kind of app
 
 - What only some apps need is now an optional part in `components/`: looking at a website, building Apple apps, a rough page early, and the lock for Xcode. An app has none until its owner says yes (D-090).

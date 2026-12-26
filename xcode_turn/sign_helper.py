@@ -12,7 +12,8 @@ What it does, in this order. Before step 3 nothing of the crew's has changed:
   1. builds the helper anew and signs that, beside the one that's in use
   2. asks for the password
   3. puts the signed one in its place, and keeps the one from before beside it
-  4. allows the signed helper and the crew's own copy of the app, both for good
+  4. allows the crew's own copy of the app and the signed helper, both for good. Apple's service asks about the helper when it
+     opens that copy, so the copy comes first
   5. restarts Apple's service, and checks that the helper opens the project, that no end is written down for either, and that
      Apple's own log says "always" for both. If Apple's words are unknown, it says NOT SURE and what to look at
 
@@ -23,7 +24,8 @@ What a signed approval is worth: Apple's service knows a signed program by the o
 at neither its place nor its content. So another program that gets signed the same way would be let in too. The owner chose
 this knowingly. build_helper.problem() looks before every turn that the helper is the one that was signed here.
 
-Which certificate it is stays on this Mac, in .local/ beside the settings file, and is never printed.
+Which certificate it is stays on this Mac, in .local/ beside the settings file, and is never printed. What this command said
+and what Apple's service answered is in .local/ too, without the certificate and the team, so nobody has to copy the window.
 """
 
 import argparse
@@ -42,7 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approve  # noqa: E402
 import build_helper  # noqa: E402
 import seat  # noqa: E402
-from approve import Stopped, server, status  # noqa: E402
+from approve import Stopped, say, server, status  # noqa: E402
 from helper_client import Helper, HelperError, SeatTaken  # noqa: E402
 
 SECURITY = ["/usr/bin/security"]
@@ -54,11 +56,6 @@ def in_words(error):
     """What the owner reads. An error that nobody thought of keeps its kind, for the crew."""
     ours = (Stopped, HelperError, build_helper.SettingsError, seat.NotClean, OSError)
     return str(error) if isinstance(error, ours) else f"Something unforeseen happened ({type(error).__name__}: {error})."
-
-
-def say(what):
-    with contextlib.suppress(OSError):      # the window may be closed. Putting things back goes on
-        print(what, flush=True)
 
 
 # which certificate
@@ -95,6 +92,7 @@ def certificate(settings):
     done = subprocess.run([*SECURITY, "find-identity", "-v", "-p", "codesigning"], capture_output=True, text=True)
     valid = sorted(set(re.findall(rf'(?m)^\s*\d+\)\s+([0-9A-F]{{40}})\s+"{KIND}[:"]', done.stdout)))
     known = identity(settings).get("certificate")
+    approve.hide(known, identity(settings).get("team"), *valid)
     if known in valid:
         return known
     if len(valid) != 1:
@@ -114,6 +112,7 @@ def sign(content, copy, name):
     if done.returncode:
         raise Stopped("The helper wasn't signed. If macOS asked about the signing key, the answer is \"Allow\".")
     team = build_helper.team_of(new)
+    approve.hide(team)
     wanted = f'anchor apple generic and certificate leaf = H"{name}" and identifier "{build_helper.IDENTIFIER}"'
     sound = subprocess.run([*build_helper.CODESIGN, "--verify", "--strict", f"-R={wanted}", str(new)], capture_output=True)
     facts = subprocess.run([*build_helper.CODESIGN, "-dvv", str(new)], capture_output=True, text=True).stderr
@@ -284,12 +283,12 @@ def sign_it(settings, copy, undo):
     else:
         say("3. The signed helper is in its place already.")
     server("stop")
-    say("4. Allowing the helper and the crew's own copy of the app, both for good.")
+    say(f"4. Allowing the crew's own copy of the app and the helper, both for good. {approve.A_WINDOW}")
     helper = Helper(copy.helper)
     try:
-        approve.renew(helper, copy, team)
         folder.append(True)
         approve.allow_folder(copy, lasting=True)
+        approve.renew(helper, copy, team)
     finally:
         helper.close()
     works(copy, 5)
@@ -315,6 +314,7 @@ def back_to_strict(settings, copy, undo):
     """Once it has begun, it only goes on towards strict: a signed approval is never given back."""
     unsigned, there = build_helper.compiled(copy), copy.helper.read_bytes()
     team = build_helper.team_of(copy.helper) or identity(settings).get("team")
+    approve.hide(team)
     approve.check_permissions(copy, "already", team)
     say("1. The crew's helper was built again, without a signature.")
     password(2)
@@ -334,7 +334,7 @@ def back_to_strict(settings, copy, undo):
     Swap(copy).done(None)
     approve.deny([entry for entry in approve.of_the_folder(status(), copy) if approve.ends(entry) is None], "the folder")
     server("stop")
-    say("4. Allowing the unsigned helper and the crew's own copy of the app for 24 hours.")
+    say(f"4. Allowing the crew's own copy of the app and the unsigned helper for 24 hours. {approve.A_WINDOW}")
     helper = Helper(copy.helper)
     try:
         approve.allow_folder(copy)
@@ -364,8 +364,9 @@ def main(argv=None):
     def stop(_number, _frame):
         raise Stopped("It was stopped.")
     try:
-        copy = build_helper.load(args.settings)
         identity_file(args.settings)
+        approve.keep_words(args.settings)
+        copy = build_helper.load(args.settings)
         ready(copy)
         with seat.ahead_of_all(copy.folder) as mine:
             if not mine:
@@ -382,6 +383,10 @@ def main(argv=None):
                 (copy.folder / "helper.new").unlink(missing_ok=True)
                 for step in reversed(undo):
                     step()
+                with contextlib.suppress(Exception):
+                    approve.note_apples_log()
+                say("\nNOT DONE, for the reason above. Tell the crew. All of this is written down for them, so you don't need to "
+                    "copy anything.")
                 return 1
             finally:
                 subprocess.run([*approve.SUDO, "-k"])       # the password isn't remembered for the next command

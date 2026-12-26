@@ -10,15 +10,23 @@ this script, which never sees it. The password is used for exactly these command
     sudo xcrun mcp-server approve <the helper's request> --for-24-hours
     sudo xcrun mcp-server deny <the helper's or the folder's own permission from before>
 
-The last one only when an older permission still counts, because Apple's service asks nothing until that is gone.
+The last one only when an older permission still counts, because Apple's service asks nothing until that is gone. Before it
+takes one away, it opens the crew's copy once with it, so that nothing else can be in the way.
+
+Apple's service asks when the helper first opens a project, not when it connects. It may also show a window. This command
+answers the question by itself, and asks the owner to use the window only if it can't find the question.
+
 Then it checks, without the password, that the approval also holds after Apple's service was restarted, and that it really
 lasts for another 24 hours. Both permissions end by themselves then.
 
-This is for the unsigned helper. A signed one has sign_helper.py (D-089).
+This is for the unsigned helper. A signed one has sign_helper.py (D-089). Both keep what they said and what Apple's service
+answered in .local/, in a file beside the settings that only the owner can read, without the certificate and the team.
 """
 
+import contextlib
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -33,8 +41,10 @@ from helper_client import Helper, HelperError, SeatTaken  # noqa: E402
 
 SERVER = ["/usr/bin/xcrun", "mcp-server"]
 SUDO = ["/usr/bin/sudo"]
-TRIES = 5               # Apple's service refuses a request that nobody answers for about a minute
-ANSWER = 50             # seconds
+TRIES = 3               # Apple's service refuses to open a project when nobody answers its question for about a minute
+ANSWER = 50             # seconds for connecting
+OPENS = 120             # seconds for opening the project, with Apple's question and that minute in it
+WINDOW = 15             # seconds until the owner is asked to use the window, if the question can't be found
 ASKED = 60              # seconds it gets to say how it is
 LATE = (3, 3, 0)        # seconds to wait after each look at Apple's log
 FRESH = 23 * 3600       # a permission that lasts at least this many seconds from now was just given
@@ -44,15 +54,66 @@ KNOWN = {"id", "trust", "signed", "teamIdentifier", "signingIdentifier", "subtre
 LETS_IN = r"agent access permitted \(([^)]*)\) \| grant: %s\b"
 ALLOWS = r"folder (?:allowed|approved) \(([^)]*)\).* \| grant: %s\b"
 XCODE = "/Applications/Xcode.app/Contents/MacOS/Xcode"
+A_WINDOW = "If a window asks whether it may use Xcode, wait a moment: this answers it by itself."
 
 
 class Stopped(Exception):
     """What the owner reads when it can't go on."""
 
 
-def server(*command, sudo=False, seconds=None, stderr=None):
+# what was said, for the crew
+
+class Words:
+    """A file in .local/ with what the command said and what Apple's service answered. Nobody has to copy the window then."""
+    path, hidden, seen = None, (), None
+
+
+def keep_words(settings):
+    """From here on, write them down. Only in .local/, which git leaves alone."""
+    settings = Path(settings).resolve()
+    Words.path = settings.with_name(settings.stem + "-approval.log") if settings.parent.name == ".local" else None
+    Words.hidden, Words.seen = (), None
+    note(f"--- {time.strftime('%Y-%m-%d')} {Path(sys.argv[0]).name}")
+
+
+def hide(*secrets):
+    """The certificate and the team never get into the file."""
+    Words.hidden += tuple(filter(None, secrets))
+
+
+def note(what):
+    if not Words.path:
+        return
+    for secret in Words.hidden:
+        what = what.replace(secret, "(hidden)")
+    what = re.sub(r'("teamIdentifier": ")[^"]*|(signed by: )(?!crewcontrol)\S+|\b[0-9A-F]{40}\b', r"\1\2(hidden)", what)
+    with contextlib.suppress(OSError):
+        with open(os.open(Words.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600), "a") as file:
+            file.write(f"{time.strftime('%H:%M:%S')} {what.strip()}\n")
+
+
+def say(what, to=None):
+    note(what)
+    with contextlib.suppress(OSError):      # the window may be closed. Putting things back goes on
+        print(what, file=to or sys.stdout, flush=True)
+
+
+def note_apples_log():
+    """After a failure: the last that Apple's service itself wrote about the crew's helper and the permissions."""
+    if Words.path:
+        lines = [line for line in apples_log().splitlines() if "crewcontrol-xcode-helper" in line or "permissions |" in line]
+        note("the end of Apple's log:\n" + "\n".join(lines[-20:]))
+
+
+def server(*command, sudo=False, seconds=None, stderr=subprocess.PIPE):
     done = subprocess.run([*(SUDO if sudo else []), *SERVER, *command], stdout=subprocess.PIPE, stderr=stderr, text=True,
                           timeout=seconds)
+    if done.stderr:
+        with contextlib.suppress(OSError):
+            print(done.stderr, end="", file=sys.stderr, flush=True)
+    if command[0] != "status":
+        said = done.stdout[-500:] + (done.stderr or "")[-500:]
+        note(f"asked Apple's service: {' '.join(command)}. Exit code {done.returncode}. {said}")
     return done.returncode, done.stdout
 
 
@@ -62,9 +123,14 @@ def status():
     except subprocess.TimeoutExpired:
         raise Stopped(f"Apple's service didn't say how it is within {ASKED} seconds.") from None
     try:
-        return json.loads(said)
+        data = json.loads(said)
     except ValueError:
+        note(f"Apple's service said this instead of how it is: {said[-500:]}")
         raise Stopped(f"Apple's service didn't say how it is (exit code {code}).") from None
+    if data != Words.seen:
+        Words.seen = data
+        note(f"Apple's service has: {json.dumps(data)}")
+    return data
 
 
 def entries(data, under=""):
@@ -199,6 +265,7 @@ def unclear(copy, team):
             raise Stopped(f"It works, but Apple's service doesn't allow {what} for good.")
         names = {key for entry in open_end for key in keys(entry)}
         said = [one for entry in open_end for one in re.findall(words % re.escape(str(entry.get("id"))), log)[-1:]]
+        note(f"Apple's log about {what}: {said}")
         if any(re.search(r"\buntil\b|\bhours?\b", one) for one in said):
             raise Stopped(f"It works, but Apple's log says that {what} is only allowed for a time: {', '.join(said)}.")
         if names - KNOWN:
@@ -308,62 +375,117 @@ def allow_folder(copy, lasting=False):
 
 def renew(helper, copy, team=None):
     """The helper's own approval: lasting for a signed one, else for another 24 hours. Apple's service asks only when none
-    counts, so an older one goes first. Without that this looked done and wasn't (D-089)."""
+    counts, so an older one goes first, at the last moment. That it would ask can't be seen before."""
     lasting = bool(team)
-    old = of_the_helper(status(), copy, team)
+    old, taken = of_the_helper(status(), copy, team), False
     if not lasting:
         has_an_end(old, "the helper")
-    if old and not good(old, lasting):
-        deny(old, "the helper")
-        server("stop")      # it may still remember the one from before
-    else:
-        old = []
     try:
-        approve(helper, copy, team)     # returns at once when it's allowed already
-        found = of_the_helper(status(), copy, team)
-        if not lasting and found and not good(found, False):
-            has_an_end(found, "the helper")
-        if not good(found, lasting):
-            raise Stopped("The helper was let in, but Apple's service didn't write down " + (
-                "a lasting approval." if lasting else "another 24 hours for it."))
+        for again in (False, True) if lasting else (False,):
+            if again:
+                say("   Apple's service allowed the helper only for a time. That goes away again, and it's asked once more. "
+                    "If a window asks you, please leave it alone.")
+            if old and not good(old, lasting):
+                if not again and any((ends(entry) or 0) > time.time() for entry in old):
+                    say("   Trying first that everything else works, while the approval from before still counts.")
+                    connect(helper)
+                    helper.ask("open", OPENS)
+                    helper.tool("XcodeCloseWorkspace")
+                deny(old, "the helper")
+                taken = True
+                server("stop")      # it may still remember the one from before
+            let_in(helper, copy, team)
+            old = written_down(copy, team, lasting)
+            if good(old, lasting):
+                return
+        if not lasting:
+            has_an_end(old, "the helper")
+        raise Stopped("The helper was let in, but Apple's service didn't write down " + (
+            "a lasting approval." if lasting else "another 24 hours for it."))
     except (Stopped, HelperError) as error:
-        if old and not of_the_helper(status(), copy, team):
+        if taken and not of_the_helper(status(), copy, team):
             raise Stopped(f"{error} The approval from before is gone too, so the crew can't draw pictures until this has "
                           "worked. Run it again.") from None
         raise
 
 
-def approve(helper, copy, team=None):
-    """Connect, and let the owner's password answer Apple's question about exactly this helper."""
+def written_down(copy, team, lasting):
+    """The helper's approval, which may come into Apple's list a moment after the helper was let in."""
+    for pause in LATE:
+        found = of_the_helper(status(), copy, team)
+        if good(found, lasting):
+            break
+        time.sleep(pause)
+    return found
+
+
+def connect(helper):
+    """A new connection. Apple's service answers this one at once, whether the helper is allowed or not."""
+    helper.ask("disconnect")
+    helper.ask("connect", ANSWER)
+
+
+def let_in(helper, copy, team=None):
+    """Open the project, which is when Apple's service asks, and let the owner's password answer that question."""
+    why = ""
     for _ in range(TRIES):
-        helper.send("connect")
-        end = time.monotonic() + ANSWER
-        while time.monotonic() < end:
-            try:
-                helper.wait(1)
-                return
-            except HelperError as error:
-                if not str(error).startswith("no answer within"):
-                    break       # refused, or the connection ended
-            waiting = requests(status())
-            if waiting:
-                ours = team and is_the_signed_helper(waiting[0], copy, team) or is_the_unsigned_helper(waiting[0], copy)
-                if len(waiting) > 1 or not ours or not isinstance(waiting[0].get("id"), str):
-                    raise Stopped("Something else than the crew's helper is asking for Xcode, so nothing was allowed: "
-                                  + in_words(waiting, team))
-                if team and not is_the_signed_helper(waiting[0], copy, team):
-                    raise Stopped("Apple's service doesn't see that the helper is signed, so it can't get a lasting approval.")
-                check_files(copy)
-                print("   Apple's question came. Allowing the helper " + ("for good." if team else "for 24 hours."), flush=True)
-                if server("approve", waiting[0]["id"], "--always" if team else "--for-24-hours", sudo=True)[0]:
-                    raise Stopped("The helper wasn't allowed. Was the password right?")
+        try:
+            connect(helper)
+            helper.send("open")
+            answer(helper, copy, team)
+            helper.tool("XcodeCloseWorkspace")
+            return
+        except HelperError as error:        # refused, or the connection ended
+            why = error
+            note(f"the helper wasn't let in: {error}")
+    raise Stopped(f"Apple's service never let the helper in. {why}")
+
+
+def answer(helper, copy, team):
+    """Wait until the project is open, and answer Apple's question about exactly this helper on the way."""
+    began, allowed, told = time.monotonic(), False, False
+    while True:
+        try:
+            helper.wait(1)
+            return
+        except HelperError as error:
+            if not str(error).startswith("no answer within") or time.monotonic() > began + OPENS:
+                raise
+        waiting = [] if allowed else requests(status())
+        if waiting and is_our_request(waiting, copy, team):
+            check_files(copy)
+            say("   Apple's question came. Allowing the helper " + ("for good." if team else "for 24 hours."))
+            allowed = not server("approve", waiting[0]["id"], "--always" if team else "--for-24-hours", sudo=True)[0]
+            if not allowed:
                 try:
-                    helper.wait(10)
+                    helper.wait(5)      # the owner was faster, in the window
                     return
                 except HelperError:
-                    break       # allowed, but this connection was given up. The next one gets through
-        helper.ask("disconnect")
-    raise Stopped("Apple's service never let the helper in.")
+                    raise Stopped("The helper wasn't allowed. Was the password right?") from None
+        elif not allowed and not told and time.monotonic() > began + WINDOW:
+            told = True
+            say("   Apple's question can't be found from here. If a window asks whether \"crewcontrol-xcode-helper\" may use "
+                "Xcode, please allow it there" + (", for good if you can choose." if team else "."))
+
+
+def is_our_request(waiting, copy, team):
+    """Whether this is one question, about exactly this helper. It may also name the project that the helper wants to open.
+    One that names nobody is left to the owner, because the window says who asks."""
+    one = waiting[0]
+    elsewhere = {path for path in paths(one) if path != str(copy.copy) and (
+        not path.startswith(f"{copy.copy}/") or ".." in path)}
+    if len(waiting) == 1 and not elsewhere and not any(list(under_name(one, name)) for name in ("signed", "unsigned")):
+        return False
+    who = [{"trust": trust} for trust in under_name(one, "trust")] or [one]
+    signed = [is_the_signed_helper(each, copy, team) for each in who]
+    ours = elsewhere <= {str(copy.helper)} and all(
+        yes or is_the_unsigned_helper(each, copy) for yes, each in zip(signed, who))
+    if len(waiting) > 1 or not ours or not isinstance(one.get("id"), str):
+        raise Stopped("Something else than the crew's helper is asking for Xcode, so nothing was allowed: "
+                      + in_words(waiting, team))
+    if team and not all(signed):
+        raise Stopped("Apple's service doesn't see that the helper is signed, so it can't get a lasting approval.")
+    return True
 
 
 def check(copy):
@@ -371,7 +493,7 @@ def check(copy):
     helper = Helper(copy.helper)
     try:
         helper.ask("connect", ANSWER)
-        helper.ask("open", 120)
+        helper.ask("open", OPENS)
         helper.tool("XcodeCloseWorkspace")
     finally:
         helper.close()
@@ -382,10 +504,11 @@ def main(argv=None):
     if len(arguments) != 1:
         print(__doc__)
         return 2
+    keep_words(arguments[0])
     try:
         return with_first_place(arguments[0])
     except (Stopped, HelperError, build_helper.SettingsError, OSError) as error:
-        print(f"\nNot done yet. {error}", file=sys.stderr)
+        say(f"\nNot done yet. {error}", sys.stderr)
         return 1
 
 
@@ -412,14 +535,14 @@ def allow(copy):
             raise Stopped("Xcode is open. Close it with Cmd-Q, then run this again.")
         check_permissions(copy, "already")
         helper = Helper(copy.helper)
-        print("1. Allowing the crew's own copy of the app for 24 hours. macOS asks for your Mac password now. "
-              "Nothing shows while you type it.", flush=True)
+        say("1. Allowing the crew's own copy of the app for 24 hours. macOS asks for your Mac password now. "
+            "Nothing shows while you type it.")
         allow_folder(copy)
-        print("2. Allowing the helper for 24 hours.", flush=True)
+        say(f"2. Allowing the helper for 24 hours. {A_WINDOW}")
         renew(helper, copy)
         helper.close()
         check_permissions(copy, "now")
-        print("3. Checking that it also works without you. This takes a minute or two.", flush=True)
+        say("3. Checking that it also works without you. This takes a minute or two.")
         server("stop")
         check(copy)
         server("stop")
@@ -429,14 +552,15 @@ def allow(copy):
         end = min(filter(None, map(ends, of_the_helper(data, copy) + of_the_folder(data, copy))), default=None)
     except (Stopped, HelperError, build_helper.SettingsError, OSError) as error:
         why = "The crew is using Xcode right now." if isinstance(error, SeatTaken) else error
-        print(f"\nNot done yet. {why}", file=sys.stderr)
+        note_apples_log()
+        say(f"\nNot done yet. {why}", sys.stderr)
         return 1
     finally:
         if helper and helper.process.poll() is None:
             helper.close()
         subprocess.run([*SUDO, "-k"])       # the password isn't remembered for the next command
-    print("\nAll done. The crew can use it without you" + (f" until {clock(end)}" if end else "") + ". Leave the Mac plugged in "
-          "and open. Locking the screen is fine.")
+    say("\nAll done. The crew can use it without you" + (f" until {clock(end)}" if end else "") + ". Leave the Mac plugged in "
+        "and open. Locking the screen is fine.")
     return 0
 
 
