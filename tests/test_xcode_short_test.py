@@ -759,6 +759,10 @@ class Rules(unittest.TestCase):
             with mock.patch.object(test, "set_up", lambda: None), mock.patch.object(short_test, "ONLY_MEASURED", {measured}):
                 self.assertFalse(test.go((breaks, measured)))
                 self.assertEqual(bool(ran), on, error)
+            short_test.report({**test.found, "passed": False}, test.out / "report.md")
+            written = (test.out / "report.md").read_text()
+            self.assertNotIn("every step ran to its end", written)
+            self.assertIn("- 13 (**it broke off:** CantBuild: no)" if on else "- 13 (it began, and didn't end)", written)
             self.assertIn(str(error), json.dumps(test.found["judged"]))
 
     def test_a_connection_in_any_step_fails_the_mark(self):
@@ -1081,6 +1085,7 @@ class Rehearsal(unittest.TestCase):
         self.change("short_test.py", "LOOKS = {1: 60, 2: 600}", "LOOKS = {1: 3, 2: 20}")
         self.change("short_test.py", "AWKWARD = 5", "AWKWARD = 2")
         self.change("turn.py", "CALM, PATIENCE = 20, 300", "CALM, PATIENCE = 20, 1")
+        self.change("turn.py", "READY, IDLE, QUIET_FOR, AGAIN = 60, 0.3, 3, 10", "READY, IDLE, QUIET_FOR, AGAIN = 60, 0.3, 1, 1")
         self.change("short_test.py", 'Path(tempfile.gettempdir()) / "ActionArtifacts" / "default"', f'Path("{self.tools}/artifacts")')
         self.change("seat.py", '"/Applications/Xcode.app/"', f'"{self.tools}/"')
         self.make_tools()
@@ -1203,6 +1208,8 @@ class Rehearsal(unittest.TestCase):
         self.assertIn("the test's own simulator Crew Test Phone", written)
         self.assertRegex(written, r"- For a calm Mac, before the turn: \d+ times")
         self.assertIn("## Tried twice\n\n- Nothing", written)
+        self.assertEqual([(one["which"], one["still on"]) for one in found["measured"][
+            "simulators that a turn switched off before another one started"]], [(1, 0)])        # the previews' one, in step 9
         looks = [json.loads(line) for line in results.with_name("connections.jsonl").read_text().splitlines()]
         self.assertTrue(any(one["step"] and one["answered"] for one in looks), looks[:3])
         self.assertIn(" uncounted\n", results.with_name("load.txt").read_text())

@@ -17,9 +17,12 @@ JSON, with where the picture is. A picture that isn't right is refused, but kept
 Apple's previews make a simulator of their own for each kind of device. Those stay, switched off, because their first
 start is slow and heavy.
 
-A turn begins when the Mac is calm, or after 5 minutes at the latest. When the app has to be built from nothing, it's
-built first, and the simulator of the previews starts after that. A first build that fails is tried once more, and the
-answer says so (`second_try`).
+A turn begins when the Mac is calm, or after 5 minutes at the latest. Before its first build it waits until Apple's
+service has read the project. When the app has to be built from nothing, it's built first, and the simulator of the
+previews starts after that. A first build that fails is tried once more, and the answer says so (`second_try`).
+
+Two simulators never start at once, and each starts only on a calm Mac. Those of the previews may stay on together. The
+one the app is tried in runs without the others: the turn switches those off that it started itself, and no others.
 
 One agent has the turn. Nobody gets anything out of it without its number. If somebody waits, it ends after 30
 minutes, or 10 minutes after the last request, and without anybody waiting 30 minutes after that. Begin again then.
@@ -48,13 +51,15 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "scripts")]
 import build_helper  # noqa: E402
 import door  # noqa: E402
 import heavy_run  # noqa: E402
+import mac_processes  # noqa: E402
 import seat  # noqa: E402
 from helper_client import Helper, HelperError, SeatTaken  # noqa: E402
 
 LONGEST, QUIET, FORGOTTEN = 30 * 60, 10 * 60, 30 * 60       # seconds
 CONNECT, OPEN, DRAW, RUN = 60, 180, 240, 600                # seconds a request to Apple's service may take
 CALM, PATIENCE = 20, 300        # the load to wait for before a turn and before heavy work from nothing, and the seconds for it
-PACKAGES = 60           # seconds until the app's packages have to be there after the project was opened
+READY, IDLE, QUIET_FOR, AGAIN = 60, 0.3, 3, 10      # Apple's service has read the project when it uses less than this part of one
+                        # processor for so many seconds. The limit is READY, and before a second try it's AGAIN at least
 DERIVED = Path.home() / "Library/Developer/Xcode/DerivedData"
 PLACES = 2              # in the queue. The same as max_heavy_runs has always been
 BUILD_FILES = re.compile(r"\.(xcconfig|plist|entitlements)$|\.xcodeproj/|/Package\.(swift|resolved)$")
@@ -205,6 +210,7 @@ class Turn:
         self.places = []        # the devices Apple's service offered with its last answer
         self.gap = 0            # seconds, the longest between two looks of the watch
         self.tried_again = False
+        self.simulators = {}    # {name: number} of those the app was tried in
         self.builds, self.waited = 0, 0         # what heavy() did, and the seconds this turn waited for a calm Mac
 
     def log(self, what, **more):
@@ -352,19 +358,55 @@ class Turn:
                 raise
             self.log("couldn't choose the device", wanted=name, why=str(error))
 
-    def wait_for_packages(self):
-        started = time.monotonic()
-        while (missing := packages_missing(self.copy.project_path)) and time.monotonic() - started < PACKAGES \
-                and not self.ending.wait(1):
-            pass
-        self.log("waited for the packages", seconds=round(time.monotonic() - started, 1), missing=sorted(missing))
+    def until_ready(self, at_least=0):
+        """Wait until Apple's service has read the project. It has no answer for that, and a build before then fails with
+        "operation in progress". What shows it: the packages are there, and the service and what it started have nothing
+        to do."""
+        def used():
+            table = heavy_run.processes(heavy_run.needed)
+            rows = [row for one in table if one[2] == seat.SERVICE for row in heavy_run.started_by(one[0], table)]
+            return {row[0]: mac_processes.work_of(row[0]) or 0 for row in rows}
+        started = last = time.monotonic()
+        before, quiet, missing = used(), 0, set()
+        while time.monotonic() - started < READY and not self.ending.wait(1):
+            now, there, missing = time.monotonic(), used(), packages_missing(self.copy.project_path)
+            busy = sum(max(0, seconds - before.get(number, 0)) for number, seconds in there.items()) / (now - last)
+            quiet = 0 if missing or busy >= IDLE else quiet + now - last
+            before, last = there, now
+            if quiet >= QUIET_FOR and now - started >= at_least:
+                break
+        self.log("waited for Apple's service to be ready", seconds=round(time.monotonic() - started, 1), missing=sorted(missing),
+                 ready=quiet >= QUIET_FOR)
+
+    def make_room(self, preview=None, app=None):
+        """Before a simulator is used: the previews' own for this model, or the one with this name for trying the app. The
+        app's runs alone, because three at once were too much for this Mac. Only what this turn provably started is
+        switched off, and nothing while Xcode or the Simulator app is open. One that has to start waits for a calm Mac."""
+        self.watch.note_previews()
+        table = heavy_run.processes(heavy_run.needed)
+        on, drawn = seat.devices(table), seat.previews(table)
+        mine = set(seat.noted(self.copy.folder).get("previews", []))
+        tried = on & set(self.simulators.values()) - {self.simulators.get(app)}
+        others = [] if seat.somebody_looks(table) else [sorted(tried), sorted(drawn & mine) if app else []]
+        if any(others):
+            if tried:
+                self.stop_app()
+            seat.switch_off(*others)
+            table = heavy_run.processes(heavy_run.needed)
+            still = sorted((seat.devices(table) & tried) | (seat.previews(table) & set(others[1])))
+            self.log("switched simulators off", which=[*others[0], *others[1]], still_on=still)
+        there = self.simulators.get(app) in on if app else any(seat.preview_name(one) == preview for one in drawn)
+        if not there:
+            self.until_calm("before a simulator starts")
+            if self.ending:
+                raise Refused("the turn was ended")
 
     def get_ready(self, wanted):
-        """Before the turn's first build: the packages have to be there. When nothing is built yet, the app is built before
+        """Before the turn's first build: Apple's service has to be ready. When nothing is built yet, the app is built before
         a simulator starts, because both at once are the heaviest there is. Says why that build failed, if it did."""
         if self.builds:
             return None
-        self.wait_for_packages()
+        self.until_ready()
         built = (build_files(self.copy.project_path) or Path("/nowhere")) / "Build/Products"
         if not wanted.get("deviceModelName") or built.exists():
             return None
@@ -383,15 +425,15 @@ class Turn:
             why = str(error)
         if self.ending:
             raise Refused("the turn was ended")
-        self.until_calm("between the build and the simulator")
         if why:         # what comes now is the second try, and says for itself whether the app can be built
+            self.until_ready(AGAIN)
             self.tried_again = True
             self.log("a second try of the first build", why=why)
         return why
 
     def with_second_try(self, todo):
         """todo(), and once more when it was the turn's first build and the app couldn't be built: after a project was opened
-        from nothing, Apple's service may begin before its packages are ready. The answer says that there were two."""
+        from nothing, Apple's service may begin before it has read it all. The answer says that there were two."""
         first = not self.builds
         try:
             return todo()
@@ -402,7 +444,7 @@ class Turn:
             why = str(error)
         self.tried_again = True
         self.log("a second try of the first build", why=why, kept=more.get("kept"))
-        self.wait_for_packages()
+        self.until_ready(AGAIN)
         self.until_calm("before the second try")
         try:
             return {**todo(), "second_try": why}
@@ -464,6 +506,8 @@ class Turn:
             given["previewVariantOverrides"] = variants
         self.choose(wanted)
         failed = self.get_ready(wanted)
+        if wanted.get("deviceModelName"):
+            self.make_room(preview=wanted["deviceModelName"])
         try:
             said, seconds = self.heavy(lambda: self.helper.tool("RenderPreview", DRAW, **given))
         except HelperError as error:
@@ -492,10 +536,13 @@ class Turn:
         if not self.builds:
             self.choose({"deviceModelName": device})
             failed = self.get_ready({"deviceModelName": device})
+        self.make_room(app=device)
         self.chosen = None      # it may switch to that simulator
         said, start = self.heavy(lambda: self.helper.tool("DeviceInteractionStartWorkspaceSession", RUN,
                                                           sessionIdentifier="Crew Try", deviceIdentifier=device))
         self.device = said["interactionSessionKey"]
+        if said.get("deviceUUID"):
+            self.simulators[device] = said["deviceUUID"]
         _, seconds = self.heavy(lambda: self.helper.tool("DeviceInteractionInstallAndRun", RUN, commandLineArguments=arguments,
                                                          interactionSessionKey=self.device))
         return {"simulator": said.get("deviceUUID"), "commit": commit, "seconds": round(start + seconds, 2),
@@ -654,6 +701,7 @@ class Turn:
             try:
                 if self.watch:
                     self.watch.note_previews()      # one that came on since its last look
+                    self.watch.note_started()
                 seat.clean(self.copy.folder, self.folders)
                 left = None
             except seat.NotClean as error:

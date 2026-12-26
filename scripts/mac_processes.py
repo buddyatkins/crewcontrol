@@ -15,6 +15,8 @@ KERN, ARGMAX, PROCARGS2 = 1, 8, 49                  # <sys/sysctl.h>
 FACTS, FACTS_SIZE = 13, 64                          # PROC_PIDT_SHORTBSDINFO in <sys/proc_info.h>
 MORE, MORE_SIZE, BEGAN_AT = 3, 136, 120          # PROC_PIDTBSDINFO
 FOLDERS, FOLDER_AT, FOLDER_SIZE = 9, 152, 2352      # PROC_PIDVNODEPATHINFO
+WHO, WHO_SIZE, WHO_AT = 17, 56, 16                 # PROC_PIDUNIQIDENTIFIERINFO
+WORK, WORK_SIZE, WORK_AT = 4, 96, 16               # PROC_PIDTASKINFO
 PATH = 4096
 
 
@@ -86,6 +88,33 @@ def began(number):
     if LIBC.proc_pidinfo(number, MORE, ctypes.c_uint64(0), buffer, MORE_SIZE) != MORE_SIZE:
         return None
     return struct.unpack_from("<QQ", buffer, BEGAN_AT)
+
+
+def origin(number):
+    """(its own mark, the mark of the process that started it), or None when it's gone. macOS never gives a mark twice, and
+    the second one stays when the parent ends, though the parent's number then becomes 1."""
+    buffer = ctypes.create_string_buffer(WHO_SIZE)
+    if LIBC.proc_pidinfo(number, WHO, ctypes.c_uint64(0), buffer, WHO_SIZE) != WHO_SIZE:
+        return None
+    return struct.unpack_from("<QQ", buffer, WHO_AT)
+
+
+def responsible_for(number):
+    """The number of the app or background program that macOS holds responsible for this one. It stays when everything
+    between them, or that app itself, has ended. None when macOS doesn't say."""
+    try:
+        found = LIBC.responsibility_get_pid_responsible_for_pid(ctypes.c_int(number))
+    except AttributeError:      # Apple doesn't document it, so it may go away
+        return None
+    return found if found > 0 else None
+
+
+def work_of(number):
+    """The seconds of processor time it has used so far. None when macOS doesn't say."""
+    buffer, base = ctypes.create_string_buffer(WORK_SIZE), (ctypes.c_uint32 * 2)()
+    if LIBC.proc_pidinfo(number, WORK, ctypes.c_uint64(0), buffer, WORK_SIZE) != WORK_SIZE or LIBC.mach_timebase_info(base):
+        return None
+    return sum(struct.unpack_from("<QQ", buffer, WORK_AT)) * base[0] / base[1] / 1e9
 
 
 def folder_of(number):

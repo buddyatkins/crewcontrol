@@ -73,7 +73,7 @@ CALM, PATIENCE = 20, 600        # the load after the uncounted pictures, and the
 LOOKS = {1: 60, 2: 600}         # at the load, about one a second, that each part needs at least
 AWKWARD = 5             # tries with the page that Apple's service can't draw reliably
 LIMIT, PEAK = 80, 40    # the load that may never be reached, and the one from which on the busiest programs are written down
-COMPILING = 120 + turn.PACKAGES + turn.PATIENCE     # seconds until a compiler has to be at work, after the turn's own waits
+COMPILING = 120 + turn.READY + turn.PATIENCE     # seconds until a compiler has to be at work, after the turn's own waits
 ASKED = 1800            # seconds for one request to a turn, which may wait and try twice
 LISTED = "/usr/bin"     # the folder that the small everyday command lists
 GONE = 60               # seconds after a stop until nothing may be left
@@ -577,7 +577,7 @@ class Test:
         self.found = {"part": part, "commit": version(), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                       "marks": {name: {"says": says, "measured": "nothing", "tries": 0, "needs": needs(), "passed": None}
                                 for name, (needs, says) in MARKS[part].items()}, "judged": [], "measured": {}, "skipped": [],
-                      "cut short": [], "not run": [], "ready-made": False, "refused pictures": [], "drawn on": {}}
+                      "cut short": [], "broke off": [], "not run": [], "ready-made": False, "refused pictures": [], "drawn on": {}}
         self.deadline, self.turn, self.number = time.monotonic() + HOURS * 3600, None, 0
         self.word, self.phone, self.step = f"{BREAK_IN}{secrets.token_hex(4)}", None, None
         self.counted, self.already, self.older = {}, set(), set()
@@ -900,7 +900,7 @@ class Test:
 
     def watch_gaps(self):
         """How long the watch of a turn didn't look, at worst. It should look every 2 seconds."""
-        gaps, waits, tries, blind = [], [], [], 0
+        gaps, waits, tries, blind, off = [], [], [], 0, []
         with contextlib.suppress(OSError):
             for line in (self.copy.folder / "turns.jsonl").read_text().splitlines():
                 with contextlib.suppress(ValueError):
@@ -909,12 +909,15 @@ class Test:
                         gaps.append((said["longest_gap"], said["at"]))
                     if str(said.get("what")).startswith("waited for "):
                         waits.append({"for": said["what"].removeprefix("waited for "),
-                                      **{name: said[name] for name in ("when", "seconds", "load", "missing", "at") if name in said}})
+                                      **{name: said[name] for name in ("when", "seconds", "load", "missing", "ready", "at") if name in said}})
                     blind += said.get("what") == "couldn't look"
+                    if said.get("what") == "switched simulators off":
+                        off.append({"at": said["at"], "which": len(said["which"]), "still on": len(said["still_on"])})
                     if said.get("what") == "a second try of the first build":
                         tries.append({"at": said["at"], "why": str(said.get("why"))[:500], "kept": Path(said.get("kept") or "").name})
         self.found["waits"], self.found["second tries"] = waits, tries
         self.measure("times the watch of a turn couldn't look", blind)
+        self.measure("simulators that a turn switched off before another one started", off)
         if gaps:
             self.measure("longest gap between two looks of the watch, in seconds, and when", list(max(gaps)))
 
@@ -995,6 +998,7 @@ class Test:
                             and not (isinstance(error, CantBuild) and only_measured):
                         raise
                     self.judge(f"the step `{step.__name__}` ran to its end", False, f"{type(error).__name__}: {error}")
+                    self.found["broke off"].append({"step": step.__doc__.splitlines()[0], "why": f"{type(error).__name__}: {error}"})
                     self.undisturbed()
                     with contextlib.suppress(Exception):
                         self.end_turn()
@@ -1068,7 +1072,8 @@ def report(found, path):
     lines += ["", "## Judged", ""]
     lines += [f"- {'**Disturbed, so not counted**' if one['passed'] is None else words[one['passed']]}: {one['what']}"
               f"{': ' + one['detail'] if one['detail'] else ''}" for one in found["judged"]]
-    lines += ["", "## Not run", ""] + ([f"- {one} (it began, and didn't end)" for one in found["cut short"]]
+    lines += ["", "## Not run", ""] + ([f"- {one['step']} (**it broke off:** {one['why'][:300]})" for one in found["broke off"]]
+                                       + [f"- {one} (it began, and didn't end)" for one in found["cut short"]]
                                        + [f"- {one}" for one in found["not run"]] or ["- Nothing: every step ran to its end"])
     lines += ["", "## Skipped on purpose, so not passed", ""] + [f"- {one['what']}: {one['why']}" for one in found["skipped"] or
                                                                   [{"what": "Nothing", "why": "see also what didn't run"}]]
@@ -1091,7 +1096,7 @@ def report(found, path):
 def waits_in_words(waits):
     """Each kind of wait: how often, how long, and how often it was given up."""
     lines = []
-    for what, limit in (("a calm Mac", turn.PATIENCE), ("the packages", turn.PACKAGES)):
+    for what, limit in (("a calm Mac", turn.PATIENCE), ("Apple's service to be ready", turn.READY)):
         kinds = {}
         for one in waits:
             if one["for"] == what:
@@ -1250,9 +1255,8 @@ def is_ours_to_stop(row, word):
 
 def name_of(device):
     """What the previews call this simulator, with its number."""
-    with contextlib.suppress(OSError, KeyError, plistlib.InvalidFileException):
-        return f"{plistlib.loads((PREVIEWS / device / 'device.plist').read_bytes())['name']} ({device})"
-    return device
+    name = seat.preview_name(device)
+    return f"{name} ({device})" if name else device
 
 
 class Until:

@@ -94,7 +94,7 @@ import seat, turn
 seat.XCRUN, seat.EVERY = [{here!r} + "/xcrun"], 0.2
 turn.KEEPER = [sys.executable, __file__]
 turn.DRAW, turn.QUIET, turn.LONGEST = 5, {quiet}, 60
-turn.PATIENCE, turn.DERIVED = 0, turn.Path({here!r}) / "derived"
+turn.PATIENCE, turn.READY, turn.DERIVED = 0, 0, turn.Path({here!r}) / "derived"
 turn.heavy_run.SLOTS_DIR = turn.Path({here!r}) / "slots"
 sys.exit(turn.main(["--folder", {here!r}, *sys.argv[1:]] if sys.argv[1] != "keep" else None))
 '''
@@ -401,7 +401,7 @@ class WhichDevice(unittest.TestCase):
                 asked.append(given["preferredRenderDestination"])
                 return {"snapshot": {"path": f"{folder}/x.png"}, "renderedDestination": place, "supportedOverrides": {"renderDestinations": [place]}}
             one.helper, one.bring, one.choose = mock.Mock(tool=tool), lambda _folder: "c", lambda _wanted: None
-            one.heavy, one.builds = lambda work: (work(), 1), 1
+            one.heavy, one.builds, one.make_room = lambda work: (work(), 1), 1, lambda **_: None
             with mock.patch.object(turn, "this_mac", lambda: ({"0000-1"}, set(), "27.2")):
                 with self.assertRaisesRegex(turn.Refused, "not on iphone"):
                     one.picture("f", "Page.swift", "iphone")
@@ -419,7 +419,7 @@ class FirstBuild(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name).resolve()
-        for name, value in {"DERIVED": self.home / "derived", "PACKAGES": 0, "PATIENCE": 0}.items():
+        for name, value in {"DERIVED": self.home / "derived", "READY": 0, "PATIENCE": 0}.items():
             patch = mock.patch.object(turn, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -444,6 +444,7 @@ class FirstBuild(unittest.TestCase):
         def heavy(work):
             one.builds += 1
             return work(), 1
+        one.watch = mock.Mock()
         one.helper, one.bring, one.choose, one.heavy = mock.Mock(tool=tool), lambda _folder: "c", lambda _wanted: None, heavy
         return one
 
@@ -480,7 +481,7 @@ class FirstBuild(unittest.TestCase):
         self.picture(one, "iphone")
         self.assertEqual(self.asked, ["RenderPreview"])
         self.assertEqual([one["when"] for one in self.logged("waited for a calm Mac")],
-                         ["before a build from nothing", "between the build and the simulator"])
+                         ["before a build from nothing"] + ["before a simulator starts"] * 2)
         self.picture(self.one([None]), "mac")       # no simulator, so nothing to keep apart
         self.assertEqual(self.asked, ["RenderPreview"])
         built = self.home / "derived/X-abc"
@@ -516,12 +517,62 @@ class FirstBuild(unittest.TestCase):
             self.assertEqual(turn.packages_missing(project), missing)
         shutil.rmtree(packages / "checkouts/a")
         one = self.one([None])
-        with mock.patch.object(turn, "PACKAGES", 30):
+        with mock.patch.object(turn, "READY", 30), mock.patch.object(turn, "QUIET_FOR", 0.1):
             threading.Timer(0.5, lambda: ((packages / "checkouts/a").mkdir(), (packages / "checkouts/a/Package.swift").write_text("x"))).start()
             self.picture(one)
-        said = self.logged("waited for the packages")[-1]
-        self.assertEqual(said["missing"], [])
+        said = self.logged("waited for Apple's service")[-1]
+        self.assertEqual((said["missing"], said["ready"]), ([], True))
         self.assertGreater(said["seconds"], 0.3)
+
+    def test_waits_until_apples_service_has_nothing_to_do(self):
+        """The times are those of the run in which a build came too early: busy for some seconds, then nothing."""
+        one, clock, work = self.one([]), [100.0], [0.0]
+        table = [(10, 1, seat.SERVICE, "x"), (20, 10, "SWBBuildService", "x"), (30, 1, "SWBBuildService", "somebody else's")]
+        busy = [0.7, 1.2, 5.3, 1.0, 0.1, 0.1, 2.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+        def wait(_seconds):
+            clock[0] += 1
+            work[0] += share.pop(0)
+            return False
+        with mock.patch.object(turn.heavy_run, "processes", lambda *_: table), mock.patch.object(turn.time, "monotonic", lambda: clock[0]), \
+                mock.patch.object(turn.mac_processes, "work_of", lambda number: work[0] if number == 20 else clock[0] * 9 if number == 30 else 1), \
+                mock.patch.object(one.ending, "wait", wait), mock.patch.object(turn, "READY", 60):
+            for share, at_least, seconds, ready in ((busy[:], 0, 10, True), (busy[:], 15, 15, True), ([1] * 99, 0, 60, False)):
+                one.until_ready(at_least)
+                said = self.logged("waited for Apple's service")[-1]
+                self.assertEqual((said["seconds"], said["ready"]), (seconds, ready))
+
+    def room(self, on, wanted, app=False, tried=None):
+        """(which simulators were switched off, how often it waited for calm). on: {number: whether it's the previews'}"""
+        names, ran = {"P1": "Phone", "P2": "Pad", "OWNERS": "Phone"}, []
+        one = self.one([])
+        one.simulators, one.device = dict(tried or {}), None
+        one.stop_app = lambda: ran.append("the app")
+        seat.note(self.home, previews=["P1", "P2"], devices=["A1"])
+        with mock.patch.object(turn.heavy_run, "processes", lambda *_: ["x"]), mock.patch.object(seat, "devices", lambda _t: {
+                name for name, theirs in on.items() if not theirs}), mock.patch.object(seat, "previews", lambda _t: {
+                    name for name, theirs in on.items() if theirs}), mock.patch.object(seat, "preview_name", names.get), \
+                mock.patch.object(seat, "somebody_looks", lambda _t: self.looks), \
+                mock.patch.object(seat, "switch_off", lambda booted, drawn: ran.extend([*booted, *drawn]) or [on.pop(name) for name in (*booted, *drawn)]):
+            before = len(self.logged("waited for a calm")) if (self.home / "turns.jsonl").exists() else 0
+            one.make_room(**{"app" if app else "preview": wanted})
+            one.log("end")
+        return ran, len(self.logged("waited for a calm")) - before
+
+    def test_the_simulator_for_trying_the_app_runs_alone_and_the_previews_stay_together(self):
+        self.looks = False
+        for what, given, expected in (
+                ("the first one", ({}, "Phone"), ([], 1)),
+                ("the second of the previews waits, and the first stays", ({"P1": True}, "Pad"), ([], 1)),
+                ("one that is on already", ({"P1": True, "P2": True}, "Pad"), ([], 0)),
+                ("trying the app", ({"P1": True, "P2": True}, "Try", True), (["P1", "P2"], 1)),
+                ("trying it again", ({"A1": False}, "Try", True, {"Try": "A1"}), ([], 0)),
+                ("a second one to try it in", ({"A1": False}, "Other", True, {"Try": "A1"}), (["the app", "A1"], 1)),
+                ("back to a picture", ({"A1": False}, "Phone", False, {"Try": "A1"}), (["the app", "A1"], 1)),
+                ("somebody else's stay", ({"OWNERS": True, "X": False}, "Try", True), ([], 1))):
+            self.assertEqual(self.room(*given), expected, what)
+        self.looks = True       # with Xcode or the Simulator app open, they may be the owner's
+        self.assertEqual(self.room({"P1": True}, "Try", True), ([], 1))
 
     def test_waits_for_a_calm_mac_but_not_for_ever_and_an_end_cuts_it_short(self):
         one, loads = self.one([]), iter([90, 30, 19.9])

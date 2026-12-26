@@ -291,6 +291,7 @@ def main(argv=None):
         if seat:
             try:
                 watch.note_previews()
+                watch.note_started()
                 seat.clean(args.seat_dir, say=lambda what: say(f"heavy_run: {what}"))
             except seat.NotClean as error:      # the next one looks again, and isn't let in before it's gone
                 say(f"heavy_run: {error}")

@@ -223,6 +223,128 @@ class Clean(Programs):
         self.assertEqual(on, {other})
 
 
+@unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in programs")
+class SmallPrograms(Programs):
+    """Xcode's programs that go into the background, with real processes, because the proof comes from macOS."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder.mkdir()
+        self.xcode, self.elsewhere = self.home / "Xcode.app", self.home / "owners"
+        for folder in (self.xcode, self.elsewhere):
+            folder.mkdir()
+        (self.home / "small.c").write_text(     # starts another program in the background and ends, or stays when it's asked to
+            "#include <stdlib.h>\n#include <string.h>\n#include <unistd.h>\nint main(int n, char **a) { "
+            'if (n > 1) { if (!fork()) { char *b[] = {a[1], 0}; setsid(); execv(a[1], b); _exit(1); } if (!strcmp(a[2], "stay")) sleep(60); return 0; }'
+            " sleep(60); return 0; }\n")
+        for path in (self.xcode / "actool", self.xcode / "ibtoold", self.elsewhere / "ibtoold"):
+            subprocess.run(["cc", "-o", str(path), str(self.home / "small.c")], check=True)
+        self.addCleanup(subprocess.run, ["pkill", "-f", f"^{self.home}/"])
+        self.also = []
+        for patch in (mock.patch.object(seat, "XCODE", f"{self.xcode}/"), mock.patch.object(seat, "SETTLE", 0),
+                      mock.patch.object(heavy_run, "processes", lambda *_, real=heavy_run.processes: [
+                          row for row in real() if row[0] in (1, os.getpid()) or f"{self.home}/" in row[3]] + self.also)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def turn(self):
+        """A turn in which `actool` starts `ibtoold` and ends."""
+        parent = subprocess.Popen([str(self.xcode / "actool"), str(self.xcode / "ibtoold"), "stay"])
+        self.addCleanup(self.end, parent)
+        watch = seat.Watch(self.folder, [parent.pid], [self.folder])
+        self.assertTrue(until(lambda: len(self.running()) == 2))
+        watch.look()
+        parent.kill()
+        parent.wait()
+        self.assertTrue(until(lambda: len(self.running()) == 1))
+        return self.running()[0]
+
+    def running(self):
+        return [row for row in heavy_run.processes() if (mac_processes.path_of(row[0]) or "").startswith(f"{self.xcode}/")]
+
+    def test_one_that_the_turn_started_is_ended_and_the_others_stay(self):
+        before = subprocess.Popen([str(self.xcode / "ibtoold")])        # it was there before
+        owners = subprocess.Popen([str(self.elsewhere / "ibtoold")])
+        for child in (before, owners):
+            self.addCleanup(self.end, child)
+        parent = subprocess.Popen([str(self.xcode / "actool"), str(self.xcode / "ibtoold"), "stay"])
+        self.addCleanup(self.end, parent)
+        self.assertTrue(until(lambda: len(self.running()) == 3))
+        with mock.patch.object(heavy_run, "started_by", lambda root, table, real=heavy_run.started_by: [] if root == os.getpid() else real(root, table)):
+            watch = seat.Watch(self.folder, [parent.pid], [self.folder])
+            watch.look()
+            parent.kill()
+            parent.wait()
+            left = [row for row in self.running() if row[0] != before.pid]
+            self.assertEqual([row[1] for row in left], [1])       # its parent is macOS by now
+            for what, one in {"Xcode is open": (8, 1, "Xcode", f"{seat.XCODE}Contents/MacOS/Xcode"),
+                              "somebody else builds": (9, 1, "xcodebuild", "xcodebuild build")}.items():
+                self.also[:] = [one]
+                seat.clean(self.folder, [self.folder])
+                self.assertTrue(seat.living(left[0][0]), what)
+            self.also.clear()
+        seat.note(self.folder)
+        seat.clean(self.folder, [self.folder])
+        self.assertTrue(seat.living(left[0][0]), "nothing proves it")
+
+    def test_one_that_shows_up_after_the_clean_up_is_ended_by_the_next(self):
+        left = self.turn()
+        with mock.patch.object(seat, "started_by_the_turn", lambda *_: []):
+            seat.clean(self.folder, [self.folder])      # it wasn't there yet
+        self.assertIn("marks", seat.noted(self.folder)["earlier"])
+        self.assertTrue(seat.living(left[0]))
+        seat.clean(self.folder, [self.folder])
+        self.assertFalse(seat.living(left[0]))
+        seat.clean(self.folder, [self.folder])
+        self.assertEqual(seat.noted(self.folder), {})
+
+    def test_what_macos_holds_the_turns_service_responsible_for_is_the_turns(self):
+        """Each case differs from the turn's own program in one thing only."""
+        now = time.time()
+        for what, change, ours in (
+                ("the turn's own", {}, True), ("another one is responsible", {"responsible": 11}, False),
+                ("macOS doesn't say", {"responsible": None}, False), ("it's older than the service", {"mark": 400}, False),
+                ("it began long after the service ended", {"began": now + 60}, False),
+                ("the service's number is somebody else's now", {"service": (600, 1)}, False),
+                ("the service has ended", {"service": None}, True), ("it isn't Xcode's", {"path": "/usr/bin/x"}, False),
+                ("Apple's DeviceHub, which is only asked", {"program": "DeviceHub"}, False)):
+            seat.note(self.folder, services=[[10, 500, now - 5, now]])
+            marks = {30: (change.get("mark", 550), 1), 10: change.get("service", (500, 1))}
+            with mock.patch.object(mac_processes, "origin", marks.get), \
+                    mock.patch.object(mac_processes, "began", lambda _number: (change.get("began", now - 2), 0)), \
+                    mock.patch.object(mac_processes, "path_of", lambda _number: change.get("path", f"{self.xcode}/ibtoold")), \
+                    mock.patch.object(mac_processes, "responsible_for", lambda _number: change.get("responsible", 10)):
+                row = (30, 1, change.get("program", "ibtoold"), "x")
+                self.assertEqual(seat.started_by_the_turn([row], self.folder), [row] if ours else [], what)
+
+    def test_the_turns_service_is_written_down_and_one_from_before_isnt(self):
+        table = [(1, 0, "launchd", "x")]
+        with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), \
+                mock.patch.object(mac_processes, "origin", lambda number: (number * 10, 1)), \
+                mock.patch.object(mac_processes, "began", lambda _number: (100, 0)), \
+                mock.patch.object(mac_processes, "path_of", lambda number: f"{self.xcode}/{seat.SERVICE_IS}"):
+            for before in (False, True):
+                seat.note(self.folder)
+                table[1:] = [(10, 1, seat.SERVICE, "x")] * before
+                watch = seat.Watch(self.folder, [], [self.folder], knows=True)
+                table[1:] = [(10, 1, seat.SERVICE, "x"), (20, 10, "SWBBuildService", "x")]
+                watch.note_started()
+                known = seat.noted(self.folder)
+                self.assertEqual([one[:3] for one in known.get("services", [])], [] if before else [[10, 100, 100]])
+                self.assertEqual(known.get("marks", []), [] if before else [100, 200])
+
+    def test_macos_keeps_who_started_a_program_and_who_is_responsible(self):
+        left = self.turn()
+        mark, parent = mac_processes.origin(left[0])
+        self.assertEqual(left[1], 1)
+        self.assertNotEqual(parent, mac_processes.origin(1) and mac_processes.origin(1)[0])
+        self.assertIn(parent, seat.noted(self.folder)["marks"])
+        self.assertGreater(mark, parent)
+        self.assertEqual(mac_processes.responsible_for(left[0]), mac_processes.responsible_for(os.getpid()))
+        self.assertGreater(mac_processes.work_of(os.getpid()), 0)
+        self.assertIsNone(mac_processes.origin(99999999))
+
+
 class Hub(WithSeat):
     """Apple's DeviceHub, which the service opens by itself."""
 
