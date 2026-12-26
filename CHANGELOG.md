@@ -10,6 +10,12 @@ Newest first. Each entry names the decisions it applies.
 - The block list refuses more ways to push to a shared branch, to merge and to change a GitHub project, and the programs of Windows. It still catches slips only.
 - **Do this, also on a Mac:** run `./setup --yes` for the new block list, and `python3 scripts/install_bots.py block <project folder>` for each app. Commit the file that writes.
 
+## 2026-12-26 · Less work for the processor: one look at the screens, and an end for runs that hang
+
+- The judge walks a ticket's screens on one device, looks at the others once, and reads the tested lines from the full check. The full check, the whole feature's walk and every check of safety and private data stay as they were (D-095).
+- A heavy run is stopped after 60 minutes with the programs it started. `--minutes` gives it less or more time: 10 for the judge's own tests, 180 for a full check that runs as one command. Containers stay on, so whoever starts one names it and removes it.
+- The crew's fence refuses a `find` through the whole disk or home folder, and the rules forbid every other such search.
+
 ## 2026-12-26 · A simulator that starts has the queue to itself
 
 - A start waits until other heavy runs have ended, and none begins until the simulator has settled. Both waits have a limit, and whoever reaches it goes on and says so (D-092).

@@ -1534,6 +1534,28 @@ Must be proven on a real PC (T23):
 
 Affects: `scripts/this_computer.py`, `setup`, `crew-view`, `crew_view/`, `crewcontrol.py`, `scripts/setup_crew.py`, `install_bots.py`, `components.py`, `heavy_run.py`, `takeover/`, `components/`, `bots/shared/blocked-actions.json`, `product-owner/components.md`, `new-app.md`, `.gitattributes`, the tests on GitHub, `docs/windows.md`, SETUP.md, README, AGENTS.md, runbook, design.md, design.html. Amends D-032, D-056 and D-090.
 
+### D-095 · One look at the screens, an end for runs that hang, and no search of the whole disk
+Proposed · 2026-12-26 · the owner wants the crew efficient again, because the processor is what everybody waits for
+
+Three things used it for nothing, all seen on one afternoon.
+
+- **A review of one ticket looks at its screens once.** The judge walks what the ticket needs on one device, looks at the other devices once, and repeats only what failed or changed. A tweak, a bug or a quick fix has no whole feature after it, so there the judge walks the acceptance examples on each device where the change shows. It reads the tested lines from the full check. Before, one review took seven runs in a row in the queue, 28 minutes, partly to repeat walks on other devices.
+- **What stays as complete as it was:** the full check of each ticket and of the whole feature, the walk through every acceptance example of a whole feature, and every check of food safety, other safety and private data.
+- **A heavy run has a time limit:** 60 minutes from its own start, or what `--minutes` says. Then it's stopped with the programs it started, and its place is free. Waiting for a turn or for a simulator's start doesn't count. The steps of `local_checks.py` keep only their own limit. For an app without it the whole full check is one command here, so the judge gives that one 180 minutes.
+- **Why no limit helped before:** only the steps of the full check had one. Two tests that a judge wrote itself never ended. The judge had started them in the background, so the limit of its own shell only ended the command that waited for them. They held both places for half an hour.
+- **A run stopped for its time never says that the Mac was overloaded,** because that means "run it once more".
+- **Why 60:** the longest normal run seen took about 30 minutes, and a busy Mac can double that. A limit that everybody gets must never cut off normal work, so it's only the last resort. It would not have helped that afternoon. What helps is that the judge gives every test of its own `--minutes 10`, and the workers one that could go on for good.
+- **No search of the whole disk or home folder.** One `find /` took 3 to 4 of 10 cores for over three minutes, after its command was gone. The crew's fence now refuses such a `find` and says what to do instead. The rules of the workers, the judge and the readers say the same for every other way.
+- **Nobody reads a running command's own output file from inside a command,** because that can go on for good.
+
+What it doesn't do: a container belongs to Docker, not to the run, so it stays on. Whoever starts one names it and removes it. The stop looks twice, also for programs that were started meanwhile. One in the background whose own starter ended at once can still be missed, but only if the run didn't come through the crew's fence. Neither holds a place any more. The fence works only while the Xcode lock is on, sees only `find` typed as a command, not one inside a script, and refuses a text that has such a command at the start of a line.
+
+Rejected: stopping a run that prints nothing or uses much processor time. A long build or test does both.
+
+Not proven yet: how many runs a review with screens takes now.
+
+Affects: `scripts/heavy_run.py`, `xcode_turn/fence`, `judge.md`, `readers.md`, `worker.md`, `takeover/survey.md`, design.md, design.html. Changes D-081 and D-091.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

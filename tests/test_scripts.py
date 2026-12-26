@@ -191,6 +191,56 @@ class HeavyRun(unittest.TestCase):
         time.sleep(5)
         self.assertFalse(left.exists())
 
+    def test_a_run_that_hangs_is_stopped_with_all_it_started_and_frees_its_place(self):
+        pids = self.slots / "pids"
+        # A script that waits for one deaf to the friendly signal, and for one that another script started.
+        script = (f"(trap '' TERM; while :; do sleep 1; done) & echo $! >> '{pids}'; "
+                  f"/bin/bash -c 'sleep 60 & echo $! >> \"{pids}\"; wait' & "
+                  # And for one that starts another while it's being stopped.
+                  f"(trap 'sleep 60 & echo $! >> \"{pids}\"; /bin/sleep 0.3; exit' TERM; while :; do sleep 1; done) & wait")
+        done = subprocess.run(self.with_options("--minutes", "0.05", "--busy", "0", command=("/bin/bash", "-c", script)),
+                              stderr=subprocess.PIPE, text=True, timeout=60)
+        self.assertEqual(done.returncode, heavy_run.OUT_OF_TIME, done.stderr)
+        self.assertIn("stopped after 0.05 minutes", done.stderr)
+        self.assertNotIn(heavy_run.OVERLOADED, done.stderr)     # or the test that hangs would be started once more
+        numbers = [int(line) for line in pids.read_text().split()]
+        self.assertEqual(len(numbers), 3)
+        self.assertEqual([mac_processes.living(number) for number in numbers], [False] * 3)
+        held = [heavy_run.take_slot(self.slots, 2) for _ in range(2)]
+        self.assertNotIn(None, held)
+        for slot in held:
+            slot.close()
+
+    def test_the_time_limit_leaves_everything_else_alone(self):
+        # Waiting for a turn takes longer here than the limit, and the command itself doesn't.
+        held = [heavy_run.take_slot(self.slots, 2) for _ in range(2)]
+        run = subprocess.Popen(self.with_options("--minutes", "0.05"), stderr=subprocess.PIPE, text=True)
+        self.assertIn("Waiting", run.stderr.readline())
+        time.sleep(4)
+        for slot in held:
+            slot.close()
+        self.assertNotIn("stopped after", run.communicate(timeout=15)[1])
+        self.assertEqual(run.returncode, 0)
+        # The full check's own steps have a limit of their own.
+        step = ("/bin/sh", "-c", "sleep 6", heavy_run.FULL_CHECK)
+        self.assertEqual(subprocess.run(self.with_options("--minutes", "0.01", command=step)).returncode, 0)
+        self.assertEqual(subprocess.run(self.with_options("--minutes", "0"), stderr=subprocess.DEVNULL).returncode, 2)
+        # Nobody who says nothing is cut off early: twice the longest run seen.
+        self.assertGreaterEqual(heavy_run.LONGEST, 60)
+
+    def test_the_wait_for_a_simulators_start_isnt_the_commands_own_time(self):
+        class Starts:
+            folder, variables, step = self.slots, staticmethod(lambda: None), staticmethod(lambda: None)
+        before = [signal.getsignal(number) for number in heavy_run.STOP]
+        try:
+            for waited, code in ((3600, 0), (0, heavy_run.OUT_OF_TIME)):
+                with mock.patch("heavy_run.waited_for_starts", lambda _folder: waited), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(heavy_run.run(["/bin/sleep", "5"], [], [], True, starts=Starts, minutes=0.01), code)
+        finally:
+            for number, handler in zip(heavy_run.STOP, before):
+                signal.signal(number, handler)
+
     def test_it_says_when_a_failure_may_be_the_computers_fault(self):
         for busy, code, expected in (("0", "1", True), ("0", "0", False), ("1e9", "1", False)):
             done = subprocess.run(self.with_options("--busy", busy, command=("/bin/sh", "-c", f"exit {code}")),
