@@ -15,7 +15,11 @@ When facts.json divides the app into sides (checks.sides), a pull request into a
 only the check of the side it changes, and what always runs. This script decides that from the changed
 files, and nobody can ask for less. Files on two sides, on none, or listed under "everything" mean the
 whole check, and so does every other target branch. The posted result says which it was. A pass of one
-side never counts as a pass of everything.
+side never counts as a pass of everything. A side can include another one, whose check it runs too.
+
+For an app built with Xcode (checks.xcode), a run that needs Xcode first waits for the seat, the one place for
+Xcode on this whole Mac (D-081), and only then for the app's turn. A side can say that it needs no Xcode. Two of
+those, or the contract with them, get checks.sides.without_xcode: everything but what needs a screen.
 
 For an app where some things allow one run at a time, these checks take turns. One whose turn comes
 right after another pull request passed gives that one up to 5 minutes to be merged, and then
@@ -56,6 +60,7 @@ CONTEXT = crewcontrol.LOCAL_CHECKS
 NOT_RUN = "Couldn't run on this Mac"
 SCORE = "Code score"
 EVERYTHING = "everything"
+NO_SCREENS = "the parts without screens"        # what checks.sides.without_xcode covers
 SIDE = re.compile(r"[a-z][a-z0-9-]*")
 HEAVY_RUN = ROOT / "scripts" / "heavy_run.py"
 STOP = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -104,34 +109,70 @@ def read_json(path):
     return data
 
 
-def sides_problem(sides):
-    """What is wrong with checks.sides in facts.json, or None. Not having any is fine."""
-    def line(value):
-        return isinstance(value, str) and bool(value.strip()) and value.isprintable()
+def _line(value):
+    return isinstance(value, str) and bool(value.strip()) and value.isprintable()
 
-    def paths(value):
-        return isinstance(value, list) and value and all(
-            line(path) and path.strip("*/. ") and not path.startswith("/") and "**" not in path
-            and ".." not in path.split("/") for path in value)
+
+def _paths(value):
+    return isinstance(value, list) and value and all(
+        _line(path) and path.strip("*/. ") and not path.startswith("/") and "**" not in path
+        and ".." not in path.split("/") for path in value)
+
+
+def sides_problem(sides, xcode=False):
+    """What is wrong with checks.sides in facts.json, or None. Not having any is fine. xcode: checks.xcode."""
     if sides is None:
         return None
-    if not isinstance(sides, dict) or set(sides) != {"always", "everything", "parts"}:
-        return "checks.sides needs exactly these: always, everything, parts"
-    if not line(sides["always"]):
+    needed, may = {"always", "everything", "parts"}, {"contract", "without_xcode"}
+    if not isinstance(sides, dict) or not needed <= set(sides) <= needed | may:
+        return "checks.sides needs always, everything and parts, and can have contract and without_xcode"
+    if not _line(sides["always"]):
         return "checks.sides.always is the command that runs every time, such as comparing the contract between the sides"
-    if not paths(sides["everything"]):
+    if not _paths(sides["everything"]):
         return "checks.sides.everything lists the files and folders that can affect every side, such as the contract"
+    if may & set(sides) and xcode is not True:
+        return "checks.sides.contract and without_xcode are only for an app with checks.xcode"
+    if "without_xcode" in sides and not _line(sides["without_xcode"]):
+        return "checks.sides.without_xcode is the command that checks every side that needs no Xcode"
+    if "contract" in sides and not ("without_xcode" in sides and _paths(sides["contract"])):
+        return "checks.sides.contract lists the contract's files, and needs without_xcode, the command that checks them"
     parts = sides["parts"]
     if not isinstance(parts, dict) or len(parts) < 2 or not all(SIDE.fullmatch(name) for name in parts):
         return "checks.sides.parts needs two sides or more, with names such as server"
     if set(parts) & {"always", "install", "check", EVERYTHING}:
         return "checks.sides.parts can't have a side named always, install, check or everything"
-    for name, part in parts.items():
-        if not isinstance(part, dict) or set(part) != {"paths", "check"} or not paths(part["paths"]) \
-                or not (part["check"] is None or line(part["check"])):
-            return (f"checks.sides.parts.{name} needs paths, a list of its files and folders inside the app, "
-                    "and check, its command or null")
+    return next(filter(None, (part_problem(name, parts, xcode) for name in parts)), None) \
+        or next(filter(None, (includes_problem(name, parts, xcode) for name in parts)), None)
+
+
+def part_problem(name, parts, xcode):
+    part = parts[name]
+    if not isinstance(part, dict) or not {"paths", "check"} <= set(part) <= {"paths", "check", "includes", "xcode"} \
+            or not _paths(part["paths"]) or not (part["check"] is None or _line(part["check"])):
+        return (f"checks.sides.parts.{name} needs paths, a list of its files and folders inside the app, "
+                "and check, its command or null. It can have includes and xcode")
+    if "xcode" in part and (type(part["xcode"]) is not bool or part["xcode"] and xcode is not True):
+        return f"checks.sides.parts.{name}.xcode is true or false, and true only in an app with checks.xcode"
     return None
+
+
+def includes_problem(name, parts, xcode):
+    """A side that is left out because another includes it must really be checked there, on its own terms."""
+    if "includes" not in parts[name]:
+        return None
+    others = parts[name]["includes"]
+    if not isinstance(others, list) or not others or not all(isinstance(other, str) and other in parts for other in others):
+        return f"checks.sides.parts.{name}.includes is a list of the other sides that its command checks too"
+    if not all(parts[side]["check"] for side in (name, *others)) or any("includes" in parts[other] for other in others):
+        return f"checks.sides.parts.{name}.includes: each side needs a command, and an included one can't include others"
+    if not needs_xcode(parts[name], xcode) and any(needs_xcode(parts[other], xcode) for other in others):
+        return f"checks.sides.parts.{name} includes a side that needs Xcode, so it needs Xcode too"
+    return None
+
+
+def needs_xcode(part, xcode):
+    """A side that doesn't say so needs whatever the app needs. So a forgotten word never means less."""
+    return part.get("xcode", xcode)
 
 
 def matches(path, patterns):
@@ -140,29 +181,37 @@ def matches(path, patterns):
                             path, re.DOTALL) for pattern in patterns)
 
 
-def what_to_run(commands, sides, partly, changed):
-    """(what it covers, the commands). partly: whether a part can be enough for this pull request at all.
-    Everything, unless the changed files prove that one side is enough."""
+def what_to_run(commands, sides, partly, changed, xcode=False):
+    """(what it covers, the commands, whether they need Xcode). partly: whether a part can be enough for this
+    pull request at all. xcode: checks.xcode. Everything, unless the changed files prove that less is enough."""
+    everything = EVERYTHING, commands, xcode
     if not sides or not partly or not changed:
-        return EVERYTHING, commands
-    parts, touched = sides["parts"], set()
+        return everything
+    parts, contract, touched = sides["parts"], False, set()
     for path in changed:
-        owners = [name for name, part in parts.items() if matches(path, part["paths"])]
-        if not owners or matches(path, sides["everything"]):
-            return EVERYTHING, commands
-        touched.update(owners)
-    checked = [name for name in touched if parts[name]["check"]]
-    if len(checked) > 1:
-        return EVERYTHING, commands
+        owners = {name for name, part in parts.items() if matches(path, part["paths"])}
+        shared = matches(path, sides.get("contract", []))
+        if not (owners or shared) or matches(path, sides["everything"]) \
+                or len([name for name in owners if parts[name]["check"]]) > 1:      # whose is it?
+            return everything
+        contract = contract or shared
+        touched |= owners
+    included = {other for name in touched for other in parts[name].get("includes", [])}
+    checked = [name for name in touched - included if parts[name]["check"]]
+    seat = any(needs_xcode(parts[name], xcode) for name in touched)
     some = {"install": commands["install"], "always": sides["always"]}
+    if contract or len(checked) > 1:
+        if "without_xcode" not in sides or any(needs_xcode(parts[name], xcode) for name in checked):
+            return everything
+        return NO_SCREENS, {**some, "without_xcode": sides["without_xcode"]}, seat
     if checked:
-        return checked[0], {**some, checked[0]: parts[checked[0]]["check"]}
-    return " and ".join(sorted(touched)), some
+        return checked[0], {**some, checked[0]: parts[checked[0]]["check"]}, seat
+    return " and ".join(sorted(touched)), some, seat
 
 
 def settings(folder):
-    """(repository, profile, limits, branches, commands, sides, exclusive, variables, minutes) from the takeover's
-    own files."""
+    """(repository, profile, limits, branches, commands, sides, exclusive, variables, minutes, xcode) from the
+    takeover's own files."""
     own = folder / ".crewcontrol" / "takeover"
     facts, state = read_json(own / "facts.json"), read_json(own / "state.json")
     where = (facts.get("checks") or {}).get("where")
@@ -186,12 +235,14 @@ def settings(folder):
         raise Refused("checks.env in facts.json is a list of variable names, without values")
     if type(minutes) not in (int, float) or not 0 < minutes < float("inf"):
         raise Refused("checks.minutes in facts.json is a number above 0")
-    sides = facts["checks"].get("sides")
-    problem = sides_problem(sides)
+    sides, xcode = facts["checks"].get("sides"), facts["checks"].get("xcode", False)
+    if type(xcode) is not bool:
+        raise Refused("checks.xcode in facts.json is true or false")
+    problem = sides_problem(sides, xcode)
     if problem:
         raise Refused(f"facts.json isn't right: {problem}")
     return (repository, profile, loaded.quality, loaded.branches, commands, sides, bool(facts.get("exclusive")),
-            variables, minutes)
+            variables, minutes, xcode)
 
 
 def gh(*args):
@@ -272,6 +323,28 @@ def locked(path, stopped, waiting=None):
         yield file
 
 
+@contextlib.contextmanager
+def xcode_seat(folder, what, stopped):
+    """The seat for Xcode, as its open and locked file. Nothing of an earlier turn is left when it's given, and
+    nothing of this one when it's freed."""
+    seat = heavy_run.seat_module()
+    file = seat.wait_for(folder, "check", lambda: seat.take(folder, what), stopped, heavy_run.say)
+    if file is None:
+        raise NotRun("It was stopped while waiting for its turn in Xcode")
+    with file:
+        try:
+            seat.clean(folder, say=heavy_run.say)
+        except seat.NotClean as error:
+            raise NotRun(f"Xcode isn't free: {error}. Tell the Project Manager") from None
+        try:
+            yield file
+        finally:
+            try:
+                seat.clean(folder, say=heavy_run.say)
+            except seat.NotClean as error:      # the next one looks again, and isn't let in before it's gone
+                heavy_run.say(f"local_checks: {error}")
+
+
 def make_writable(folder):
     """A check may leave folders that nothing can be removed from. Links aren't followed."""
     with contextlib.suppress(OSError):
@@ -344,7 +417,7 @@ def limited(seconds, command):
 def run_step(profile, options, command, tree, log, env, seconds, locks, stopped):
     """Run one command through heavy_run. Returns its exit code.
 
-    heavy_run inherits the locks and lives as long as the command, so they stay taken even if
+    heavy_run inherits the locks, the seat for Xcode too, and lives as long as the command, so they stay taken even if
     this script is killed. heavy_run doesn't hand them on, so no daemon can keep them."""
     child = subprocess.Popen([sys.executable, str(HEAVY_RUN), profile, *options, "--", sys.executable,
                               str(Path(__file__).resolve()), "--limited", str(seconds), command],
@@ -448,9 +521,10 @@ def let_it_merge(repository, record, number, tip, seconds, stopped):
     return said
 
 
-def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=heavy_run.SETTLE, merge_wait=MERGE_WAIT):
+def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=heavy_run.SETTLE, merge_wait=MERGE_WAIT,
+          seat_dir=heavy_run.SEAT_DIR):
     """Returns (exit code, the sentence to end with)."""
-    repository, profile, limits, branches, whole, sides, exclusive, variables, minutes = settings(folder)
+    repository, profile, limits, branches, whole, sides, exclusive, variables, minutes, xcode = settings(folder)
     quality = json.loads(json.dumps(asdict(limits)))
     if not shutil.which("git") or not (folder / ".git").exists():
         raise Refused(f"{folder} isn't a git clone of the app")
@@ -464,10 +538,10 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
         tree = merged_tree(repo, tip, head)
         # Only a ticket on its way into a feature branch. The feature gets everything before it goes further.
         partly = branches.is_feature(base)
-        covers, commands = what_to_run(whole, sides, partly, changed_files(repo, tip, tree) if tree else [])
-        return head, base, tip, tree, f"{base} {tip[:7]}", covers, commands
+        covers, commands, seat = what_to_run(whole, sides, partly, changed_files(repo, tip, tree) if tree else [], xcode)
+        return head, base, tip, tree, f"{base} {tip[:7]}", covers, commands, seat
 
-    head, base, tip, tree, against, covers, commands = look()
+    head, base, tip, tree, against, covers, commands, seat_needed = look()
 
     def passed_what(covers):
         return crewcontrol.PASSED_EVERYTHING if covers == EVERYTHING else f"Passed {covers} only"
@@ -514,7 +588,18 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
         with open(record, "a", encoding="utf-8") as file:
             file.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "pr": number, "head": head,
                                    "base": tip, "tree": tree, "covers": covers, "commands": commands,
-                                   "quality": quality, "score": str(score), "result": result}) + "\n")
+                                   "quality": quality, "score": str(score), "result": result, "xcode": seat_needed,
+                                   "waited": waited}) + "\n")
+
+    @contextlib.contextmanager
+    def turns(with_seat):
+        """(the seat, the app's lock), each None when it isn't needed. Always in this order, so no two runs wait
+        for each other, and one without the seat isn't held up by one that waits for it."""
+        with xcode_seat(seat_dir, f"the full check of pull request {number}", stopped) if with_seat \
+                else contextlib.nullcontext() as seat:
+            with locked(heavy_run.app_lock(repository), stopped, "Waiting: another check of this app is running") \
+                    if exclusive else contextlib.nullcontext() as app_lock:
+                yield seat, app_lock
 
     answer = without_running()
     if answer:
@@ -522,44 +607,50 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
     post("pending", f"Running {covers} on this Mac with {against}")
     log = folder / ".crewcontrol" / "evidence" / "local-checks" / f"pr-{number}-{head[:7]}.log"
     score = log.with_suffix(".score.txt")
-    home = Path.home() / ".crewcontrol"
+    home, waited = Path.home() / ".crewcontrol", None
     name = repository.replace("/", "__").lower()
     try:
         identity = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
                     for what, value in (("NAME", "CrewControl"), ("EMAIL", "checks@localhost"))}
         repo.env.update(identity)
-        turn = (locked(heavy_run.app_lock(repository), stopped,
-                       "Waiting: another check of this app is running") if exclusive
-                else contextlib.nullcontext())
         env = {key: value for key, value in os.environ.items()
                if key in PASSED_ON or key in variables or key.startswith("LC_")}
         env["CI"] = "1"
-        with turn as app_lock:
-            if app_lock:        # it may have waited long: other work can have landed, or the same code can have run
-                newest = look()
-                if let_it_merge(repository, record, number, newest[2], merge_wait, stopped):
+        asked, failed, over = time.monotonic(), None, False
+        while not over:
+            with_seat = seat_needed
+            with turns(with_seat) as (seat, app_lock):
+                if seat or app_lock:        # it may have waited long: other work can have landed, or the same code can have run
                     newest = look()
-                if newest[0] != head:
-                    raise NotRun("The pull request moved while this waited its turn. If the new version is ready, run this again")
-                moved_on = newest[2] != tip
-                head, base, tip, tree, against, covers, commands = newest
-                answer = without_running()
-                if answer:
-                    return answer
-                if moved_on:
-                    post("pending", f"Running {covers} on this Mac with {against}")
-            options = ["--busy", str(busy), "--settle", str(settle)]
-            if latest(record, tree, (commands, whole), quality).get("result") == "overloaded":
-                options.append("--alone")
-            commit = repo.git("commit-tree", tree, "-p", tip, "-p", head, "-m", f"Local checks of pull request {number}")
-            with throwaway(repo, home / "local-checks" / name, commit, stopped) as (copy, copy_lock):
-                if stopped:
-                    raise NotRun("It was stopped before it started")
-                locks = [lock for lock in (app_lock, copy_lock) if lock]
-                failed = run_checks(commands, log, lambda command, output: run_step(
-                    profile, options, command, copy, output, env, minutes * 60, locks, stopped))
-                if not failed and not scored(copy, tip, commit, limits, score):
-                    failed = SCORE
+                    if let_it_merge(repository, record, number, newest[2], merge_wait, stopped):
+                        newest = look()
+                    if newest[0] != head:
+                        raise NotRun("The pull request moved while this waited its turn. If the new version is ready, run this again")
+                    moved_on = newest[2] != tip
+                    head, base, tip, tree, against, covers, commands, seat_needed = newest
+                    answer = without_running()
+                    if answer:
+                        return answer
+                    if moved_on:
+                        post("pending", f"Running {covers} on this Mac with {against}")
+                    if seat_needed and not with_seat:
+                        continue        # what landed meanwhile changed what has to run: begin again, the seat first
+                waited = round(time.monotonic() - asked, 1)
+                options = ["--busy", str(busy), "--settle", str(settle), "--seat-dir", str(seat_dir)]
+                if seat:
+                    options += ["--seat-fd", str(seat.fileno())]
+                if latest(record, tree, (commands, whole), quality).get("result") == "overloaded":
+                    options.append("--alone")
+                commit = repo.git("commit-tree", tree, "-p", tip, "-p", head, "-m", f"Local checks of pull request {number}")
+                with throwaway(repo, home / "local-checks" / name, commit, stopped) as (copy, copy_lock):
+                    if stopped:
+                        raise NotRun("It was stopped before it started")
+                    locks = [lock for lock in (seat, app_lock, copy_lock) if lock]
+                    failed = run_checks(commands, log, lambda command, output: run_step(
+                        profile, options, command, copy, output, env, minutes * 60, locks, stopped))
+                    if not failed and not scored(copy, tip, commit, limits, score):
+                        failed = SCORE
+                over = True
             save("failure" if failed else "success")
     except BaseException as error:
         if isinstance(error, Overloaded):
@@ -595,6 +686,7 @@ def main(argv=None):
     parser.add_argument("--dry-run", action="store_true", help="run everything, post nothing")
     parser.add_argument("--busy", type=float, default=heavy_run.BUSY, help=argparse.SUPPRESS)
     parser.add_argument("--settle", type=float, default=heavy_run.SETTLE, help=argparse.SUPPRESS)
+    parser.add_argument("--seat-dir", type=Path, default=heavy_run.SEAT_DIR, help=argparse.SUPPRESS)
     parser.add_argument("--merge-wait", type=float, default=MERGE_WAIT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if door and door.fenced():      # as a whole, because the app's lock can't be handed on
@@ -610,7 +702,7 @@ def main(argv=None):
         door.follow_the_door()
     try:
         code, sentence = check(args.folder.expanduser().resolve(), args.pr, args.again, args.dry_run, stopped,
-                               args.busy, args.settle, args.merge_wait)
+                               args.busy, args.settle, args.merge_wait, args.seat_dir)
     except Refused as error:
         code, sentence = 2, f"Refused: {error}."
     except (NotRun, SaveError, OSError) as error:

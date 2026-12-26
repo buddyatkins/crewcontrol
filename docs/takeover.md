@@ -76,7 +76,7 @@ None of it is committed. It may hold private text.
 ```
 
 - `kind`: `website`, `server`, `mac`, `mobile`, `tool` or `library`.
-- `checks.where`: `github` (they run on pull requests), `local` (run on this Mac by `local_checks.py`, which the Reviewer starts) or `none` (the first ticket adds them). `checks.today`: `passing`, `failing` or `unknown`. Optional, for `local`: `checks.minutes`, after which a check is stopped (60), and `checks.env`, the names of extra variables it needs. It gets no others. And `checks.sides`: the app's sides, their files and their own commands, so that a ticket gets only the check of the side it changes (D-079). Without it every pull request gets everything. The fields are explained in [survey.md](../takeover/survey.md).
+- `checks.where`: `github` (they run on pull requests), `local` (run on this Mac by `local_checks.py`, which the Reviewer starts) or `none` (the first ticket adds them). `checks.today`: `passing`, `failing` or `unknown`. Optional, for `local`: `checks.minutes`, after which a check is stopped (60), and `checks.env`, the names of extra variables it needs. It gets no others. And `checks.sides`: the app's sides, their files and their own commands, so that a ticket gets only the check of the side it changes (D-079). Without it every pull request gets everything. And `checks.xcode`: whether the full check needs Xcode, and so its one seat on this Mac (D-081). The fields are explained in [survey.md](../takeover/survey.md).
 - `exclusive`: what only one run at a time may use. `designs`: folders with earlier designs and decisions. A command that doesn't exist is null.
 
 ## The task list

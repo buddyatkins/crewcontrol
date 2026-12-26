@@ -565,6 +565,10 @@ class ReportTest(Case):
         self.assertEqual(problems(sides=sides), "")
         self.assertIn("checks.sides.always is", problems(sides=sides | {"always": ""}))
         self.assertIn("only for local checks", problems(sides=sides, where="none"))
+        self.assertEqual(problems(xcode=True, sides=sides | {"without_xcode": "make rest"}), "")
+        self.assertIn("checks.xcode is", problems(xcode="yes"))
+        self.assertIn("only for an app with checks.xcode", problems(sides=sides | {"without_xcode": "make rest"}))
+        self.assertIn("checks.xcode is only for local", problems(xcode=True, where="none"))
 
     def test_yes_needs_the_whole_report(self):
         self.start(*LINEAR)
