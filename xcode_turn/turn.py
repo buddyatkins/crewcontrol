@@ -9,13 +9,17 @@
     turn.py try <turn> stop                         stops the app
     turn.py end <turn>
     turn.py state                                   whether a turn is going on, and how many wait
-    turn.py remove-simulators                       deletes the previews' simulators that turns made
+    turn.py remove-simulators                       deletes the simulators that turns and the short test made
 
 `picture` and `try run` use the last commit of the folder they are typed in, so commit first. It's brought into
 the crew's one fixed copy of the app. Each picture is saved with its commit, device and time. The answer is
 JSON, with where the picture is. A picture that isn't right is refused, but kept beside the others with Apple's answer.
 Apple's previews make a simulator of their own for each kind of device. Those stay, switched off, because their first
 start is slow and heavy.
+
+A turn begins when the Mac is calm, or after 5 minutes at the latest. When the app has to be built from nothing, it's
+built first, and the simulator of the previews starts after that. A first build that fails is tried once more, and the
+answer says so (`second_try`).
 
 One agent has the turn. Nobody gets anything out of it without its number. If somebody waits, it ends after 30
 minutes, or 10 minutes after the last request, and without anybody waiting 30 minutes after that. Begin again then.
@@ -24,6 +28,7 @@ minutes, or 10 minutes after the last request, and without anybody waiting 30 mi
 import argparse
 import json
 import os
+import plistlib
 import re
 import secrets
 import shutil
@@ -48,6 +53,9 @@ from helper_client import Helper, HelperError, SeatTaken  # noqa: E402
 
 LONGEST, QUIET, FORGOTTEN = 30 * 60, 10 * 60, 30 * 60       # seconds
 CONNECT, OPEN, DRAW, RUN = 60, 180, 240, 600                # seconds a request to Apple's service may take
+CALM, PATIENCE = 20, 300        # the load to wait for before a turn and before heavy work from nothing, and the seconds for it
+PACKAGES = 60           # seconds until the app's packages have to be there after the project was opened
+DERIVED = Path.home() / "Library/Developer/Xcode/DerivedData"
 PLACES = 2              # in the queue. The same as max_heavy_runs has always been
 BUILD_FILES = re.compile(r"\.(xcconfig|plist|entitlements)$|\.xcodeproj/|/Package\.(swift|resolved)$")
 KEEPER = [sys.executable, str(Path(__file__).resolve())]
@@ -117,6 +125,32 @@ def reasons(why):
     return {name: True for name, so in said.items() if so}
 
 
+# is it ready to be built?
+
+def build_files(project):
+    """Xcode's folder with the build files of this project, or None."""
+    for info in DERIVED.glob("*/info.plist"):
+        with suppress(OSError, KeyError, TypeError, plistlib.InvalidFileException):
+            if Path(plistlib.loads(info.read_bytes())["WorkspacePath"]) == Path(project):
+                return info.parent
+    return None
+
+
+def packages_missing(project):
+    """The packages the project names that aren't there yet. Nothing when it names none."""
+    try:
+        pins = json.loads((Path(project) / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved").read_text())["pins"]
+        wanted = {pin["identity"] for pin in pins if pin.get("kind", "remoteSourceControl") != "registry"}
+    except (OSError, ValueError, LookupError, TypeError):
+        return set()
+    packages, there = (build_files(project) or Path("/nowhere")) / "SourcePackages", set()
+    with suppress(OSError, ValueError, LookupError, TypeError):
+        for one in json.loads((packages / "workspace-state.json").read_text())["object"]["dependencies"]:
+            if (packages / "checkouts" / one["subpath"] / "Package.swift").is_file():
+                there.add(one["packageRef"]["identity"])
+    return wanted - there
+
+
 # which device was it?
 
 def this_mac():
@@ -170,6 +204,8 @@ class Turn:
         self.count, self.lost = 0, False
         self.places = []        # the devices Apple's service offered with its last answer
         self.gap = 0            # seconds, the longest between two looks of the watch
+        self.tried_again = False
+        self.builds, self.waited = 0, 0         # what heavy() did, and the seconds this turn waited for a calm Mac
 
     def log(self, what, **more):
         with open(self.copy.folder / "turns.jsonl", "a") as file:
@@ -191,23 +227,42 @@ class Turn:
         self.watch = seat.Watch(self.copy.folder, [os.getpid()], self.folders, knows=True)
         threading.Thread(target=self.keep_looking, daemon=True).start()
         self.log("started", waited=line)
+        if os.getloadavg()[0] >= CALM:
+            tell(f"Waiting until the Mac is calm, at most {PATIENCE // 60} minutes")
+        self.until_calm("before the turn", stopped)
+        if stopped:
+            return False
+        self.started = self.last = time.monotonic()
         self.apple(lambda: self.helper.ask("connect", CONNECT))
         self.apple(lambda: self.helper.ask("open", OPEN))
         return True
 
     def keep_looking(self):
         seat.hurry()
-        last = time.monotonic()
+        last = looked = time.monotonic()        # looked: when it last saw something. An empty answer is no look
         while not self.ending.wait(max(0, last + seat.EVERY - time.monotonic())) and self.helper.process.poll() is None:
             now = time.monotonic()
-            if now - last > max(self.gap, 2 * seat.EVERY):      # also written at once, for a turn that is killed
-                self.log("a long gap between two looks", longest_gap=round(now - last, 2))
-            self.gap, last = max(self.gap, now - last), now
+            last = now
             try:
                 for what, gone in self.watch.look():
                     self.log("somebody else used Xcode", who=what, stopped=gone)
             except Exception as error:      # it has to go on looking, whatever happens
                 self.log("couldn't look", why=str(error))
+                self.gap = max(self.gap, now - looked)
+                continue
+            if now - looked > max(self.gap, 2 * seat.EVERY):    # also written at once, for a turn that is killed
+                self.log("a long gap between two looks", longest_gap=round(now - looked, 2))
+            self.gap, looked = max(self.gap, now - looked), now
+
+    def until_calm(self, what, stopped=()):
+        """Wait until the load is low, so one heavy thing doesn't come on top of another. Never for longer than PATIENCE."""
+        started = time.monotonic()
+        while (load := os.getloadavg()[0]) >= CALM and time.monotonic() - started < PATIENCE and not stopped:
+            if self.ending.wait(1):
+                break
+        seconds = round(time.monotonic() - started, 1)
+        self.waited += seconds
+        self.log("waited for a calm Mac", when=what, seconds=seconds, load=round(load, 1))
 
     def apple(self, work):
         """Work of Apple's service. A simulator that comes on meanwhile, or right after, is this turn's own."""
@@ -219,6 +274,7 @@ class Turn:
 
     def heavy(self, work):
         """The same, with a place in the queue, so kit and server checks can go on beside a turn that only thinks."""
+        self.builds += 1
         place = heavy_run.wait_for(lambda: heavy_run.take_slot(heavy_run.SLOTS_DIR, PLACES), None, self.ending)
         if not place:
             raise Refused("the turn was ended")
@@ -296,6 +352,68 @@ class Turn:
                 raise
             self.log("couldn't choose the device", wanted=name, why=str(error))
 
+    def wait_for_packages(self):
+        started = time.monotonic()
+        while (missing := packages_missing(self.copy.project_path)) and time.monotonic() - started < PACKAGES \
+                and not self.ending.wait(1):
+            pass
+        self.log("waited for the packages", seconds=round(time.monotonic() - started, 1), missing=sorted(missing))
+
+    def get_ready(self, wanted):
+        """Before the turn's first build: the packages have to be there. When nothing is built yet, the app is built before
+        a simulator starts, because both at once are the heaviest there is. Says why that build failed, if it did."""
+        if self.builds:
+            return None
+        self.wait_for_packages()
+        built = (build_files(self.copy.project_path) or Path("/nowhere")) / "Build/Products"
+        if not wanted.get("deviceModelName") or built.exists():
+            return None
+        self.until_calm("before a build from nothing")
+        if self.ending:
+            raise Refused("the turn was ended")
+        why = None
+        try:
+            said, seconds = self.heavy(lambda: self.helper.tool("BuildProject", RUN))
+            self.log("built from nothing, before the simulator", seconds=seconds, said=said)
+            if said.get("errors") or "fail" in str(said.get("buildResult")).lower():
+                why = json.dumps(said)[:1000]
+        except HelperError as error:
+            if GONE.match(str(error)):
+                raise
+            why = str(error)
+        if self.ending:
+            raise Refused("the turn was ended")
+        self.until_calm("between the build and the simulator")
+        if why:         # what comes now is the second try, and says for itself whether the app can be built
+            self.tried_again = True
+            self.log("a second try of the first build", why=why)
+        return why
+
+    def with_second_try(self, todo):
+        """todo(), and once more when it was the turn's first build and the app couldn't be built: after a project was opened
+        from nothing, Apple's service may begin before its packages are ready. The answer says that there were two."""
+        first = not self.builds
+        try:
+            return todo()
+        except (Refused, HelperError) as error:
+            more = getattr(error, "more", None) or reasons(str(error))
+            if not first or self.tried_again or not more.get("build_failed") or self.ending:
+                raise
+            why = str(error)
+        self.tried_again = True
+        self.log("a second try of the first build", why=why, kept=more.get("kept"))
+        self.wait_for_packages()
+        self.until_calm("before the second try")
+        try:
+            return {**todo(), "second_try": why}
+        except Refused as error:
+            error.more["second_try"] = why
+            raise
+        except HelperError as error:
+            if GONE.match(str(error)):
+                raise
+            raise Refused(str(error), **reasons(str(error)), second_try=why) from None
+
     def not_right(self, why, name, said, source=None):
         """The refusal for a picture that isn't the wanted one. It's kept with Apple's whole answer, for whoever looks into it."""
         self.pictures.mkdir(parents=True, exist_ok=True)
@@ -345,6 +463,7 @@ class Turn:
         if variants:
             given["previewVariantOverrides"] = variants
         self.choose(wanted)
+        failed = self.get_ready(wanted)
         try:
             said, seconds = self.heavy(lambda: self.helper.tool("RenderPreview", DRAW, **given))
         except HelperError as error:
@@ -362,12 +481,17 @@ class Turn:
             raise self.not_right(f"it was drawn on {json.dumps(drawn)}, not on {device}", name, said, source)
         word = drawn.get("platformName")
         other = {"other_word": word} if word != wanted.get("platformName", word) else {}
+        other |= {"second_try": failed} if failed else {}
         return self.keep(name, source, commit=commit, device=device, drawn_on=drawn, **other,
                          preview=said.get("displayName"), variants=variants or {}, seconds=seconds, errors=errors)
 
     def run_app(self, folder, device, arguments):
         commit = self.bring(folder)
         self.stop_app()
+        failed = None
+        if not self.builds:
+            self.choose({"deviceModelName": device})
+            failed = self.get_ready({"deviceModelName": device})
         self.chosen = None      # it may switch to that simulator
         said, start = self.heavy(lambda: self.helper.tool("DeviceInteractionStartWorkspaceSession", RUN,
                                                           sessionIdentifier="Crew Try", deviceIdentifier=device))
@@ -375,7 +499,7 @@ class Turn:
         _, seconds = self.heavy(lambda: self.helper.tool("DeviceInteractionInstallAndRun", RUN, commandLineArguments=arguments,
                                                          interactionSessionKey=self.device))
         return {"simulator": said.get("deviceUUID"), "commit": commit, "seconds": round(start + seconds, 2),
-                **self.interact(None)}
+                **self.interact(None), **({"second_try": failed} if failed else {})}
 
     def interact(self, command):
         if not self.device:
@@ -405,6 +529,7 @@ class Turn:
             raise Refused("this app has no Mac version here")
         self.helper.tool("XcodeSwitchRunDestination", 60, displayTitle=mac)
         self.chosen = "My Mac"
+        self.get_ready({})
         said, seconds = self.heavy(lambda: self.helper.tool("RunProject", RUN))
         return {"commit": commit, "seconds": seconds, "said": said}
 
@@ -422,7 +547,11 @@ class Turn:
         if what == "end":
             self.interrupt()
             return {"ended": True}
-        todo = {"picture": self.picture, "run": self.run_app, "do": self.interact, "mac": self.run_mac,
+        if what in ("picture", "run", "mac"):
+            waited = self.waited
+            said = self.with_second_try(lambda: getattr(self, {"picture": "picture", "run": "run_app", "mac": "run_mac"}[what])(**given))
+            return {**said, **({"waited": round(self.waited - waited, 1)} if self.waited > waited else {})}
+        todo = {"do": self.interact,
                 "stop": lambda: self.stop_app() or {"stopped": True}}.get(what)
         if not todo:
             raise Refused("that isn't something a turn does")
@@ -442,7 +571,7 @@ class Turn:
     def over(self, now=None):
         """Why the turn has to end now, or None."""
         now = now or time.monotonic()
-        quiet, age = now - self.last, now - self.started
+        quiet, age = 0 if self.working.locked() else now - self.last, now - self.started      # a request may take long
         if quiet > FORGOTTEN:
             return "nobody used it"
         if age <= min(LONGEST, QUIET) or not seat.waiting(self.copy.folder):
@@ -556,7 +685,7 @@ def keep(settings, line):
         listening.bind(str(address))
         os.umask(with_mask)
         listening.listen(8)
-        print(json.dumps({"turn": turn.number}), flush=True)
+        print(json.dumps({"turn": turn.number, "waited": turn.waited}), flush=True)
         nothing = os.open(os.devnull, os.O_RDWR)
         os.dup2(nothing, 1)
         why = turn.serve(listening, stopped)
@@ -598,12 +727,12 @@ def start(settings, line):
 
 
 def remove_simulators(folder):
-    """Delete the previews' simulators that turns made, when nobody has the seat."""
+    """Delete the simulators that turns and the short test made, when nobody has the seat."""
     mine = seat.take(folder, "deleting the previews' simulators")
     if not mine:
         return {"refused": "somebody has the seat. Try again after that turn"}
     with mine:
-        before = seat.kept(folder)
+        before = seat.kept(folder) | ({seat.own(folder)} - {None})
         try:
             left = seat.remove_kept(folder)
         except seat.NotClean as error:

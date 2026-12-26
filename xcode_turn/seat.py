@@ -41,12 +41,21 @@ STATUS = re.compile(r"\s(status|show-logs|list|help|--help|-h)(\s|$)")          
 DEVICE = re.compile(r"/CoreSimulator/Devices/([0-9A-F-]{36})/")
 PREVIEWS = Path.home() / "Library/Developer/Xcode/UserData/Previews/Simulator Devices"      # the previews' own simulators
 ONE = re.compile(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")      # a simulator's number
+HUB = "Contents/Applications/DeviceHub.app/Contents/MacOS/DeviceHub"        # in Xcode. Its service opens it with a simulator
+LSAPPINFO = "/usr/bin/lsappinfo"        # says which app opened which
+QUIT = """ObjC.import("AppKit"); function run(words) {
+  const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(words[0])); return app.terminate }"""
 KEPT = "kept-simulators"        # in the crew's folder: the previews' simulators that its turns made
+OWN = "test-simulator"          # in the crew's folder: the short test's own simulator. It stays too
 WRITING = threading.Lock()      # a turn's watch and its end may both write down something
 
 
 class NotClean(Exception):
     """Something of an earlier turn is still running, so nobody can start."""
+
+
+class CouldNotLook(LookupError):
+    """macOS said nothing about what runs. That isn't the same as a quiet Mac."""
 
 
 # the lock and the line
@@ -255,6 +264,41 @@ def note_more(folder, name, devices):
             _write(Path(folder) / "turn.json", {**known, name: sorted({*known.get(name, []), *devices})})
 
 
+# Apple's DeviceHub, a window with the simulators. The service opens it by itself, and doesn't close it
+
+def app_of(number):
+    """(macOS's own number for this app, and for the one that opened it), None for what it doesn't say."""
+    def asked(*words):
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            return subprocess.run([LSAPPINFO, *words], capture_output=True, text=True, errors="replace", timeout=1).stdout
+        return ""
+    one = re.search(r"ASN:0x[0-9a-f]+-0x[0-9a-f]+", asked("find", f"pid={number}"))
+    opener = one and re.search(r'"LSParentASN"=(ASN:0x[0-9a-f]+-0x[0-9a-f]+)', asked("info", "-long", one[0]))
+    return one and one[0], opener and opener[1]
+
+
+def hubs(table):
+    return {row[0] for row in table if row[2] == "DeviceHub" and mac_processes.path_of(row[0]) == XCODE + HUB}
+
+
+def note_hub(folder, number):
+    with WRITING:
+        known, one = noted(folder), [number, *(mac_processes.began(number) or ())]
+        if len(one) == 3 and one not in known.get("hubs", []):
+            _write(Path(folder) / "turn.json", {**known, "hubs": [*known.get("hubs", []), one]})
+
+
+def quit_apps(numbers, patience=5):
+    """Ask them as the menu's Quit does, and only then as stop() does. Gives those that are still there."""
+    for number in numbers:
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", QUIT, str(number)], capture_output=True, timeout=10)
+    end = time.monotonic() + patience
+    while any(map(living, numbers)) and time.monotonic() < end:
+        time.sleep(0.1)
+    return stop([number for number in numbers if living(number)])
+
+
 # the previews' simulators that the crew's turns made. They stay, switched off, so each has its slow first start only once
 
 def there():
@@ -272,6 +316,29 @@ def kept(folder):
         return set()
 
 
+def own(folder):
+    """The short test's own simulator, or None."""
+    try:
+        one = json.loads((Path(folder) / OWN).read_text())
+        return one if ONE.fullmatch(one) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def keep_own(folder, device):
+    with WRITING:
+        _write(Path(folder) / OWN, device)
+
+
+def on_this_mac(device):
+    """Whether this simulator is there. True when that can't be found out."""
+    try:
+        done = subprocess.run([*XCRUN, "simctl", "list", "devices"], capture_output=True, text=True, timeout=60)
+        return bool(done.returncode) or device in done.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+
+
 def keep(folder, made):
     """Remember these as made by the crew. Only what is remembered here is ever deleted."""
     with WRITING:
@@ -286,10 +353,10 @@ def places_of(device):
 
 
 def remove_kept(folder):
-    """Delete the simulators the crew's turns made, with everything named after them, and no others. For whoever has the
-    seat. Gives those that are still there."""
-    mine, table = kept(folder), heavy_run.processes(heavy_run.needed)
-    if not mine:
+    """Delete the simulators the crew's turns and its short test made, with everything named after them, and no others.
+    For whoever has the seat. Gives those that are still there."""
+    mine, the_tests, table = kept(folder), own(folder), heavy_run.processes(heavy_run.needed)
+    if not mine and not the_tests:
         return []
     if not table or somebody_looks(table):
         raise NotClean("Xcode or the Simulator app is open. Close it first" if table else "this Mac doesn't say what is running")
@@ -308,12 +375,20 @@ def remove_kept(folder):
             _write(Path(folder) / KEPT, left)
         else:
             (Path(folder) / KEPT).unlink(missing_ok=True)
+    if the_tests:
+        xcrun("simctl", "shutdown", the_tests)
+        xcrun("simctl", "delete", the_tests)
+        if on_this_mac(the_tests):
+            return [*left, the_tests]
+        for path in places_of(the_tests)[1:]:
+            shutil.rmtree(path, ignore_errors=True)
+        (Path(folder) / OWN).unlink(missing_ok=True)
     return left
 
 
 def left_over(folder, folders):
-    """(processes, whether Apple's service runs, simulators, the previews' simulators): what an ended turn left running.
-    For whoever has the seat."""
+    """(processes, whether Apple's service runs, simulators, the previews' simulators, DeviceHubs): what an ended turn left
+    running. For whoever has the seat."""
     table = heavy_run.processes(needed)
     if not table:
         raise NotClean("this Mac doesn't say what is running, so nobody can be sure to be alone")
@@ -324,13 +399,19 @@ def left_over(folder, folders):
     copy = in_folders([row for row in others if row[3].startswith(XCODE)], [Path(folder) / "copy"])
     service = Path(folder) == FOLDER and any(row[2] == SERVICE and living(row[0]) for row in others)
     booted = devices(table) & set(noted(folder).get("devices", []))
-    drawn = set() if somebody_looks(table) else previews(table) & set(noted(folder).get("previews", []))
-    return sorted({row[0] for row in tools + copy}), service, sorted(booted), sorted(drawn)
+    drawn, opened = set(), []
+    if not somebody_looks(table):       # with Xcode open, both may be the owner's by now
+        drawn = previews(table) & set(noted(folder).get("previews", []))
+        there_now = hubs(table)
+        opened = [number for number, *began in noted(folder).get("hubs", [])
+                  if number in there_now and began == list(mac_processes.began(number) or ())]
+    return sorted({row[0] for row in tools + copy} - set(opened)), service, sorted(booted), sorted(drawn), opened
 
 
-def in_words(processes, service, booted, drawn):
+def in_words(processes, service, booted, drawn, opened=()):
     return ", ".join([f"process {process}" for process in processes] + ["Apple's service"] * service
-                     + [f"simulator {device}" for device in booted] + [f"the previews' simulator {device}" for device in drawn])
+                     + [f"simulator {device}" for device in booted] + [f"the previews' simulator {device}" for device in drawn]
+                     + [f"DeviceHub (process {number})" for number in opened])
 
 
 def xcrun(*command, seconds=60):
@@ -342,7 +423,7 @@ def clean(folder, folders=None, say=None):
     """Stop what an earlier turn left, and be sure it's gone. Call it with the seat, before and after using it."""
     folders = crew_folders(folder) if folders is None else folders
     for _ in range(3):
-        processes, service, booted, drawn = left = left_over(folder, folders)
+        processes, service, booted, drawn, opened = left = left_over(folder, folders)
         if not any(left):
             note(folder)
             return
@@ -354,6 +435,7 @@ def clean(folder, folders=None, say=None):
             xcrun("simctl", "shutdown", device)
         for device in drawn:        # after the service, or it could start them again
             xcrun("simctl", "--set", str(PREVIEWS), "shutdown", device)
+        quit_apps(opened)
         stop(processes)
     left = left_over(folder, folders)
     if any(left):
@@ -376,21 +458,28 @@ class Watch:
         so there they are only written down. The same goes for the programs that Apple's service starts."""
         self.folder, self.roots, self.knows, self.open = Path(folder), roots, knows, 0
         self.folders = crew_folders(folder) if folders is None else folders
-        table = heavy_run.processes(heavy_run.needed)
+        for _ in range(3):
+            table = heavy_run.processes(heavy_run.needed)
+            if table:
+                break
+            time.sleep(0.5)
+        else:       # without it, nobody could say later what is new
+            raise NotClean("this Mac doesn't say what is running, so the watch can't begin")
         self.before, self.previews_before, self.there_before = devices(table), previews(table), there()
         self.services_before = {row[0] for row in table if row[2] == SERVICE}
+        self.hubs_judged = {number: 0 for number in hubs(table)}      # {process: how often it may still be asked about}
         self.seen, self.told, self.turns, self.stranger = set(), set(), set(), float("-inf")
 
     def look(self):
         """[(what it was, whether it was stopped)] for everything new that doesn't belong here."""
         table = heavy_run.processes(heavy_run.needed)
         if not table:
-            return []
-        self.note_previews(table)
+            raise CouldNotLook("macOS didn't say what is running")
         ours = {row[0] for root in self.roots for row in heavy_run.started_by(root, table)}
         ours |= self.for_the_turn(table, ours)
         others = [row for row in table if row[0] not in ours and uses_xcode(row)]
         crew = crews(others, self.folders, self.folder)
+        self.note_previews(table)
         found = []
         for row in crew:
             left = stop([number for number, *_ in heavy_run.started_by(row[0], table)])
@@ -411,25 +500,44 @@ class Watch:
         - The program works in the turn's own fixed copy, or names it.
         - Nobody else is connected to the service, now or a moment ago. Two agents' work can't be told apart there:
           both come from the same service, and may be about the same copy."""
-        now = time.monotonic()
         self.turns = {row[0] for one in self.turns for row in heavy_run.started_by(one, table)}     # what they started too
         if any(row[2] == "mcpbridge" and row[0] not in ours for row in table):
-            self.stranger = now
-        services = [row for row in table if row[2] == SERVICE]
-        if not self.knows or now >= self.open or now < self.stranger + AFTERWARDS or len(services) != 1:
-            return self.turns
-        number, parent = services[0][:2]
-        if parent != 1 or number in self.services_before or mac_processes.path_of(number) != XCODE + SERVICE_IS:
+            self.stranger = time.monotonic()
+        number = self.service_of_the_turn(table)
+        if not number:
             return self.turns
         started = [row for row in heavy_run.started_by(number, table) if uses_xcode(row) and row[0] not in self.turns]
         self.turns |= {row[0] for row in in_folders(started, [self.folder / "copy"])} if started else set()
         return self.turns
+
+    def service_of_the_turn(self, table):
+        """The number of Apple's service, when what it starts now can only be for this turn. Otherwise None."""
+        now, services = time.monotonic(), [row for row in table if row[2] == SERVICE]
+        if not self.knows or now >= self.open or now < self.stranger + AFTERWARDS or len(services) != 1:
+            return None
+        number, parent = services[0][:2]
+        if parent != 1 or number in self.services_before or mac_processes.path_of(number) != XCODE + SERVICE_IS:
+            return None
+        return number
+
+    def note_hubs(self, table):
+        """Write down a DeviceHub that the turn's own service opened, for the clean-up. Its parent is macOS, so macOS is
+        asked which app opened it. One that was there before stays, and so does one that's in doubt when it's first seen."""
+        new = {number for number in hubs(table) if self.hubs_judged.get(number, 3)}
+        service = self.service_of_the_turn(table) if new else None
+        for number in new:
+            itself, opener = app_of(number) if service else (None, None)
+            unsure = service and not (itself and opener)        # it may not have told macOS yet
+            self.hubs_judged[number] = self.hubs_judged.get(number, 3) - 1 if unsure else 0
+            if not unsure and service and opener == app_of(service)[0]:
+                note_hub(self.folder, number)
 
     def note_previews(self, table=None):
         """Write down the previews' simulators that came on since this began, for the clean-up. Call it once more right
         before that. One that was on before is never noted, and none while Xcode or the Simulator app is open. The new
         ones among them are the crew's own, and are kept."""
         table = heavy_run.processes(heavy_run.needed) if table is None else table
+        self.note_hubs(table)
         if somebody_looks(table):
             self.there_before |= there()        # these may be the owner's
             return

@@ -223,7 +223,101 @@ class Clean(Programs):
         self.assertEqual(on, {other})
 
 
+class Hub(WithSeat):
+    """Apple's DeviceHub, which the service opens by itself."""
+
+    def closing(self, opener="ASN:0x0-0x5", before=False, app=None, stubborn=False, path=None, began=(7, 7)):
+        """(what was quit, what was stopped) by the clean-up after a turn in which a DeviceHub came."""
+        self.folder.mkdir(exist_ok=True)
+        hub, service = (40, 1, "DeviceHub", seat.XCODE + seat.HUB), (10, 1, seat.SERVICE, "x")
+        table, there, polite, stopped = [(1, 0, "launchd", "x")] + [hub] * before, {40, 10}, [], []
+        paths, times = {10: seat.XCODE + seat.SERVICE_IS, 40: path or seat.XCODE + seat.HUB}, iter([began])
+
+        def quit_politely(command, **_):
+            polite.append(int(command[-1]))
+            if not stubborn:
+                table.remove(hub)
+                there.discard(40)
+            return mock.Mock(stdout="")
+
+        def stop(numbers, *_):
+            stopped.extend(numbers)
+            table[:] = [row for row in table if row[0] not in numbers]
+            return []
+        with mock.patch.object(heavy_run, "processes", lambda *_: list(table)), mock.patch.object(seat, "living", lambda number: number in there), \
+                mock.patch.object(mac_processes, "path_of", paths.get), mock.patch.object(mac_processes, "folder_of", lambda _number: "/"), \
+                mock.patch.object(mac_processes, "began", lambda _number: next(times, (7, 7))), mock.patch.object(seat, "stop", stop), \
+                mock.patch.object(seat, "app_of", lambda number: ("ASN:0x0-0x5", None) if number == 10 else ("ASN:0x0-0x9", opener)), \
+                mock.patch.object(seat.subprocess, "run", quit_politely), mock.patch.object(seat.time, "sleep", lambda _s: None), \
+                mock.patch.object(seat.time, "monotonic", iter(range(10 ** 6)).__next__):
+            seat.note(self.folder)
+            watch = seat.Watch(self.folder, [], [self.folder], knows=True)
+            watch.open = float("inf")
+            table.append(service)
+            table.extend([] if before else [hub])
+            for _ in range(5):
+                watch.look()
+            table.extend([(8, 1, app, f"{seat.XCODE}Contents/MacOS/{app}")] if app else [])
+            seat.clean(self.folder, [self.folder])
+        return polite, [number for number in stopped if number == 40]
+
+    def test_one_that_the_turns_service_opened_is_closed_politely_first(self):
+        self.assertEqual(self.closing(), ([40], []))
+        self.assertEqual(self.closing(stubborn=True), ([40], [40]))
+        self.assertNotIn("hubs", seat.noted(self.folder))
+
+    def test_every_other_one_stays(self):
+        for what, change in {"it was open before": {"before": True}, "somebody else opened it": {"opener": "ASN:0x0-0x6"},
+                             "macOS doesn't say who did": {"opener": None}, "Xcode is open by now": {"app": "Xcode"},
+                             "another program with its name": {"path": "/tmp/DeviceHub"}, "another process with its number": {"began": (1, 1)}}.items():
+            self.assertEqual(self.closing(**change), ([], []), what)
+
+    def test_macos_says_which_app_opened_another(self):
+        said = self.home / "lsappinfo"
+        said.write_text("#!/bin/bash\n"
+                        '[ "$1" = find ] && echo "ASN:0x0-0x34c-\\"DeviceHub\\":" && exit\n'
+                        '[ "$3" = ASN:0x0-0x34c ] && printf \'"LSDisplayName"="DeviceHub"\\n"LSParentASN"=ASN:0x0-0x34b64b3:\\n\'\n')
+        said.chmod(0o700)
+        with mock.patch.object(seat, "LSAPPINFO", str(said)):
+            self.assertEqual(seat.app_of(40), ("ASN:0x0-0x34c", "ASN:0x0-0x34b64b3"))
+        with mock.patch.object(seat, "LSAPPINFO", "/usr/bin/true"):
+            self.assertEqual(seat.app_of(40), (None, None))
+
+    def test_a_process_says_when_it_began(self):
+        child = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(self.end, child)
+        self.assertLess(abs(mac_processes.began(child.pid)[0] - time.time()), 5)
+        self.end(child)
+        self.assertIsNone(mac_processes.began(child.pid))
+
+
 class Watching(Programs):
+    def test_an_empty_list_is_no_look(self):
+        self.folder.mkdir()
+        with mock.patch.object(heavy_run, "processes", lambda *_: []), mock.patch.object(seat.time, "sleep", lambda _s: None), \
+                self.assertRaisesRegex(seat.NotClean, "the watch can't begin"):
+            seat.Watch(self.folder, [])
+        watch = seat.Watch(self.folder, [])
+        with mock.patch.object(heavy_run, "processes", lambda *_: []), self.assertRaises(seat.CouldNotLook):
+            watch.look()
+
+    def test_the_short_tests_own_simulator_is_deleted_with_the_kept_ones(self):
+        self.folder.mkdir()
+        seat.keep_own(self.folder, DEVICE)
+        there, ran = [DEVICE], []
+
+        def xcrun(*command, **_):
+            ran.append(command)
+            if command[1] == "delete" and stays is False:
+                there.clear()
+        with mock.patch.object(heavy_run, "processes", lambda *_: [(1, 0, "launchd", "x")]), mock.patch.object(seat, "xcrun", xcrun), \
+                mock.patch.object(seat, "on_this_mac", lambda device: device in there), mock.patch.object(seat, "PREVIEWS", self.home / "previews"), \
+                mock.patch.object(seat.Path, "home", lambda: self.home):
+            for stays, left in ((True, [DEVICE]), (False, [])):
+                self.assertEqual(seat.remove_kept(self.folder), left)
+                self.assertEqual(seat.own(self.folder), DEVICE if stays else None)
+        self.assertEqual(ran, [("simctl", "shutdown", DEVICE), ("simctl", "delete", DEVICE)] * 2)
+
     def test_stops_a_second_user_in_a_crew_folder_and_only_reports_others(self):
         ours, owners = self.build("build"), self.build("build", at=self.home / "the-owners-app")
         watch = seat.Watch(self.folder, [ours.pid])

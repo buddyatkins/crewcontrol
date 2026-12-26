@@ -231,7 +231,7 @@ class Rules(unittest.TestCase):
 
     def one(self, part=2):
         test = short_test.Test(self.settings, part)
-        test.beside = mock.Mock(disturbed=[], looks=[], elsewhere={}, loads=[1], times=["10:00:00"], peaks=[])
+        test.beside = mock.Mock(disturbed=[], looks=[], elsewhere={}, loads=[1], times=["10:00:00"], peaks=[], everyday=[])
         return test
 
     def went(self, test):
@@ -634,19 +634,22 @@ class Rules(unittest.TestCase):
         written = (test.out / "report.md").read_text()
         self.assertIn("must be enabled", written)
         part = written.split("## Not run")[1].split("##")[0]
-        self.assertRegex(part, r"- 6b\. One uncounted.*\(it began, and didn't end\)\n- 8\. Later pictures\n")
+        self.assertRegex(part, r"- 6b\. The test's own simulator.*\(it began, and didn't end\)\n- 8\. Later pictures\n")
         self.assertNotIn("every step ran", written)
 
     # what a run on the real service showed
 
-    def drawn_page(self, number, wide, high, pill):
-        """The number page as Apple draws it: a round corner that's see-through, and perhaps the camera's black pill."""
+    def drawn_page(self, number, wide, high, pill, title=None):
+        """The number page as Apple draws it: a round corner that's see-through, and perhaps the camera's black pill.
+        title: how light the Mac's title bar is, which lies over the page's first 32 rows."""
         bars, corner = [255] + [255 * (number >> bit & 1) for bit in range(7, -1, -1)] + [0], round(wide * 0.15) if pill else 0
         rows = []
         for y in range(high):
             row = bytearray([bars[y * 10 // high]] * wide)
             if pill and 0.016 * high < y < 0.058 * high:
                 row[int(0.393 * wide):int(0.607 * wide)] = bytes(int(0.607 * wide) - int(0.393 * wide))
+            if title is not None and y < 32:
+                row[:] = bytes([title]) * wide
             if y < corner:
                 cut = round(corner - (corner ** 2 - (corner - y) ** 2) ** 0.5)
                 row[:cut] = row[wide - cut:] = bytes(cut)
@@ -664,6 +667,9 @@ class Rules(unittest.TestCase):
             for pill in (True, False):
                 for number in (1, 75, 112, 149, 170, 255):
                     self.assertEqual(short_test.number_in(self.drawn_page(number, wide, high, pill)), number, (device, pill))
+        for title in (76, 255):         # a window that isn't in front has a dark one
+            for number in (9, 91, 120, 149, 202, 231):
+                self.assertEqual(short_test.number_in(self.drawn_page(number, 600, 532, False, title)), number, title)
         path = self.drawn_page(0, 689, 1500, True)
         path.write_bytes(b"no picture")
         self.assertIsNone(short_test.number_in(path))
@@ -738,6 +744,95 @@ class Rules(unittest.TestCase):
         for said in ({"refused": "x", "wrong_app": True}, {"refused": "x", "build_failed": True}):
             with self.assertRaises(short_test.Stop):
                 test.has_to_end(said, "x")
+
+    def test_only_what_is_measured_still_runs_after_a_failed_build_before_it(self):
+        for error, on in ((short_test.CantBuild("no"), True), (short_test.Stop("another address"), False), (short_test.Disturbed("x"), False)):
+            test, ran = self.one(), []
+
+            def breaks(self):
+                """13"""
+                raise error
+
+            def measured(self):
+                """13b"""
+                ran.append("on")
+            with mock.patch.object(test, "set_up", lambda: None), mock.patch.object(short_test, "ONLY_MEASURED", {measured}):
+                self.assertFalse(test.go((breaks, measured)))
+                self.assertEqual(bool(ran), on, error)
+            self.assertIn(str(error), json.dumps(test.found["judged"]))
+
+    def test_a_connection_in_any_step_fails_the_mark(self):
+        for elsewhere, passed in (({}, True), ({"1.2.3.4:443": 1}, False)):
+            test = self.one()
+            for _ in range(4):
+                test.count("live", True)
+            test.beside.elsewhere = elsewhere
+            test.judge_live()
+            self.assertIs(test.found["marks"]["live"]["passed"], passed)
+
+    def test_every_look_is_saved_with_its_step_and_an_empty_list_is_no_look(self):
+        raw = self.home / "connections.jsonl"
+        self.table.append((70, 1, "App", "/nothing/App -x"))
+        beside = short_test.Beside("/nothing/", 1, raw=raw, step=lambda: "copies")
+        beside.before = set()
+        with mock.patch.object(short_test, "said_by", lambda *_, **__: "p70\nf3\nPTCP\nn1.1.1.1:5->2.2.2.2:443\n"), \
+                mock.patch.object(beside, "watch_load", lambda: None), mock.patch.object(beside, "watch_everyday", lambda: None):
+            beside.over.wait = lambda _s, turns=iter((False, False, True)): next(turns)
+            beside.others = lambda: self.table.clear() or []
+            beside.run()
+        first, second = map(json.loads, raw.read_text().splitlines())
+        self.assertEqual((first["step"], first["programs"], first["connections"]), ("copies", {"70": "/nothing/App"}, ["1.1.1.1:5->2.2.2.2:443"]))
+        self.assertIn("didn't say", second["could_not_look"])
+
+    def test_small_commands_are_timed_when_calm_and_over_the_limit(self):
+        self.assertEqual(set(short_test.everyday()), {"list a folder", "start a small program"})
+        looks = [{"at": f"10:00:0{number}", "load": load, "list a folder": load / 100, "start a small program": 1}
+                 for number, load in enumerate((5, 90, 120, 6, 85))]
+        lines = short_test.in_practice(looks)
+        self.assertEqual(len(lines), 3)
+        self.assertIn("Calm: list a folder: usually 0.06 seconds, at worst 0.06", lines[0])
+        self.assertIn("10:00:01 to 10:00:02, load up to 120: list a folder: usually 1.2 seconds, at worst 1.2", lines[1])
+
+    def test_waits_and_second_tries_are_in_the_report(self):
+        test = self.one()
+        (self.folder / "turns.jsonl").write_text("\n".join(map(json.dumps, (
+            {"at": "1", "what": "waited for a calm Mac", "when": "before the turn", "seconds": 40, "load": 19},
+            {"at": "2", "what": "waited for a calm Mac", "when": "before the turn", "seconds": 300.4, "load": 50},
+            {"at": "3", "what": "a second try of the first build", "why": "no packages", "kept": "/x/002-build-log.json"},
+            {"at": "4", "what": "couldn't look", "why": "x"}))) + "\n")
+        test.watch_gaps()
+        test.found["passed"] = False
+        short_test.report(test.found, test.out / "report.md")
+        written = (test.out / "report.md").read_text()
+        self.assertIn("- For a calm Mac, before the turn: 2 times, 340 seconds in all, usually 300.4, at most 300.4. "
+                      "The limit of 300 was reached 1 times", written)
+        self.assertIn("The first time: no packages (002-build-log.json)", written)
+        self.assertEqual(test.found["measured"]["times the watch of a turn couldn't look"], 1)
+
+    def test_a_folder_that_macos_protects_is_named_and_only_a_new_one_is_a_difference(self):
+        for there_before in (True, False):
+            test = self.one()
+            data = ["Containers/local.example.app"]
+            test.found["before"], test.left = {"app data": data if there_before else []}, []
+            test.approved = short_test.approved(test.copy)
+            with mock.patch.object(short_test, "record", lambda *_: {"app data": data}), mock.patch.object(test, "wait_until_gone", lambda *_: {}):
+                test.compare()
+            self.assertIs(test.found["marks"]["same"]["passed"], there_before)
+            self.assertEqual(test.found["protected"], [f"{self.home}/Library/Containers/local.example.app"
+                                                       + ("" if there_before else ", new since this run")])
+
+    def test_the_tests_own_simulator_is_used_again_and_is_no_difference(self):
+        mine, heard = "0F0F0F0F-1111-2222-3333-444444444444", []
+        seat.keep_own(self.folder, mine)
+        copy, _, test = short_test.load(self.settings)
+        listed = {"devices": {"ios": [{"name": short_test.SIMULATOR, "udid": mine}, {"name": "Mine", "udid": "x"}]}}
+        with mock.patch.object(short_test, "said_by", lambda *command, **_: heard.append(command[1:]) or json.dumps(listed)):
+            self.assertEqual(short_test.record(test, copy)["simulators"], ["Mine x"])
+            (self.results / "run-2.json").write_text(json.dumps({"word": None, "simulator": mine}))
+            self.assertEqual(short_test.undo(copy, test, 2), [])
+            self.assertIn(("simctl", "shutdown", mine), heard)
+            self.assertFalse([command for command in heard if "delete" in command])
+        self.assertEqual(seat.own(self.folder), mine)
 
     def test_a_page_that_cant_be_built_and_other_words_dont_end_the_part(self):
         test = self.one()
@@ -911,7 +1006,7 @@ class Rules(unittest.TestCase):
         short_test.report(test.found, test.out / "report.md")
         written = (test.out / "report.md").read_text()
         self.assertIn("Awkward.swift: drawn 1 of 5 times, refused 1 times, no answer about it 3 times", written)
-        self.assertIn("This counts in no pass mark", written)
+        self.assertIn("The pictures count in no pass mark", written)
         test = self.one()
         test.deadline = 0       # no time left for it isn't a failure of the part either
         with mock.patch.object(test, "set_up", lambda: None):
@@ -985,6 +1080,7 @@ class Rehearsal(unittest.TestCase):
         self.change("short_test.py", "CALM, PATIENCE = 20, 600", "CALM, PATIENCE = 20, 3")
         self.change("short_test.py", "LOOKS = {1: 60, 2: 600}", "LOOKS = {1: 3, 2: 20}")
         self.change("short_test.py", "AWKWARD = 5", "AWKWARD = 2")
+        self.change("turn.py", "CALM, PATIENCE = 20, 300", "CALM, PATIENCE = 20, 1")
         self.change("short_test.py", 'Path(tempfile.gettempdir()) / "ActionArtifacts" / "default"', f'Path("{self.tools}/artifacts")')
         self.change("seat.py", '"/Applications/Xcode.app/"', f'"{self.tools}/"')
         self.make_tools()
@@ -1082,10 +1178,10 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(code, 0, said)
         killed = [line for line in said.splitlines() if "the helper killed: nothing is left" in line]
         self.assertNotIn('all was gone": 0.0', "".join(killed))      # the keeper has to notice and clean up first
-        self.assertFalse((self.tools / "phone").exists() or (self.tools / "door.pid").exists())
+        self.assertEqual(((self.tools / "phone").exists(), (self.tools / "door.pid").exists()), (True, False))     # it's kept too
         self.assertEqual((short_test.approved(copy), copy.copy.stat().st_ino), (approved, folder))
         self.assertLessEqual({path.name for path in self.folder.iterdir()}, {"helper", "copy", "seat.lock", "line", "turn.json",
-                                                                              seat.KEPT})
+                                                                              seat.KEPT, seat.OWN})
         previews, device = self.home / "Library/Developer/Xcode/UserData/Previews", "ABABABAB-1111-2222-3333-444444444444"
         self.assertEqual(json.loads((self.folder / seat.KEPT).read_text()), [device])
         self.assertTrue((previews / "Simulator Devices" / device).exists())     # kept, so its first start is over for good
@@ -1104,13 +1200,18 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(found["refused pictures"], [])
         self.assertRegex(written, f"previews' simulator {device}, switched off")
         self.assertIn("longest gap between two looks of the watch", written)
+        self.assertIn("the test's own simulator Crew Test Phone", written)
+        self.assertRegex(written, r"- For a calm Mac, before the turn: \d+ times")
+        self.assertIn("## Tried twice\n\n- Nothing", written)
+        looks = [json.loads(line) for line in results.with_name("connections.jsonl").read_text().splitlines()]
+        self.assertTrue(any(one["step"] and one["answered"] for one in looks), looks[:3])
         self.assertIn(" uncounted\n", results.with_name("load.txt").read_text())
         for one in found["marks"].values():
             self.assertIn(f"- Passed: {one['says']}. Measured: {one['measured']}. Tries: {one['tries']} of {one['needs']} needed", written)
         table = subprocess.run(["ps", "-Awwo", "command="], capture_output=True, text=True).stdout
         self.assertNotIn(str(self.home), table)
         code, said = self.run_it("short_test.py", "remove", self.settings)
-        self.assertEqual((code, self.folder.exists()), (0, False), said)
+        self.assertEqual((code, self.folder.exists(), (self.tools / "phone").exists()), (0, False, False), said)
         self.assertEqual(list((previews / "Simulator Devices").iterdir()), [])
         self.assertFalse((previews / "Simulator%20Devices").exists() or (self.home / "Library/Logs/CoreSimulator" / device).exists())
 

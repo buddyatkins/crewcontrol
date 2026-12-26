@@ -15,8 +15,8 @@ It doesn't start while something heavy runs. If something heavy that isn't its o
 "disturbed" and leaves that alone, and so with every simulator it didn't start itself.
 
 The helper and the fixed copy, which the owner approved, stay byte for byte as they were, however a part ends. The
-previews' simulators that the test made stay too, switched off. `turn.py remove-simulators` deletes only those, and
-`remove` takes away all three.
+previews' simulators that the test made and its own one stay too, switched off. `turn.py remove-simulators` deletes only
+those, and `remove` takes away all of it.
 
 It uses a separate copy of the app with invented data, posts nothing and merges nothing. The app's names come from
 [test] in the settings' second file, <settings>-turn.toml.
@@ -73,7 +73,9 @@ CALM, PATIENCE = 20, 600        # the load after the uncounted pictures, and the
 LOOKS = {1: 60, 2: 600}         # at the load, about one a second, that each part needs at least
 AWKWARD = 5             # tries with the page that Apple's service can't draw reliably
 LIMIT, PEAK = 80, 40    # the load that may never be reached, and the one from which on the busiest programs are written down
-COMPILING = 120         # seconds until a compiler has to be at work
+COMPILING = 120 + turn.PACKAGES + turn.PATIENCE     # seconds until a compiler has to be at work, after the turn's own waits
+ASKED = 1800            # seconds for one request to a turn, which may wait and try twice
+LISTED = "/usr/bin"     # the folder that the small everyday command lists
 GONE = 60               # seconds after a stop until nothing may be left
 OUTSIDE = 60            # seconds the agent without the helper gets
 COMPILERS = {"swift-frontend", "clang"}
@@ -108,6 +110,10 @@ class Stop(Exception):
 
 class NoTurn(Stop):
     """Nobody got a turn."""
+
+
+class CantBuild(Stop):
+    """Apple's service can't build the app."""
 
 
 class Disturbed(Stop):
@@ -161,6 +167,7 @@ PAGE = '''#if DEBUG
 '''
 
 
+FIRST_BAR = .08         # of the height: below the Mac's title bar and the camera's black pill, and still in the first bar
 LOOKED_AT = (.12, .17, .22, .27, .32)       # parts of the width: beside the camera's black pill, and not in a round corner
 
 
@@ -178,7 +185,7 @@ def number_in(picture):
         struct.unpack_from("<H", data, 28)[0] // 8
     stride, tall, bars = (width * depth + 3) // 4 * 4, abs(height), []
     for bar in range(10):
-        row = int((bar + 0.5) * tall / 10)
+        row = int((bar + 0.5) * tall / 10 if bar else FIRST_BAR * tall)
         row = tall - 1 - row if height > 0 else row
         light = [sum(data[start + row * stride + int(part * width) * depth:][:3]) > 380 for part in LOOKED_AT]
         bars.append(sum(light) >= 3)
@@ -342,7 +349,7 @@ def record(test, copy):
         simulators = json.loads(said_by(*seat.XCRUN, "simctl", "list", "devices", "--json"))["devices"]
     except (ValueError, KeyError):
         simulators = {}
-    library, kept = HOME / "Library", seat.kept(copy.folder)
+    library, kept = HOME / "Library", seat.kept(copy.folder) | {seat.own(copy.folder)}
     second, logs, passing = (path.parent for path in seat.places_of("x"))
 
     def new_ones(folder, start=""):
@@ -350,7 +357,8 @@ def record(test, copy):
     return {
         "xcode programs": sorted({row[2] for row in table if row[2] in {*seat.TOOLS, seat.SERVICE, "Xcode", "Simulator"}
                                   and seat.living(row[0])}),
-        "simulators": sorted(f"{one['name']} {one['udid']}" for group in simulators.values() for one in group),
+        "simulators": sorted(f"{one['name']} {one['udid']}" for group in simulators.values() for one in group
+                             if one["udid"] not in kept),
         "simulators that are on": sorted(simulators_on(table)),
         "permissions": sorted(json.dumps(entry, sort_keys=True) for under, entry in approve.entries(approve.status())
                               if "permission" in under),
@@ -358,7 +366,7 @@ def record(test, copy):
         "background programs": sorted(line.split("\t")[-1] for line in said_by(*LAUNCHCTL, "list").splitlines()
                                       if "crewcontrol" in line),
         "crew folder": [name for name in names(HOME / ".crewcontrol") if name != "xcode"],
-        "Xcode's folder": [name for name in names(copy.folder) if name not in ("line", "turn.json", seat.KEPT)],     # the seat's own
+        "Xcode's folder": [name for name in names(copy.folder) if name not in ("line", "turn.json", seat.KEPT, seat.OWN)],     # the seat's own
         "build files": names(DERIVED), "previews": new_ones(PREVIEWS), "previews, second folder": new_ones(second),
         "simulators' logs": new_ones(logs), "simulators' passing files": new_ones(passing, PASSING),
         "Apple's pictures and logs": artifacts(),
@@ -420,17 +428,21 @@ class Listener:
 class Beside(threading.Thread):
     """Once a second: how busy the Mac is, and where the app's own programs are connected to."""
 
-    def __init__(self, processes, port, others=lambda: [], alive=None):
-        """others: says what is at work that isn't the test's. alive: the file that shows that the test still runs."""
+    def __init__(self, processes, port, others=lambda: [], alive=None, raw=None, step=lambda: None):
+        """others: says what is at work that isn't the test's. alive: the file that shows that the test still runs.
+        raw: the file for every look at the connections, with the step it was in."""
         super().__init__(daemon=True)
-        self.alive = alive
+        self.alive, self.raw, self.step, self.everyday = alive, raw, step, []
         self.app, self.port, self.others, self.over = re.compile(processes), port, others, threading.Event()
         self.loads, self.elsewhere, self.looks, self.disturbed = [], {}, [], []
         self.times, self.peaks, self.rising, self.low = [], [], False, 0
         self.before = {row[0] for row in self.programs()}       # somebody else's app, running since before the test
 
     def programs(self):
-        return [row for row in heavy_run.processes() if self.app.search(row[3].split(" ")[0])]
+        table = heavy_run.processes()
+        if not table:
+            raise seat.CouldNotLook("macOS didn't say what is running")
+        return [row for row in table if self.app.search(row[3].split(" ")[0])]
 
     def watch_load(self):
         """In a thread of its own, because the other looks get slow just when the load is high."""
@@ -455,17 +467,38 @@ class Beside(threading.Thread):
         if first or self.rising and load > self.peaks[-1]["load"]:
             self.peaks[-1] = {"at": at, "load": load, "busiest": busiest()}
 
-    def run(self):
-        threading.Thread(target=self.watch_load, daemon=True).start()
+    def watch_everyday(self):
+        """How long small commands take: every 5 seconds from the limit on, and every 20 while it's calm. In a thread of its
+        own too, because it may take long."""
+        last = float("-inf")
         while not self.over.wait(1):
-            with contextlib.suppress(Exception):        # it has to go on looking, whatever happens
+            load, now = os.getloadavg()[0], time.monotonic()
+            if now - last >= 5 and load >= LIMIT or now - last >= 20 and load < CALM:
+                with contextlib.suppress(Exception):
+                    self.everyday.append({"at": datetime.now().strftime("%H:%M:%S"), "load": round(load, 1), **everyday()})
+                last = time.monotonic()
+
+    def write(self, **what):
+        """One line for whoever wants to check what was seen."""
+        with contextlib.suppress(OSError):
+            if self.raw:
+                with open(self.raw, "a") as file:
+                    file.write(json.dumps({"at": datetime.now().isoformat(timespec="milliseconds"), "step": self.step(), **what}) + "\n")
+
+    def run(self):
+        for work in (self.watch_load, self.watch_everyday):
+            threading.Thread(target=work, daemon=True).start()
+        while not self.over.wait(1):
+            try:
                 self.look([row for row in self.programs() if row[0] not in self.before])
                 self.disturbed = self.disturbed or self.others()
+            except Exception as error:      # it has to go on looking, whatever happens
+                self.write(could_not_look=f"{type(error).__name__}: {error}")
 
     def look(self, app):
         """Where these programs are connected to. It counts only for those that lsof said something about."""
         said = said_by("/usr/sbin/lsof", "-nP", "-FPn", "-p", ",".join(str(row[0]) for row in app), seconds=10) if app else ""
-        internet, answered = False, set()
+        internet, answered, seen = False, set(), []
         for line in said.splitlines():
             if line[:1] == "p":
                 answered.add(int(line[1:]))
@@ -474,7 +507,10 @@ class Beside(threading.Thread):
             elif line[:1] == "P":
                 internet = True
             elif internet:
+                seen.append(line[1:])
                 self.judge(line)
+        if app:
+            self.write(programs={row[0]: row[3].split(" ")[0] for row in app}, answered=sorted(answered), connections=seen)
         if answered:
             self.looks.append({row[3].split(" ")[0] for row in app if row[0] in answered})
 
@@ -495,6 +531,36 @@ def busiest(count=5):
             one[1] += 1
     return [f"{name} {share:.0f}%" + (f" ({number} processes)" if number > 1 else "")
             for name, (share, number) in sorted(used.items(), key=lambda one: -one[1][0])[:count]]
+
+
+def everyday():
+    """Seconds that two small commands take now: listing a folder, and starting a small program."""
+    found = {}
+    for what, command in {"list a folder": ["/bin/ls", "-l", LISTED], "start a small program": [sys.executable, "-c", "pass"]}.items():
+        started = time.monotonic()
+        subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+        found[what] = round(time.monotonic() - started, 3)
+    return found
+
+
+def in_practice(looks):
+    """Those times as lines for the report: when it was calm, and then for each time the load was over the limit."""
+    groups, calm = [], [one for one in looks if one["load"] < CALM]
+    for before, one in zip([None, *looks], looks):
+        if one["load"] >= LIMIT:
+            if not before or before["load"] < LIMIT:
+                groups.append([])
+            groups[-1].append(one)
+    lines = []
+    for what, some in (("Calm", calm), *((f"{group[0]['at']} to {group[-1]['at']}, load up to {max(one['load'] for one in group)}", group)
+                                         for group in groups)):
+        said = []
+        for command in ("list a folder", "start a small program"):
+            times = sorted(one[command] for one in some)
+            if times:
+                said.append(f"{command}: usually {times[len(times) // 2]} seconds, at worst {times[-1]}")
+        lines.append(f"{what}: {'; '.join(said) or 'not measured'} ({len(some)} times)")
+    return lines
 
 
 def locked_screen():
@@ -521,6 +587,7 @@ class Test:
         self.since = time.time()
         self.prefix, self.began = self.test["page_prefix"], False
         self.apart = {}         # {what: which looks at the load belong to it and don't count: from, to}
+        self.waited = 0         # seconds that the turns waited for a calm Mac, as far as their answers say
         self.calm_again = False     # whether the uncounted pictures ended as they should
         self.out.mkdir(parents=True, mode=0o700)
 
@@ -630,11 +697,13 @@ class Test:
         return subprocess.Popen([FENCE, command], cwd=WORKER, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                 stdin=subprocess.DEVNULL)
 
-    def ask(self, *words, seconds=900):
+    def ask(self, *words, seconds=ASKED):
         """turn.py, behind the fence. (its answer, seconds)"""
         done = self.inside(" ".join(map(quoted, (sys.executable, TURN, *words))), seconds)
         try:
-            return json.loads(done.stdout), done.seconds
+            said = json.loads(done.stdout)
+            self.waited += said.get("waited") or 0
+            return said, done.seconds
         except ValueError:
             return {"refused": (done.stderr or done.stdout)[-500:] or "no answer"}, done.seconds
 
@@ -701,7 +770,7 @@ class Test:
         refusal prove nothing: a single page that can't be built has nearly the same ones."""
         why = str(said.get("refused", ""))
         if said.get("build_failed"):
-            raise Stop(f"the app can't be built for {what}: {why}")
+            raise CantBuild(f"the app can't be built for {what}: {why}")
         if said.get("wrong_app"):
             raise Stop(f"the app isn't as it has to be for {what}: {why}")
 
@@ -723,8 +792,8 @@ class Test:
             raise Stop("somebody has the seat")
         self.nothing_heavy()
         before = record(self.test, self.copy)
-        if any(one.startswith(f"{SIMULATOR} ") for one in before["simulators"]):
-            raise Stop(f"there is a simulator named {SIMULATOR} already. Run `undo` first")
+        if any(one.startswith(f"{SIMULATOR} ") for one in before["simulators"]):       # the test's own isn't in the record
+            raise Stop(f"there is another simulator named {SIMULATOR} already. Run `undo` first")
         table = heavy_run.processes()
         self.already, self.older = set(xcode_at_work(table)), {row[0] for row in table}
         self.approved = approved(self.copy)
@@ -754,7 +823,8 @@ class Test:
         if done.returncode:
             raise Stop(f"macOS doesn't start the door: {done.stderr.strip()}")
         (self.copy.folder / "on").touch()       # from here on, nothing builds without the seat
-        self.beside = Beside(self.test["app_processes"], self.test["port"], self.others, alive(self.part))
+        self.beside = Beside(self.test["app_processes"], self.test["port"], self.others, alive(self.part),
+                             self.out / "connections.jsonl", lambda: self.step)
         self.beside.start()
 
     def nothing_heavy(self):
@@ -787,7 +857,7 @@ class Test:
         """Undo, record again and compare. Whatever goes wrong in one of these, the others and the report still come."""
         self.finishing, self.step = True, None
         self.no_more_signals()
-        for work in (self.end_turn, self.judge_load, self.keep_logs, self.take_away, self.compare):
+        for work in (self.end_turn, self.judge_load, self.judge_live, self.keep_logs, self.take_away, self.compare):
             try:
                 work()
             except Exception as error:
@@ -806,7 +876,7 @@ class Test:
         self.found["not counted"] = [{"what": what, "highest": max(high), "looks": len(high)} for what in self.apart
                                      if (high := [loads[number] for number in apart if apart[number] == what])]
         if loads:
-            self.found["peaks"] = self.beside.peaks
+            self.found["peaks"], self.found["everyday"] = self.beside.peaks, self.beside.everyday
             (self.out / "load.txt").write_text("".join(
                 f"{at} {load}{' uncounted' if number in apart else ''}\n"
                 for number, (at, load) in enumerate(zip(self.beside.times, loads))))
@@ -817,6 +887,12 @@ class Test:
             ended = self.part == 1 or self.calm_again       # one that ended in the first pictures says nothing about later
             self.mark("load", max(counted), len(counted), None if self.found.get("disturbed") or good and not ended else good)
 
+    def judge_live(self):
+        """The mark is about every step, also those that don't look at it themselves, or that count in nothing else."""
+        if "live" in self.found["marks"] and self.beside and self.beside.elsewhere:
+            self.count("live", self.judge("no connection to anywhere but our listener, in the whole part", False,
+                                          json.dumps(self.beside.elsewhere)), f"the whole part: {len(self.beside.elsewhere)}")
+
     def keep_logs(self):
         self.watch_gaps()
         save_logs(self.copy, self.out)
@@ -824,13 +900,21 @@ class Test:
 
     def watch_gaps(self):
         """How long the watch of a turn didn't look, at worst. It should look every 2 seconds."""
-        gaps = []
+        gaps, waits, tries, blind = [], [], [], 0
         with contextlib.suppress(OSError):
             for line in (self.copy.folder / "turns.jsonl").read_text().splitlines():
                 with contextlib.suppress(ValueError):
                     said = json.loads(line)
                     if said.get("longest_gap"):
                         gaps.append((said["longest_gap"], said["at"]))
+                    if str(said.get("what")).startswith("waited for "):
+                        waits.append({"for": said["what"].removeprefix("waited for "),
+                                      **{name: said[name] for name in ("when", "seconds", "load", "missing", "at") if name in said}})
+                    blind += said.get("what") == "couldn't look"
+                    if said.get("what") == "a second try of the first build":
+                        tries.append({"at": said["at"], "why": str(said.get("why"))[:500], "kept": Path(said.get("kept") or "").name})
+        self.found["waits"], self.found["second tries"] = waits, tries
+        self.measure("times the watch of a turn couldn't look", blind)
         if gaps:
             self.measure("longest gap between two looks of the watch, in seconds, and when", list(max(gaps)))
 
@@ -856,10 +940,15 @@ class Test:
         on = simulators_on(heavy_run.processes())
         self.found["kept"] += [f"the previews' simulator {name_of(one)}, {'**still on**' if one in on else 'switched off'}. "
                                "`turn.py remove-simulators` deletes it" for one in sorted(seat.kept(self.copy.folder))]
+        if mine := seat.own(self.copy.folder):
+            self.found["kept"].append(f"the test's own simulator {SIMULATOR} ({mine}), "
+                                      f"{'**still on**' if mine in on else 'switched off'}. The same command deletes it")
         self.judge("the helper and the fixed copy are kept, byte for byte", now == self.approved,
                    "; ".join(self.found["kept"][:len(self.approved)]))
         after, before = record(self.test, self.copy), self.found["before"]
         self.found["after"], self.found["memory after"] = after, memory()
+        self.found["protected"] = [f"{HOME / 'Library' / name}{'' if name in before['app data'] else ', new since this run'}"
+                                   for name in after["app data"] if name.startswith("Containers/")]
         differences = {name: {"gone": sorted(set(before[name]) - set(after[name])), "new": sorted(set(after[name]) - set(before[name]))}
                        for name in before if set(before[name]) != set(after[name])}
         same = not differences and not left and now == self.approved
@@ -887,7 +976,7 @@ class Test:
         try:
             say("Setting up")
             self.set_up()
-            for step in steps:
+            for number, step in enumerate(steps, 1):
                 if time.monotonic() > self.deadline:
                     if step in ONLY_MEASURED:
                         self.skip(still[0], f"{HOURS} hours are over")
@@ -901,7 +990,9 @@ class Test:
                     step(self)
                     self.undisturbed()
                 except Exception as error:      # one step that breaks, or gets no turn, doesn't hide the others
-                    if isinstance(error, (Stop, approve.Stopped, prepare.SettingsError)) and not isinstance(error, NoTurn):
+                    only_measured = steps[number:] and set(steps[number:]) <= ONLY_MEASURED      # no reason to leave those out
+                    if isinstance(error, (Stop, approve.Stopped, prepare.SettingsError)) and not isinstance(error, NoTurn) \
+                            and not (isinstance(error, CantBuild) and only_measured):
                         raise
                     self.judge(f"the step `{step.__name__}` ran to its end", False, f"{type(error).__name__}: {error}")
                     self.undisturbed()
@@ -957,11 +1048,22 @@ def report(found, path):
         lines += ["", "## Only measured: a page that Apple's service can't draw reliably", "",
                   f"- {awkward['page']}: drawn {awkward['drawn']} of {awkward['asked']} times, refused {awkward['refused']} times, "
                   f"no answer about it {awkward['no answer']} times. {AWKWARD} tries were planned",
-                  "- This counts in no pass mark, not in the load either, and it can't end the part. A pass says nothing about this page"]
+                  "- The pictures count in no pass mark, not in the load either, and can't end the part. A pass says nothing about "
+                  "this page. Only a connection to somewhere else would fail the mark for that"]
         lines += [f"- Try {number}: {said}" for number, said in enumerate(awkward["tries"], 1)]
         lines += [f"- **It connected to somewhere else than our listener: {json.dumps(awkward['elsewhere'])}**"] * bool(awkward["elsewhere"])
     if found.get("disturbed"):
         lines += ["", "## Disturbed by", ""] + [f"- {one}" for one in found["disturbed"]]
+    if "waits" in found:
+        lines += ["", "## Tried twice", ""] + ([f"- {one['at']}: the first build of a turn failed, so it was tried once more. "
+                                                f"The first time: {one['why']} ({one['kept'] or 'nothing kept'})"
+                                                for one in found["second tries"]] or ["- Nothing"])
+        lines += ["", "## What the waits cost", "", *waits_in_words(found["waits"])]
+    if "everyday" in found:
+        lines += ["", f"## What a load of {LIMIT} or more means for small everyday commands", ""]
+        lines += [f"- {line}" for line in in_practice(found["everyday"])]
+    if found.get("protected"):
+        lines += ["", "## Left, because macOS doesn't let it be deleted", ""] + [f"- {one}" for one in found["protected"]]
     lines += ["", "## Kept on purpose", ""] + [f"- {one}" for one in found.get("kept") or ["nobody looked"]]
     lines += ["", "## Judged", ""]
     lines += [f"- {'**Disturbed, so not counted**' if one['passed'] is None else words[one['passed']]}: {one['what']}"
@@ -978,11 +1080,28 @@ def report(found, path):
         f"- {device}: {json.dumps(drawn)}" for device, drawn in found["drawn on"].items()] or ["- Nothing was drawn"])
     lines += ["", f"## Peaks of the load above {PEAK}", ""] + ([
         f"- {one['at']}, {one['load']}: {', '.join(one['busiest'])}" for one in found.get("peaks", [])] or ["- None"])
-    lines += ["", "## Good to know", "", "- The load over time is in load.txt.", "- The app's connections were looked at about once a second. A shorter one can be missed."]
+    lines += ["", "## Good to know", "", "- The load over time is in load.txt.",
+              "- The app's connections were looked at about once a second. A shorter one can be missed. Each look is in connections.jsonl."]
     if found["ready-made"]:
         lines += ["- The copy's client code was made beforehand by the app's normal build, and the copy is built without the plug-in "
                   "that makes it. So this says nothing about a copy that still has the plug-in."]
     path.write_text("\n".join(lines) + "\n")
+
+
+def waits_in_words(waits):
+    """Each kind of wait: how often, how long, and how often it was given up."""
+    lines = []
+    for what, limit in (("a calm Mac", turn.PATIENCE), ("the packages", turn.PACKAGES)):
+        kinds = {}
+        for one in waits:
+            if one["for"] == what:
+                kinds.setdefault(one.get("when", "the first build of a turn"), []).append(one["seconds"])
+        for kind, seconds in kinds.items():
+            seconds.sort()
+            lines.append(f"- For {what}, {kind}: {len(seconds)} times, {round(sum(seconds))} seconds in all, usually "
+                         f"{seconds[len(seconds) // 2]}, at most {seconds[-1]}. The limit of {limit} was reached "
+                         f"{sum(one >= limit for one in seconds)} times")
+    return lines or ["- Nobody waited"]
 
 
 def save_logs(copy, out):
@@ -1048,7 +1167,8 @@ def undo(copy, test, part, saved=False, now=False):
     ours = {run["simulator"]} if run.get("simulator") else set()        # what is named after these is the test's too
     if run.get("simulator") and run["simulator"] in said_by(*seat.XCRUN, "simctl", "list", "devices"):
         said_by(*seat.XCRUN, "simctl", "shutdown", run["simulator"])
-        said_by(*seat.XCRUN, "simctl", "delete", run["simulator"])
+        if run["simulator"] != seat.own(copy.folder):       # that one stays, so it has its slow first start only once
+            said_by(*seat.XCRUN, "simctl", "delete", run["simulator"])
     try:
         before = json.loads((RESULTS / f"before-{part}.json").read_text())
     except (OSError, ValueError):
@@ -1084,7 +1204,7 @@ def undo(copy, test, part, saved=False, now=False):
         saved = None
     if run.get("since"):
         take_crash_reports(ours | seat.kept(copy.folder), run["since"])
-    for device in ours:
+    for device in ours - {seat.own(copy.folder)}:
         for path in seat.places_of(device):
             shutil.rmtree(path, ignore_errors=True)
     logs = [] if saved is None else ["turns.jsonl", "keeper.log"]
@@ -1118,7 +1238,7 @@ def remove(copy):
         except seat.NotClean as error:
             raise Stop(str(error)) from error
         if left:
-            raise Stop(f"these simulators of the previews can't be deleted: {', '.join(left)}")
+            raise Stop(f"these simulators can't be deleted: {', '.join(left)}")
         shutil.rmtree(copy.folder)
 
 
@@ -1293,9 +1413,13 @@ def ready_for_apple(self):
         self.listener = Listener(self.test["port"])
     except OSError as error:        # without it, nothing may be drawn
         raise Stop(f"the listener can't use its port: {error}") from error
-    done = said_by(*seat.XCRUN, "simctl", "create", SIMULATOR, self.test["simulator_type"])
+    done = mine = seat.own(self.copy.folder)
+    if not mine or mine not in said_by(*seat.XCRUN, "simctl", "list", "devices"):
+        done = said_by(*seat.XCRUN, "simctl", "create", SIMULATOR, self.test["simulator_type"])
     found = re.search(r"[0-9A-F-]{36}", done)
     self.phone = found[0] if found else None
+    if found:
+        seat.keep_own(self.copy.folder, self.phone)
     self.write_run()
     self.spare()
     self.judge("the test has its own simulator", found, done.strip())
@@ -1324,15 +1448,31 @@ def wait_for_calm(self):
     return round(time.monotonic() - started, 1) if load < CALM else f"never in {PATIENCE}, it was {load:.1f}"
 
 
-FIRST = "the uncounted pictures of step 6b, with the first build and the start of the previews' simulators"
+FIRST = "step 6b, with the start of the test's own simulator, the first build and the start of the previews' simulators"
 MEASURED = "the tries of step 13b with a page that can't be drawn reliably"
 
 
+def start_own_simulator(self):
+    """Switch it on until it's ready, and off again. With the seat and before the turn, so nothing else is started meanwhile."""
+    mine = seat.take(self.copy.folder, "the test starts its own simulator")
+    if not mine:
+        raise Stop("somebody has the seat")
+    with mine:
+        started = time.monotonic()
+        said_by(*seat.XCRUN, "simctl", "boot", self.phone)
+        said_by(*seat.XCRUN, "simctl", "bootstatus", self.phone, seconds=600)
+        self.measure("seconds until the test's own simulator was ready", round(time.monotonic() - started, 1))
+        self.measure(f"seconds until the load was below {CALM} after that", wait_for_calm(self))
+        said_by(*seat.XCRUN, "simctl", "shutdown", self.phone)
+
+
 def warm_up(self):
-    """6b. One uncounted picture for each kind of device, from nothing, and then a wait until the Mac is calm"""
+    """6b. The test's own simulator and one uncounted picture for each kind of device, from nothing, and then a calm Mac"""
     self.commit(1)
     self.apart[FIRST] = (len(self.beside.loads), None)
     try:
+        if self.phone:
+            start_own_simulator(self)
         self.measure("seconds to start a turn", self.start_turn())
         tries, drawn = {}, {}
         names_to_try = list(dict.fromkeys([self.prefix, "", f"{self.test['scheme']}/{self.prefix}"]))
@@ -1640,9 +1780,10 @@ def copies(self):
         wrong += "picture" not in said or number_in(said["picture"]) != number
     self.measure("switches in the fixed copy", {"seconds": times, "wrong pictures": wrong})
     self.git("checkout", "-q", "crew-short-test")
-    times = []
+    times, waits = [], []
     for _ in range(FRESH):
         self.end_turn()
+        waited = self.waited
         for name in names(DERIVED):
             if belongs_to(DERIVED / name, (self.copy.copy,)):
                 shutil.rmtree(DERIVED / name, ignore_errors=True)
@@ -1658,7 +1799,9 @@ def copies(self):
         self.start_turn()
         said, _ = self.picture("iphone")
         times.append(round(time.monotonic() - started, 1) if "picture" in said else said.get("refused"))
-    self.measure("seconds for a picture from a fresh copy", times)
+        waits.append(round(self.waited - waited, 1))
+        self.measure("seconds for a picture from a fresh copy", times)
+        self.measure("seconds of these that were waits for a calm Mac", waits)
 
 
 def awkward(self):
@@ -1714,11 +1857,11 @@ def plan(settings):
 - a second copy of the app for the worker, at commit {test['commit']}: {AREA}
 - the door, which macOS starts when it's called: {copy.folder}/door.plist, loaded from there, so it's no login item
 - the marks `on` and `folders`, pictures and logs in {copy.folder}
-- in part 2 also: a simulator named "{SIMULATOR}", a listener at 127.0.0.1:{test['port']}, Xcode's build files for the two
+- in part 2 also: a listener at 127.0.0.1:{test['port']}, Xcode's build files for the two
   copies, and what an app named {test['bundle_prefix']}.* saves
 It keeps these, byte for byte, however it ends: {copy.helper}, {copy.copy}. Only `remove` takes them away
-It also keeps the previews' simulators that Apple's service makes for it, switched off, so their slow first start happens
-only once. `turn.py remove-simulators` deletes them, and so does `remove`
+It also keeps its own simulator, named "{SIMULATOR}", and the previews' simulators that Apple's service makes for it,
+switched off, so their slow first start happens only once. `turn.py remove-simulators` deletes them, and so does `remove`
 It would switch the seat on for: {copy.folder}, {AREA}
 It never stops anything in: {LIVE_CHECKS}, {', '.join(test['crew_folders'])}, and no simulator but its own
 It doesn't start while something heavy runs, and ends as "disturbed" when something heavy turns up

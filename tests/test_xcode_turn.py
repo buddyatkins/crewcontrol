@@ -2,11 +2,13 @@
 
 import json
 import os
+import plistlib
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -92,6 +94,7 @@ import seat, turn
 seat.XCRUN, seat.EVERY = [{here!r} + "/xcrun"], 0.2
 turn.KEEPER = [sys.executable, __file__]
 turn.DRAW, turn.QUIET, turn.LONGEST = 5, {quiet}, 60
+turn.PATIENCE, turn.DERIVED = 0, turn.Path({here!r}) / "derived"
 turn.heavy_run.SLOTS_DIR = turn.Path({here!r}) / "slots"
 sys.exit(turn.main(["--folder", {here!r}, *sys.argv[1:]] if sys.argv[1] != "keep" else None))
 '''
@@ -398,12 +401,158 @@ class WhichDevice(unittest.TestCase):
                 asked.append(given["preferredRenderDestination"])
                 return {"snapshot": {"path": f"{folder}/x.png"}, "renderedDestination": place, "supportedOverrides": {"renderDestinations": [place]}}
             one.helper, one.bring, one.choose = mock.Mock(tool=tool), lambda _folder: "c", lambda _wanted: None
-            one.heavy = lambda work: (work(), 1)
+            one.heavy, one.builds = lambda work: (work(), 1), 1
             with mock.patch.object(turn, "this_mac", lambda: ({"0000-1"}, set(), "27.2")):
                 with self.assertRaisesRegex(turn.Refused, "not on iphone"):
                     one.picture("f", "Page.swift", "iphone")
                 said = one.picture("f", "Page.swift", "mac")
             self.assertEqual((asked[1], said["other_word"]), ({"identifier": "0000-1"}, "Mac"))
+
+
+class FirstBuild(unittest.TestCase):
+    """The packages, the build before the simulator, the wait for a calm Mac, and the one second try."""
+
+    FAILED = 'RenderPreview: ' + json.dumps({"data": "PreviewFailedError: x\n|  SchemeBuildError: Failed to build the scheme"})
+    PAGE = 'RenderPreview: ' + json.dumps({"data": "PreviewFailedError: x\n|  CompileDylibError: Failed to build Page.swift"})
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        for name, value in {"DERIVED": self.home / "derived", "PACKAGES": 0, "PATIENCE": 0}.items():
+            patch = mock.patch.object(turn, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        (self.home / "x.png").write_text("x")
+
+    def one(self, answers, build=lambda: {}):
+        """A turn whose service answers each picture with the next of these: a refusal, or None for a picture."""
+        one = turn.Turn(build_helper.Copy(self.home, "app/X.xcodeproj", "b", "c", (), ()), {"devices": {
+            "iphone": {"deviceModelName": "Phone"}, "mac": {}}})
+        self.asked, answers = [], iter(answers)
+
+        def tool(name, _seconds=60, **given):
+            self.asked.append(name)
+            if name == "BuildProject":
+                return build()
+            if name != "RenderPreview":
+                return {}
+            if why := next(answers):
+                raise turn.HelperError(why)
+            return {"snapshot": {"path": str(self.home / "x.png")}, "renderedDestination": given["preferredRenderDestination"]}
+
+        def heavy(work):
+            one.builds += 1
+            return work(), 1
+        one.helper, one.bring, one.choose, one.heavy = mock.Mock(tool=tool), lambda _folder: "c", lambda _wanted: None, heavy
+        return one
+
+    def picture(self, one, device="mac"):
+        self.asked.clear()
+        try:
+            return one.answer({"turn": one.number, "do": "picture", "given": {"folder": "f", "file": "Page.swift", "device": device}})
+        except turn.Refused as error:
+            return {"refused": str(error), **error.more}
+
+    def logged(self, what):
+        return [one for one in map(json.loads, (self.home / "turns.jsonl").read_text().splitlines()) if one["what"].startswith(what)]
+
+    def test_a_first_build_that_fails_is_tried_once_more_and_the_answer_says_so(self):
+        one = self.one([self.FAILED, None, self.FAILED])
+        said = self.picture(one)
+        self.assertIn("picture", said)
+        self.assertIn("SchemeBuildError", said["second_try"])
+        self.assertEqual(len(self.logged("a second try")), 1)
+        said = self.picture(one)        # a later build of the turn isn't the first one
+        self.assertEqual((said["build_failed"], "second_try" in said, self.asked.count("RenderPreview")), (True, False, 1))
+
+    def test_there_is_no_third_try_and_a_page_that_cant_be_built_gets_no_second(self):
+        said = self.picture(self.one([self.FAILED, self.FAILED]))
+        self.assertEqual((said["build_failed"], "SchemeBuildError" in said["second_try"]), (True, True))
+        said = self.picture(self.one([self.PAGE]))
+        self.assertNotIn("second_try", said)
+        self.assertEqual(len(self.logged("a second try")), 1)
+
+    def test_from_nothing_the_app_is_built_before_a_simulator_starts(self):
+        one = self.one([None, None])
+        self.assertNotIn("second_try", self.picture(one, "iphone"))
+        self.assertEqual(self.asked, ["BuildProject", "RenderPreview"])
+        self.picture(one, "iphone")
+        self.assertEqual(self.asked, ["RenderPreview"])
+        self.assertEqual([one["when"] for one in self.logged("waited for a calm Mac")],
+                         ["before a build from nothing", "between the build and the simulator"])
+        self.picture(self.one([None]), "mac")       # no simulator, so nothing to keep apart
+        self.assertEqual(self.asked, ["RenderPreview"])
+        built = self.home / "derived/X-abc"
+        (built / "Build/Products").mkdir(parents=True)
+        (built / "info.plist").write_bytes(plistlib.dumps({"WorkspacePath": str(self.home / "copy/app/X.xcodeproj")}))
+        self.picture(self.one([None]), "iphone")
+        self.assertEqual(self.asked, ["RenderPreview"])
+
+    def test_a_failed_build_beforehand_is_the_first_try(self):
+        def refused():
+            raise turn.HelperError("BuildProject: no")
+        for build in (refused, lambda: {"errors": [{"message": "no"}]}, lambda: {"buildResult": "The project build failed"}):
+            one = self.one([self.FAILED], build)
+            said = self.picture(one, "iphone")
+            self.assertEqual((said["build_failed"], self.asked.count("RenderPreview")), (True, 1))
+            self.assertIn("second_try", self.picture(self.one([None], build), "iphone"))
+
+    def test_waits_until_every_package_the_project_names_is_there(self):
+        project = self.home / "copy/app/X.xcodeproj"
+        self.assertEqual(turn.packages_missing(project), set())     # it names none
+        resolved = project / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+        resolved.parent.mkdir(parents=True)
+        resolved.write_text(json.dumps({"pins": [{"identity": "a", "kind": "remoteSourceControl"}, {"identity": "b"}]}))
+        self.assertEqual(turn.packages_missing(project), {"a", "b"})
+        packages = self.home / "derived/X-abc/SourcePackages"
+        packages.mkdir(parents=True)
+        (packages.parent / "info.plist").write_bytes(plistlib.dumps({"WorkspacePath": str(project)}))
+        (packages / "workspace-state.json").write_text(json.dumps({"object": {"dependencies": [
+            {"packageRef": {"identity": one}, "subpath": one} for one in ("a", "b")]}}))
+        for name, missing in (("a", {"b"}), ("b", set())):
+            (packages / "checkouts" / name).mkdir(parents=True)
+            (packages / "checkouts" / name / "Package.swift").write_text("x")
+            self.assertEqual(turn.packages_missing(project), missing)
+        shutil.rmtree(packages / "checkouts/a")
+        one = self.one([None])
+        with mock.patch.object(turn, "PACKAGES", 30):
+            threading.Timer(0.5, lambda: ((packages / "checkouts/a").mkdir(), (packages / "checkouts/a/Package.swift").write_text("x"))).start()
+            self.picture(one)
+        said = self.logged("waited for the packages")[-1]
+        self.assertEqual(said["missing"], [])
+        self.assertGreater(said["seconds"], 0.3)
+
+    def test_waits_for_a_calm_mac_but_not_for_ever_and_an_end_cuts_it_short(self):
+        one, loads = self.one([]), iter([90, 30, 19.9])
+        with mock.patch.object(turn.os, "getloadavg", lambda: (next(loads, 90), 0, 0)), mock.patch.object(turn, "PATIENCE", 60), \
+                mock.patch.object(one.ending, "wait", lambda _s: one.ending.is_set()):
+            one.until_calm("before the turn")
+            self.assertEqual(self.logged("waited")[-1]["load"], 19.9)
+            one.ending.set()
+            started = time.monotonic()
+            one.until_calm("before the turn")
+        with mock.patch.object(turn.os, "getloadavg", lambda: (90, 0, 0)):
+            one.until_calm("before the turn")       # its patience is over at once here
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_a_look_that_saw_nothing_counts_as_a_gap(self):
+        one, looks = self.one([]), iter([[], seat.CouldNotLook("x"), seat.CouldNotLook("x"), []])
+
+        def look():
+            said = next(looks, None)
+            if said is None:
+                one.ending.set()
+                return []
+            if isinstance(said, Exception):
+                raise said
+            return said
+        one.watch = mock.Mock(look=look)
+        one.helper.process.poll = lambda: None
+        with mock.patch.object(seat, "EVERY", 0.2):
+            one.keep_looking()
+        self.assertGreater(one.gap, 0.55)
+        self.assertEqual((len(self.logged("couldn't look")), len(self.logged("a long gap"))), (2, 1))
 
 
 class Limits(unittest.TestCase):
@@ -417,6 +566,9 @@ class Limits(unittest.TestCase):
                 one.last = last
                 with mock.patch.object(seat, "waiting", lambda _folder: waiting):
                     self.assertIn(over or "None", str(one.over(now)))
+            one.last = 1000
+            with one.working, mock.patch.object(seat, "waiting", lambda _folder: 1):       # a long request isn't a quiet turn
+                self.assertIsNone(one.over(1000 + 700))
 
 
 if __name__ == "__main__":

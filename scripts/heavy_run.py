@@ -207,7 +207,12 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False):
             except subprocess.TimeoutExpired:
                 pass
             loads.append(os.getloadavg()[0])
-            for what, gone in watch.look() if watch and code is None else []:
+            try:
+                looked = watch.look() if watch and code is None else []
+            except LookupError as error:        # that's not the same as a quiet Mac
+                looked = []
+                say(f"heavy_run: couldn't look for a second user of Xcode: {error}")
+            for what, gone in looked:
                 say(f"heavy_run: somebody else used Xcode: {what}. {'Stopped' if gone else 'Only reported'}")
             rows = started_by(child.pid, processes(needed)) if (watched or strict) and code is None else []
             why = (not_allowed(rows, exclusive) if watched else None) or (without_seat(rows) if strict else None)
@@ -271,7 +276,11 @@ def main(argv=None):
         return 128 + stopped[0]
     loads = []
     seat = seat_module() if args.xcode else None
-    watch = seat.Watch(args.seat_dir, []) if seat else None
+    try:
+        watch = seat.Watch(args.seat_dir, []) if seat else None
+    except seat.NotClean as error:
+        say(f"heavy_run: not started, because {error}")
+        return 75
     try:
         code = run(args.command, stopped, loads, args.exclusive, watch,
                    not seat and (from_door or (args.seat_dir / "on").exists()))

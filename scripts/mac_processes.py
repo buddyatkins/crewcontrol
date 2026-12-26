@@ -13,6 +13,7 @@ import struct
 LIBC = ctypes.CDLL(None, use_errno=True)
 KERN, ARGMAX, PROCARGS2 = 1, 8, 49                  # <sys/sysctl.h>
 FACTS, FACTS_SIZE = 13, 64                          # PROC_PIDT_SHORTBSDINFO in <sys/proc_info.h>
+MORE, MORE_SIZE, BEGAN_AT = 3, 136, 120          # PROC_PIDTBSDINFO
 FOLDERS, FOLDER_AT, FOLDER_SIZE = 9, 152, 2352      # PROC_PIDVNODEPATHINFO
 PATH = 4096
 
@@ -77,6 +78,14 @@ def processes(whole=None):
 def living(number):
     """Whether it still runs. One that ended, but that its parent hasn't noticed yet, doesn't."""
     return _facts(number) is not None
+
+
+def began(number):
+    """When it was started: (seconds, microseconds). With its number, that's one process and no other. None when it's gone."""
+    buffer = ctypes.create_string_buffer(MORE_SIZE)
+    if LIBC.proc_pidinfo(number, MORE, ctypes.c_uint64(0), buffer, MORE_SIZE) != MORE_SIZE:
+        return None
+    return struct.unpack_from("<QQ", buffer, BEGAN_AT)
 
 
 def folder_of(number):
