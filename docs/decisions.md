@@ -1598,7 +1598,7 @@ Affects: `scripts/update.py`, `scripts/setup_crew.py`, AGENTS.md, SETUP.md, wind
 ### D-098 · Improvements go out together, as a release
 Accepted · 2026-12-26 · owner
 
-- **The gate.** GitHub's `main` only takes pull requests whose tests passed. Nobody has to approve them, because one person looks after CrewControl.
+- **The gate.** GitHub's `main` only takes pull requests whose tests passed. Nobody has to approve them, because one person looks after CrewControl. A rule on GitHub refuses every commit without passed tests, the owner's too, and nobody can delete `main` or rewrite it.
 - **The stack.** What is merged waits on `main`. The owner's own Mac runs it already, so it gets tried before others have it.
 - **The release.** Every Monday GitHub tests `main` once more and makes a release of what is new. Nothing new, or a failed test, means none. The owner can start one at any time.
 

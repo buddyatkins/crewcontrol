@@ -108,7 +108,7 @@ Also for "use this on an app I already have". Follow [takeover/GUIDE.md](takeove
 - A change to the flow starts as an idea and becomes a decision. The steps are at the top of [docs/decisions.md](docs/decisions.md).
 - `docs/design.md` and `docs/design.html` change together. So do `crew.toml`, `docs/crew.md` and the souls.
 - The bots read their procedure files straight from this folder. A change to one, `git pull` included, reaches the live crew at once.
-- **Changes reach GitHub's `main` through a pull request** whose tests passed, and other computers through a **release** (D-097, D-098). Everything on `main` goes out with the next one, every Monday, so merge only what is finished.
+- **Changes reach GitHub's `main` through a pull request** whose tests passed, and other computers through a **release** (D-097, D-098). Everything on `main` goes out with the next one, every Monday, so merge only what is finished. To merge, once the pull request's tests passed: `git push origin <branch>:main`. That puts exactly the tested version there, without the email address that GitHub's own merge button may add. If it's refused because `main` moved, merge `main` into the branch and let the tests run again.
 - **"Release now":** `python3 scripts/release.py plan` in an up-to-date copy of `main` shows what it would hold. Tell the person, and after their yes run `gh workflow run release.yml`. To take something back, merge a change that undoes it, then release that.
 - Python 3.11 or newer, standard library only. `setup` must run in the Mac's own bash, 3.2. Everything but the Apple parts must run on Linux too: ask `crewcontrol.on_a_mac()`, and find programs with `scripts/this_computer.py`.
 - Run the tests before you say it's done. They need no network and no Orca:
