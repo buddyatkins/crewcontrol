@@ -17,6 +17,7 @@ import threading
 import time
 import unittest
 import zlib
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -58,6 +59,12 @@ def png(number, path):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     open(path, "wb").write(b"\\x89PNG\\r\\n\\x1a\\n" + part(b"IHDR", struct.pack(">IIBBBBB", 100, 200, 8, 0, 0, 0, 0))
                            + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b""))
+def build():      # somebody can stop it halfway
+    compiler = subprocess.Popen([tools + "/swift-frontend", "-c", copy + "/app/x.swift"], cwd=copy, **quiet)
+    time.sleep(3)
+    compiler.kill()
+    compiler.wait()
+scheme = "Package"      # the wrong one, until the turn chooses
 for line in sys.stdin:
     message = json.loads(line)
     if "id" not in message:
@@ -73,6 +80,17 @@ for line in sys.stdin:
             continue
         if tool == "XcodeOpenWorkspace":
             said = dict(workspaceIdentifier="w")
+        elif tool == "XcodeListSchemes":
+            said = dict(schemes=[dict(name=one, isActive=one == scheme) for one in ("Package", "Example")], activeSchemeName=scheme)
+        elif tool == "XcodeSwitchScheme":
+            scheme = given["schemeName"]
+            said = dict(activeSchemeName=scheme)
+        elif tool == "BuildProject":
+            build()
+            first = False
+        elif scheme != "Example":
+            print(json.dumps(dict(jsonrpc="2.0", id=message["id"], error=dict(code=1, message="the wrong scheme"))), flush=True)
+            continue
         elif tool == "RenderPreview":
             seen = subprocess.run(["pgrep", "-f", "launchd_sim .*ABABABAB"], capture_output=True).returncode == 0
             if not seen:        # a preview needs a simulator of its own, and nobody but the clean-up ends it
@@ -88,11 +106,8 @@ for line in sys.stdin:
                 print(json.dumps(dict(jsonrpc="2.0", id=message["id"], result=dict(isError=True, content=[dict(type="text", text=said)]))),
                       flush=True)
                 continue
-            if first:       # it builds, and somebody can stop it halfway
-                compiler = subprocess.Popen([tools + "/swift-frontend", "-c", copy + "/app/x.swift"], cwd=copy, **quiet)
-                time.sleep(3)
-                compiler.kill()
-                compiler.wait()
+            if first:
+                build()
             time.sleep(0.4)
             first = False
             os.makedirs(tools + "/artifacts/RenderPreview", exist_ok=True)
@@ -491,11 +506,13 @@ class Rules(unittest.TestCase):
 
     # 6, 7: the stops
 
-    def stop_once(self, compiles, leaves=None):
-        """One stop, of a picture that waits. leaves: what is there after it."""
+    def stop_once(self, compiles, leaves=None, asked=True, late=1):
+        """One stop, of a picture that waits. leaves: what is there after it. asked: whether the turn asked for its build.
+        late: how many seconds after that the compiler began."""
         test = self.one()
         (self.home / "area/app/app/Example").mkdir(parents=True)
-        ended, numbers = [], iter(range(700, 800))
+        ended, numbers, lines, began = [], iter(range(700, 800)), [], []
+        (self.folder / "turns.jsonl").unlink(missing_ok=True)
         self.table.append((next(numbers), 1, seat.SERVICE, "x"))        # Apple's service always runs, so it proves no build
 
         class Waiting:
@@ -510,6 +527,10 @@ class Rules(unittest.TestCase):
         def ask(what, *_, **__):
             if what == "start":
                 ended.clear()
+                now = time.time()
+                began.append(now + late)
+                if asked:
+                    lines.append({"at": datetime.fromtimestamp(now, timezone.utc).isoformat(), "what": "asked for the build from nothing"})
                 if compiles:
                     self.table.append((next(numbers), 1, "swift-frontend", f"{seat.XCODE}swift-frontend -c {self.folder}/copy/x.swift"))
                 return {"turn": "x"}, 1
@@ -517,11 +538,13 @@ class Rules(unittest.TestCase):
             self.table[:] = [row for row in self.table if row[0] < 700] + ([leaves] if leaves else [])
             self.table.append((next(numbers), 1, seat.SERVICE, "x"))
             return {"ended": True}, 1
-        for name, value in {"ask": ask, "commit": lambda number: "c", "beginning": lambda command: Waiting(),
+        for name, value in {"ask": ask, "commit": lambda number: "c", "beginning": lambda command: ((self.folder / "turns.jsonl").write_text(
+            "".join(json.dumps(line) + "\n" for line in lines)), Waiting())[1],
                             "wait_until_free": lambda *_: 0}.items():
             setattr(test, name, value)
         with mock.patch.object(short_test, "STOPS", ("ended normally",), create=True), mock.patch.object(short_test, "COMPILING", 0.5, create=True), \
                 mock.patch.object(short_test, "HALFWAY", 0, create=True), mock.patch.object(short_test, "GONE", 0.5, create=True), \
+                mock.patch.object(short_test.mac_processes, "began", lambda _n: divmod(int(began[-1] * 1e6), 1_000_000)), \
                 mock.patch.object(seat, "works_in", lambda rows: {}):
             short_test.stops(test)
         return next(iter(self.went(test).values())), test.found.get("marks", {}).get("stops", {"passed": None, "tries": 0})
@@ -530,10 +553,27 @@ class Rules(unittest.TestCase):
         good, mark = self.stop_once(compiles=False)
         self.assertEqual((good, mark["passed"], mark["tries"]), (False, False, 1))
 
+    def test_a_stop_counts_only_in_the_middle_of_the_turns_own_build(self):
+        """Apple's service has compilers of its own while it reads the project. In the run of 2026-12-26 they counted."""
+        for given in ({"asked": False}, {"late": -1}):
+            good, mark = self.stop_once(compiles=True, **given)
+            self.assertEqual((good, mark["passed"], mark["tries"]), (False, False, 1), given)
+            shutil.rmtree(self.home / "area")
+
+    def test_a_build_goes_on_until_it_has_its_answer(self):
+        copy, _, _ = short_test.load(self.settings)
+        lines = [{"at": "2026-12-26T07:00:00+00:00", "what": "asked for the build from nothing"}]
+        for more, goes_on in ((None, True), ("a long gap between two looks", True), ("built from nothing, before the simulator", False)):
+            if more:
+                lines.append({"at": "2026-12-26T07:00:01+00:00", "what": more})
+            (self.folder / "turns.jsonl").write_text("\n".join(map(json.dumps, lines)))
+            self.assertEqual(short_test.asked_to_build(copy, 0) is not None, goes_on, more)
+        self.assertIsNone(short_test.asked_to_build(copy, 1))       # an earlier turn's
+
     def test_every_build_that_gets_stopped_has_new_work(self):
         """Xcode keeps what it built before, also for another folder, so the same text again wouldn't be compiled."""
         texts, page = [], self.home / "area/app/app/Example/CrewWork.swift"
-        with mock.patch.object(short_test, "compilers", lambda _copy: texts.append(page.read_text()) or {1}):
+        with mock.patch.object(short_test, "compilers", lambda _copy, _since: texts.append(page.read_text()) or {1}):
             self.stop_once(compiles=True)
             shutil.rmtree(self.home / "area")
             self.stop_once(compiles=True)
@@ -687,6 +727,12 @@ class Rules(unittest.TestCase):
                 mock.patch.object(short_test.time, "sleep", lambda _s: test.beside.loads.append(130)):
             short_test.warm_up(test)
         return test, [words[0] for what, words in asked if what == "picture"]
+
+    def test_a_page_refused_because_of_the_scheme_says_so(self):
+        test, _ = self.warm(lambda file: {"refused": "Active scheme does not build this file", "wrong_scheme": True})
+        test.found["passed"] = False
+        short_test.report(test.found, test.out / "report.md")
+        self.assertIn("- iphone: **refused because of the scheme:** Active scheme", (test.out / "report.md").read_text())
 
     def test_other_file_names_are_tried_only_when_the_file_isnt_found(self):
         test, asked = self.warm(lambda file: {"refused": "it was drawn on another", "kept": "/x/001-refused.json"})

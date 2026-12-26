@@ -49,6 +49,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "scripts")]
 import approve  # noqa: E402
 import door  # noqa: E402
 import heavy_run  # noqa: E402
+import mac_processes  # noqa: E402
 import prepare  # noqa: E402
 import seat  # noqa: E402
 import turn  # noqa: E402
@@ -75,6 +76,7 @@ AWKWARD = 5             # tries with the page that Apple's service can't draw re
 LIMIT, PEAK = 80, 40    # the load that may never be reached, and the one from which on the busiest programs are written down
 COMPILING = 120 + turn.READY + turn.PATIENCE     # seconds until a compiler has to be at work, after the turn's own waits
 ASKED = 1800            # seconds for one request to a turn, which may wait and try twice
+BY_SCHEME = "**refused because of the scheme:** "
 LISTED = "/usr/bin"     # the folder that the small everyday command lists
 GONE = 60               # seconds after a stop until nothing may be left
 OUTSIDE = 60            # seconds the agent without the helper gets
@@ -759,7 +761,8 @@ class Test:
         if "drawn_on" in said:
             self.found["drawn on"][device] = said["drawn_on"]
         if "refused" in said and counts:
-            self.found["refused pictures"].append({"for": device, "why": said["refused"], "kept": Path(said.get("kept", "")).name})
+            self.found["refused pictures"].append({"for": device, "why": said["refused"], "kept": Path(said.get("kept", "")).name,
+                                                   **({"scheme": True} if said.get("wrong_scheme") else {})})
             self.save()
             self.has_to_end(said, what)
         return said, seconds
@@ -1079,7 +1082,8 @@ def report(found, path):
                                                                   [{"what": "Nothing", "why": "see also what didn't run"}]]
     lines += ["", "## Measured, not judged", ""] + [f"- {name}: {json.dumps(value, default=str)}"
                                                       for name, value in found["measured"].items()]
-    lines += ["", "## Refused pictures", ""] + ([f"- {one['for']}: {one['why'][:500]} ({one['kept'] or 'nothing to keep'})"
+    lines += ["", "## Refused pictures", ""] + ([f"- {one['for']}: {BY_SCHEME * bool(one.get('scheme'))}{one['why'][:500]} "
+                                                 f"({one['kept'] or 'nothing to keep'})"
                                                  for one in found["refused pictures"]] or ["- None"])
     lines += ["", "## What Apple's service calls the devices", ""] + ([
         f"- {device}: {json.dumps(drawn)}" for device, drawn in found["drawn on"].items()] or ["- Nothing was drawn"])
@@ -1582,15 +1586,39 @@ def simulator(self):
     self.ask("try", self.turn, "stop")
 
 
-def compilers(copy):
-    """The compilers that work on the fixed copy now."""
+def turns_said(copy):
+    """The lines that turns have written down so far."""
+    try:
+        return (copy.folder / "turns.jsonl").read_text().splitlines()
+    except OSError:
+        return []
+
+
+def asked_to_build(copy, before):
+    """When the turn asked Apple's service to build the app, in seconds since 1970, while that still goes on. None
+    otherwise. before: how many lines there were already."""
+    asked = None
+    for line in turns_said(copy)[before:]:
+        with contextlib.suppress(ValueError):       # half a line
+            said = json.loads(line)
+            if said["what"] == "asked for the build from nothing":
+                asked = datetime.fromisoformat(said["at"]).timestamp()
+            elif said["what"].startswith(("built from nothing", "a second try", "picture", "over")):     # it has its answer
+                asked = None
+    return asked
+
+
+def compilers(copy, since):
+    """The compilers that work on the fixed copy now, and began after that. Apple's service starts some of its own while
+    it reads the project."""
     rows = [row for row in heavy_run.processes() if row[2] in COMPILERS and seat.living(row[0])]
+    rows = [row for row in rows if (began := mac_processes.began(row[0])) and began[0] + began[1] / 1e6 >= since]
     return {row[0] for row in seat.in_folders(rows, [copy.copy])}
 
 
 def busy_with_a_build(self):
-    """A turn that builds from nothing, and the worker's command that waits for it. A RuntimeError when no compiler
-    comes, because then there's no build to stop."""
+    """A turn in the middle of its own build from nothing, and the worker's command that waits for it. A RuntimeError when
+    no compiler of that build comes, because then there's no build to stop."""
     self.end_turn()
     for name in names(DERIVED):
         if belongs_to(DERIVED / name, (self.copy.copy,)):
@@ -1598,17 +1626,18 @@ def busy_with_a_build(self):
     self.start_turn()
     (WORKER / self.test["page_folder"] / "CrewWork.swift").write_text(work())
     self.commit(self.number % 250 + 1)
-    self.drawing = "which came on during a build that was to be stopped"
+    self.drawing, before = "which came on during a build that was to be stopped", len(turns_said(self.copy))
     waiting = self.beginning(" ".join(map(quoted, (sys.executable, TURN, "picture", self.turn, f"{self.prefix}CrewNumber.swift",
                                                    "--device", "iphone"))))
     end = time.monotonic() + COMPILING
     while waiting.poll() is None and time.monotonic() < end:
-        if compilers(self.copy):
+        asked = asked_to_build(self.copy, before)
+        if asked and compilers(self.copy, asked):
             return waiting
         time.sleep(0.2)
     why = "the picture was over" if waiting.poll() is not None else f"{COMPILING} seconds were over"
     self.end_turn()
-    raise RuntimeError(f"{why} before a compiler was seen: {waiting.communicate(timeout=120)[0][-300:]}")
+    raise RuntimeError(f"{why} before a compiler of the turn's own build was seen: {waiting.communicate(timeout=120)[0][-300:]}")
 
 
 def stops(self):
@@ -1831,9 +1860,10 @@ def awkward(self):
             except Exception as error:      # whatever goes wrong here is only written down
                 if self.stopped:
                     raise
-                how, why, seconds = "no answer", str(error) or type(error).__name__, None
+                how, why, seconds, said = "no answer", str(error) or type(error).__name__, None, {}
             found[how] += 1
-            found["tries"].append(f"{how}{f' after {seconds} seconds' if seconds is not None else ''}{': ' * bool(why)}{why[:500]}")
+            found["tries"].append(f"{how}{f' after {seconds} seconds' if seconds is not None else ''}{': ' * bool(why)}"
+                                  f"{BY_SCHEME * bool(said.get('wrong_scheme'))}{why[:500]}")
             say(f"  try {count + 1}, not counted: {how}")
             self.save()
         self.measure("seconds until it was calm again", wait_for_calm(self))

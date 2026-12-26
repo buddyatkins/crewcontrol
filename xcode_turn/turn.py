@@ -17,7 +17,8 @@ JSON, with where the picture is. A picture that isn't right is refused, but kept
 Apple's previews make a simulator of their own for each kind of device. Those stay, switched off, because their first
 start is slow and heavy.
 
-A turn begins when the Mac is calm, or after 5 minutes at the latest. Before its first build it waits until Apple's
+A turn begins when the Mac is calm, or after 5 minutes at the latest. It chooses the app's scheme in Apple's service and
+reads back that it's chosen. If that isn't possible, there is no turn. Before its first build it waits until Apple's
 service has read the project. When the app has to be built from nothing, it's built first, and the simulator of the
 previews starts after that. A first build that fails is tried once more, and the answer says so (`second_try`).
 
@@ -68,6 +69,7 @@ STOP = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 # The helper's own words, and nothing else in the message. Another address, perhaps:
 SETTINGS_CHANGED = re.compile("the fixed copy's settings file isn't the one this was built with$")
 GONE = re.compile(r"(no answer within \d+ seconds|the helper ended|Apple's connection ended)$")
+WRONG_SCHEME = ("PreviewBlockedReason: Active scheme does not build this file", "Current scheme cannot be run")
 APPLES_ERROR = re.compile(r"(?m)^[|\s]*(\w+Error): *(.*)$")      # a line of its own, perhaps behind the bars of a nested one
 
 
@@ -84,7 +86,8 @@ def load(path):
     more = Path(path).with_name(Path(path).stem + "-turn.toml")
     try:
         table = tomllib.loads(more.read_text())
-        turn = {"target": table["target"], "expected": dict(table["expected"]), "devices": dict(table["devices"])}
+        turn = {"target": table["target"], "expected": dict(table["expected"]), "devices": dict(table["devices"]),
+                "scheme": table.get("scheme", table["target"])}         # Xcode names an app's own scheme after its target
     except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError, ValueError) as error:
         raise build_helper.SettingsError(f"{more} needs target, [expected] and [devices] ({error})") from error
     if not turn["expected"]:
@@ -111,13 +114,18 @@ def messages(data):
 
 # why was it refused?
 
-def apples_errors(why):
-    """[(kind, what it says)] for each error that Apple's service names in a refusal, the outermost first. A compiler's
-    message or a line of the app can have any words in it, so only the kinds count, and only where Apple puts them."""
+def apples_words(why):
+    """What Apple's service says in a refusal, without what it's wrapped in. Nothing when it isn't in its usual form."""
     text = re.sub(r"^\w+: (?=\{)", "", why)      # the helper puts the tool's name before it
     with suppress(ValueError, LookupError, TypeError):
         text = json.JSONDecoder().raw_decode(text)[0]["data"]
-    return APPLES_ERROR.findall(text) if isinstance(text, str) else []
+    return text if isinstance(text, str) else ""
+
+
+def apples_errors(why):
+    """[(kind, what it says)] for each error that Apple's service names in a refusal, the outermost first. A compiler's
+    message or a line of the app can have any words in it, so only the kinds count, and only where Apple puts them."""
+    return APPLES_ERROR.findall(apples_words(why))
 
 
 def reasons(why):
@@ -126,6 +134,7 @@ def reasons(why):
     found = apples_errors(why)
     said = {"build_failed": any(kind == "SchemeBuildError" and text.startswith("Failed to build the scheme") for kind, text in found),
             "file_not_found": bool(found) and found[0][0] == "SourceFileNotFoundInProjectError",
+            "wrong_scheme": apples_words(why).startswith(WRONG_SCHEME),
             "wrong_app": bool(SETTINGS_CHANGED.match(why))}
     return {name: True for name, so in said.items() if so}
 
@@ -241,6 +250,10 @@ class Turn:
         self.started = self.last = time.monotonic()
         self.apple(lambda: self.helper.ask("connect", CONNECT))
         self.apple(lambda: self.helper.ask("open", OPEN))
+        self.until_ready("before the scheme is chosen", stopped=stopped)     # the packages bring schemes of their own
+        if stopped:
+            return False
+        self.choose_scheme()
         return True
 
     def keep_looking(self):
@@ -308,12 +321,17 @@ class Turn:
             git(copy, "clean", "-fdq")      # what git ignores stays: the copy's own settings, and its build files
         changed = git(copy, "diff", "--name-only", self.checked, commit).splitlines() if self.checked else ["everything"]
         if not self.checked or any(BUILD_FILES.search(f"/{path}") for path in changed):
+            if not self.until_ready("before the build settings are asked for"):
+                raise Refused("the turn was ended" if self.ending else "Apple's service is still reading the project, so the build "
+                              "settings can't be asked for now, and nothing is drawn. Ask again in a minute")
             self.check_identity()
+            self.choose_scheme()        # a project that changed is read again
         self.checked = commit
         return commit
 
     def check_identity(self):
-        """What the app would really be built as. The helper only checks the settings file's own text."""
+        """What the app would really be built as. The helper only checks the settings file's own text. Only while Apple's
+        service has nothing to do: this fetches the app's packages too, and two at once break each other's."""
         done = subprocess.run([*seat.XCRUN, "xcodebuild", "-showBuildSettings", "-json", "-project",
                                str(self.copy.project_path), "-target", self.table["target"]],
                               capture_output=True, text=True, timeout=180, cwd=self.copy.copy)
@@ -338,6 +356,39 @@ class Turn:
         path.with_suffix(".json").write_text(json.dumps(facts, indent=2) + "\n")
         return facts
 
+    def choose_scheme(self):
+        """Switch Apple's service to the app's scheme, and read back that it's chosen. The fixed copy has no saved choice, so
+        the service picks one by itself, and with one of a package's no page can be drawn. Refused when it can't be."""
+        wanted, project = self.table["scheme"], Path(self.copy.project).stem
+
+        def look():
+            """(the whole answer, the app's own scheme in it)"""
+            said = self.helper.tool("XcodeListSchemes", 60)
+            found = [one for one in said.get("schemes") or [] if one.get("name") == wanted]
+            if len(found) > 1:      # a package has one with the same name
+                found = [one for one in found if Path(str(one.get("containerName"))).stem == project]
+            return said, found[0] if len(found) == 1 else {}
+        try:
+            said, mine = look()
+            was = said.get("activeSchemeName")
+            if mine.get("isActive") is not True and (mine or said.get("truncated")):
+                name = mine.get("disambiguatedName") or wanted
+                self.apple(lambda: self.helper.tool("XcodeSwitchScheme", 60, schemeName=name))
+                self.chosen = None      # it may have switched the device too
+                said, mine = look()
+        except HelperError as error:
+            if GONE.match(str(error)) or reasons(str(error)):
+                raise
+            self.log("couldn't choose the scheme", wanted=wanted, why=str(error))
+            raise Refused(f"the app's scheme {wanted} can't be chosen: {error}", wrong_scheme=True) from None
+        there = [one.get("disambiguatedName") or one.get("name") for one in said.get("schemes") or []]
+        good = mine.get("isActive") is True
+        self.log("chose the scheme" if good else "couldn't choose the scheme", wanted=wanted, was=was,
+                 now=said.get("activeSchemeName"), there=there)
+        if not good:
+            raise Refused(f"the app's scheme {wanted} can't be chosen. Apple's service has {said.get('activeSchemeName')} chosen, "
+                          f"and offers {', '.join(map(str, there)) or 'none'}", wrong_scheme=True)
+
     def choose(self, wanted):
         """Switch Apple's service to the device first. It builds for the one that is switched on, whichever a picture asks
         for. Without a fitting one, the picture is tried all the same: it's checked afterwards what it was drawn on."""
@@ -358,25 +409,27 @@ class Turn:
                 raise
             self.log("couldn't choose the device", wanted=name, why=str(error))
 
-    def until_ready(self, at_least=0):
-        """Wait until Apple's service has read the project. It has no answer for that, and a build before then fails with
-        "operation in progress". What shows it: the packages are there, and the service and what it started have nothing
-        to do."""
+    def until_ready(self, when, at_least=0, stopped=()):
+        """Wait until Apple's service has read the project, and say whether it has. It has no answer for that, and a
+        build before then fails with "operation in progress". What shows it: the packages are there, and the service and
+        what it started have nothing to do."""
         def used():
             table = heavy_run.processes(heavy_run.needed)
             rows = [row for one in table if one[2] == seat.SERVICE for row in heavy_run.started_by(one[0], table)]
             return {row[0]: mac_processes.work_of(row[0]) or 0 for row in rows}
         started = last = time.monotonic()
         before, quiet, missing = used(), 0, set()
-        while time.monotonic() - started < READY and not self.ending.wait(1):
+        while time.monotonic() - started < READY and not stopped and not self.ending.wait(1):
             now, there, missing = time.monotonic(), used(), packages_missing(self.copy.project_path)
             busy = sum(max(0, seconds - before.get(number, 0)) for number, seconds in there.items()) / (now - last)
             quiet = 0 if missing or busy >= IDLE else quiet + now - last
             before, last = there, now
             if quiet >= QUIET_FOR and now - started >= at_least:
                 break
-        self.log("waited for Apple's service to be ready", seconds=round(time.monotonic() - started, 1), missing=sorted(missing),
-                 ready=quiet >= QUIET_FOR)
+        ready = quiet >= QUIET_FOR
+        self.log("waited for Apple's service to be ready", when=when, seconds=round(time.monotonic() - started, 1),
+                 missing=sorted(missing), ready=ready)
+        return ready
 
     def make_room(self, preview=None, app=None):
         """Before a simulator is used: the previews' own for this model, or the one with this name for trying the app. The
@@ -386,7 +439,7 @@ class Turn:
         table = heavy_run.processes(heavy_run.needed)
         on, drawn = seat.devices(table), seat.previews(table)
         mine = set(seat.noted(self.copy.folder).get("previews", []))
-        tried = on & set(self.simulators.values()) - {self.simulators.get(app)}
+        tried = on & set(self.simulators.values()) - self.watch.before - {self.simulators.get(app)}
         others = [] if seat.somebody_looks(table) else [sorted(tried), sorted(drawn & mine) if app else []]
         if any(others):
             if tried:
@@ -406,7 +459,7 @@ class Turn:
         a simulator starts, because both at once are the heaviest there is. Says why that build failed, if it did."""
         if self.builds:
             return None
-        self.until_ready()
+        self.until_ready("before the first build of a turn")
         built = (build_files(self.copy.project_path) or Path("/nowhere")) / "Build/Products"
         if not wanted.get("deviceModelName") or built.exists():
             return None
@@ -414,8 +467,12 @@ class Turn:
         if self.ending:
             raise Refused("the turn was ended")
         why = None
+
+        def build():
+            self.log("asked for the build from nothing")        # the short test stops a turn after this
+            return self.helper.tool("BuildProject", RUN)
         try:
-            said, seconds = self.heavy(lambda: self.helper.tool("BuildProject", RUN))
+            said, seconds = self.heavy(build)
             self.log("built from nothing, before the simulator", seconds=seconds, said=said)
             if said.get("errors") or "fail" in str(said.get("buildResult")).lower():
                 why = json.dumps(said)[:1000]
@@ -426,7 +483,7 @@ class Turn:
         if self.ending:
             raise Refused("the turn was ended")
         if why:         # what comes now is the second try, and says for itself whether the app can be built
-            self.until_ready(AGAIN)
+            self.until_ready("before the second try", AGAIN)
             self.tried_again = True
             self.log("a second try of the first build", why=why)
         return why
@@ -444,7 +501,7 @@ class Turn:
             why = str(error)
         self.tried_again = True
         self.log("a second try of the first build", why=why, kept=more.get("kept"))
-        self.until_ready(AGAIN)
+        self.until_ready("before the second try", AGAIN)
         self.until_calm("before the second try")
         try:
             return {**todo(), "second_try": why}
@@ -737,7 +794,7 @@ def keep(settings, line):
         nothing = os.open(os.devnull, os.O_RDWR)
         os.dup2(nothing, 1)
         why = turn.serve(listening, stopped)
-    except (HelperError, seat.NotClean, OSError) as error:
+    except (Refused, HelperError, seat.NotClean, OSError) as error:
         why = str(error)
         with suppress(OSError):
             print(json.dumps({"refused": why}), flush=True)
