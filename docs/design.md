@@ -1062,7 +1062,8 @@ The crew installs from its repository (D-056). Someone clones it on a Mac, opens
 - **Souls hold no real path.** `{{CREWCONTROL}}` stands for this folder, and is filled in when a soul is installed.
 - **Someone else's bots are left alone.** If a bot with one of the eight names isn't ours, `./setup` names it. Its instructions are replaced only after a yes, with `./setup --yes --replace <Name>`.
 - **Sharing.** `scripts/share_copy.py` makes a clean copy, without the private files and the history. The other person gets its GitHub address, because updating needs it.
-- **Updating** is `git pull`, then `./setup --yes`. Moving the folder needs that too, and new automations, because those hold full paths ([runbook](runbook.md#moving)).
+- **Updating goes by itself** (D-097). An automation runs `scripts/update.py` every hour, without AI. It takes the newest version on GitHub's `main` whose tests passed, when no bot or worker is busy or after a day, and only on top of an unchanged copy. Then it runs that version's own `./setup --yes`. The Product Owner speaks up only when something stays in the way. "Switch off automatic updates" ends it.
+- **Moving the folder** needs `./setup --yes`, and new automations, because those hold full paths ([runbook](runbook.md#moving)).
 - **What stays on the old computer:** chats, the bots' memory, `.local/` and each project's `.crewcontrol/`.
 
 ### Optional parts
@@ -1122,6 +1123,7 @@ crewcontrol/
   scripts/hold.py        work held on purpose, with a reason and a time to look again
   scripts/save_docs.py   saves a design and its plan to GitHub
   scripts/this_computer.py  what differs on a Windows PC
+  scripts/update.py      takes a new version of CrewControl by itself
   scripts/projects.py    which apps are on this computer, and whether each has a Linear workspace of its own
   scripts/fresh_code.py  a read-only copy of the app's newest code, for the bots that read it
   scripts/components.py  the optional parts: which fit an app, and which its owner wants

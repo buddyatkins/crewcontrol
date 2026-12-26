@@ -88,7 +88,13 @@ Who does what is in [docs/crew.md](docs/crew.md). What you can say from day to d
 
 ## Later
 
-**Update.** Tell the agent: "Update the crew." It gets the newest version from GitHub and gives the bots their new instructions. It keeps the old ones as a backup. This only works if you added the crew by its address.
+**Updates come by themselves.** Once an hour the crew looks for a new version on GitHub. It takes only one that passed its tests, and waits for a quiet moment, a day at most. You notice nothing. If something stays in the way, the Product Owner tells you.
+
+- **Now:** tell the agent "Update the crew."
+- **Off, or on again:** tell the agent "Switch off automatic updates", or "on".
+- **Good to know:** whoever looks after the crew's page on GitHub can change what your crew does on your computer. Only leave this on if you trust them.
+
+This only works if you added the crew by its address. The old instructions are kept as a backup.
 
 **Move to another computer.** Tell the Product Owner "wrap up" first. Then do the steps above on the new one. An app for iPhone, iPad or Mac can't go on from a PC.
 

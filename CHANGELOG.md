@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · The crew updates itself
+
+- Once an hour it looks for a new version on GitHub, and takes it when its tests passed there and the crew is quiet, or after a day. It never overwrites changes of your own. The Product Owner tells you only when something stays in the way (D-097).
+- **Do this once:** tell the agent "Update the crew", and then "Set up the crew". It switches the automatic updates on.
+
 ## 2026-12-26 · Plan usage may be 11 minutes old
 
 - The crew no longer pauses for a moment every five minutes because "plan usage is unknown". That one figure may now be up to 11 minutes old when the crew decides, and the snapshot says when Orca read it. Every other reading keeps its 5 minutes, and the cap stays the same (D-096).

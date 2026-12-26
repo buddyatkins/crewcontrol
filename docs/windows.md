@@ -101,6 +101,10 @@ When nothing has used Ubuntu for about five minutes, Orca stops its part there t
 
 Closing Orca ends the chats that are at work in Ubuntu. Tell the Product Owner "wrap up" first.
 
+## Updates
+
+The crew [updates itself](../SETUP.md#later) here too, while the PC is on and Orca is open. That covers CrewControl only. Orca, Windows and Ubuntu have their own updates.
+
 ## If something is wrong
 
 | You see | Do this |
@@ -115,4 +119,4 @@ Closing Orca ends the chats that are at work in Ubuntu. Tell the Product Owner "
 
 - Nobody has done these steps from start to finish on a real PC, or left a crew working on one overnight.
 - **The bots have full access to Ubuntu, and through it to your files in Windows.** The list of blocked actions refuses the usual ways to start Windows programs, but it isn't a security wall, and it doesn't keep a bot out of your Windows files.
-- How the regular checks behave when Ubuntu has gone quiet, and pictures of a website, still have to be tried on a PC.
+- How the regular checks, the one for updates included, behave when Ubuntu has gone quiet, and pictures of a website, still have to be tried on a PC.

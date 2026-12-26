@@ -40,7 +40,9 @@ Also for "install this", "get this running" or "is it ready?".
   - In step 4 of SETUP.md, use the guide's startup and sleep settings instead of Login Items.
 - If it says this is a temporary copy, work in the main folder it names. The bots need a folder that stays.
 
-**"Update the crew":** `git pull`, then `./setup --yes`. If there are local changes in the way, stop and ask. It needs a folder that was cloned from a GitHub address. If this one wasn't, say so, and ask for the address.
+**"Update the crew":** `python3 scripts/update.py now`. The crew also does this by itself, once an hour, when it's quiet. It takes the newest version whose tests passed on GitHub, gives the bots their instructions and starts crew view again if it was on. If something is in the way, it says what: local changes are the person's, so stop and ask. It needs a folder that was cloned from a GitHub address. If this one wasn't, say so, and ask for the address.
+**"Switch off automatic updates",** or "on": find `crewcontrol-updates` with `orca automations list --json`, then `orca automations edit <id> --disabled`, or `--enabled`. Don't remove it, or `./setup` asks for it again. Asking is their yes.
+**"Bring the block lists of my apps up to date":** for each app that `python3 scripts/update.py status` names, add the list on a branch of its own in a new worktree (`python3 scripts/install_bots.py block <worktree>`), and open a pull request into the branch the crew builds on, with only that file. Asking is their yes to that. Then tell them to ask the Product Owner to have it checked and merged.
 **"Share the crew":** if this is an unchanged copy of the crew's public GitHub page, the other person just needs that address. Otherwise `python3 scripts/share_copy.py <new folder>` makes a clean copy without the private files and the history. Ask before you put it online, and give the other person its GitHub address, never the folder. If it stops on a private detail, show the person what it found. If it has no list of private words, ask them for the names that must stay private, and write the list. Details are in [the runbook](docs/runbook.md#giving-the-crew-to-someone-else).
 **"Move the crew":** follow [Moving](docs/runbook.md#moving) in the runbook.
 
@@ -54,7 +56,6 @@ Also for "what is the crew doing?" or "open the live page". Run `./crew-view --o
 - `./crew-view status` and `./crew-view stop` do what they say. `--json` gives the same as data.
 - On a PC the page opens in the browser of Windows. If it doesn't, give them the address. It may be gone after Ubuntu went quiet: start it again.
 - Never make it start at login.
-- After "Update the crew", run `./crew-view status`. If a page has an older version, run `./crew-view "<app>"`.
 
 ## Optional parts
 
@@ -107,6 +108,7 @@ Also for "use this on an app I already have". Follow [takeover/GUIDE.md](takeove
 - A change to the flow starts as an idea and becomes a decision. The steps are at the top of [docs/decisions.md](docs/decisions.md).
 - `docs/design.md` and `docs/design.html` change together. So do `crew.toml`, `docs/crew.md` and the souls.
 - The bots read their procedure files straight from this folder. A change to one, `git pull` included, reaches the live crew at once.
+- **A push to `main` on GitHub reaches every computer with this crew,** within about an hour of its tests passing (D-097). Push there only what is finished. To take something back, push a commit that undoes it.
 - Python 3.11 or newer, standard library only. `setup` must run in the Mac's own bash, 3.2. Everything but the Apple parts must run on Linux too: ask `crewcontrol.on_a_mac()`, and find programs with `scripts/this_computer.py`.
 - Run the tests before you say it's done. They need no network and no Orca:
 

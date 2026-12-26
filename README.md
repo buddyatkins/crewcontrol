@@ -93,6 +93,7 @@ AI agents working in this repository start with [AGENTS.md](AGENTS.md).
 | Path | What |
 |---|---|
 | `setup` | Shows what's done and what's next. `./setup --yes` also gives the crew's bots their instructions. |
+| `scripts/update.py` | Takes a new version of the crew by itself, every hour |
 | [crew.toml](crew.toml) | The list of bots the scripts read |
 | `bots/` | Each bot's instructions (`SOUL.md` and a few procedures read when needed), and the list of blocked actions |
 | [components/](components/README.md) | The optional parts: what only some apps need, such as websites or iPhone apps. The Product Owner offers them. |

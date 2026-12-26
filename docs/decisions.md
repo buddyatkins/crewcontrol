@@ -1574,6 +1574,27 @@ Rejected: a longer `stale_after_seconds`, because it counts for the reviews and 
 
 Affects: `crewcontrol.py`, `scripts/snapshot.py`, `examples/`, docs/snapshot.md, docs/policy.md.
 
+### D-097 · The crew updates itself
+Proposed · 2026-12-26 · owner asked for it
+
+Every computer with the crew gets new versions by itself. An Orca automation runs `scripts/update.py check` every hour, without AI. `./setup` has the agent make it, after telling the person what it means.
+
+- **Only a version that passed.** It takes the newest commit on GitHub's `main` whose tests passed there. That is Linux only: the tests about Xcode run on the maker's Mac, before the push.
+- **Never over somebody's own work.** With local changes, saved or not, or on another branch, the folder stays as it is.
+- **At a quiet moment:** when no bot of the crew and no worker is busy. After a day it goes ahead, as "Update the crew" always did.
+- **The new version sets itself up.** The update runs that version's own `./setup --yes`, and starts crew view again if it was on. If the computer stops halfway, the next check finishes it.
+- **Quiet unless it matters.** The Product Owner tells the owner when something was in the way for three days, when the crew isn't ready after an update at the second try, or when an app's own block list is older than the crew's. The first two at most once a week, the last once for each update.
+
+Why: the owner goes on improving CrewControl and has it on more than one computer. "Update the crew" only helps when somebody thinks of it.
+
+What it means: whoever can push to `main` decides what the bots do on every one of those computers, with full access. So the person is told before it's switched on, and can switch it off.
+
+Rejected: a separate branch for finished versions, because it adds a step to every change, and the tests already hold back a broken one. It's the next step if a bad version gets through. Cloud or login services of the computer itself, because Orca's automations already run where the bots do. Changing the apps' block lists as well, because those are in the apps' repositories and go through review.
+
+Not proven yet: a real update on a Windows PC (T23).
+
+Affects: `scripts/update.py`, `scripts/setup_crew.py`, AGENTS.md, SETUP.md, windows.md, runbook.md, design.md, design.html.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

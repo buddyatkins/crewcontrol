@@ -37,6 +37,7 @@ try:
     import install_bots
     import projects
     import this_computer
+    import update
     from install_bots import BOTS, CONTACT, ask, bots_in, result_of
     from new_project import python_command
 except (ValueError, KeyError, OSError) as error:    # crew.toml, mostly
@@ -47,7 +48,7 @@ ORCA_APPS = (Path("/Applications/Orca.app"), Path.home() / "Applications" / "Orc
 AGAIN = "Run ./setup again. If it stays like this, restart Orca."
 OLDEST_PYTHON = (3, 11)
 CLAUDE_HOME = Path.home() / ".local" / "bin" / "claude"     # where Claude's installer puts it
-CREW_CHECK = re.compile(r"(/.+)/scripts/(?:review_waiting|roll_call)\.py")
+CREW_CHECK = re.compile(r"(/.+)/scripts/(?:review_waiting|roll_call|update)\.py")
 
 
 @dataclass
@@ -584,6 +585,24 @@ def automation_steps(said, crew_ready, apps):
                  f"(docs/runbook.md, Moving):\n{which}")]
 
 
+def update_steps(said, crew_ready):
+    """The automation that keeps this folder up to date. Switched off in Orca is the person's own choice."""
+    listed = dig(result_of(said.get("automations"))[0], "automations")
+    if not crew_ready or install_bots.main_copy() or not isinstance(listed, list) or not update.repository():
+        return []
+    script = str(ROOT / "scripts" / "update.py")
+    ours = [automation for automation in listed if script in (dig(automation, "precheck", "command") or "")]
+    if any(automation.get("enabled") is not False for automation in ours):
+        return [Step("updates", "The crew updates itself", "done")]
+    if ours:
+        return [Step("updates", "The crew's automatic updates are switched off", "optional", "agent",
+                     f"Only if the person wants them: orca automations edit {ours[0].get('id')} --enabled")]
+    return [Step("updates", "The crew doesn't update itself yet", "todo", "agent",
+                 "Tell the person: from now on the crew looks for a new version every hour and installs it by itself, so whoever "
+                 "looks after CrewControl on GitHub can change what the crew does on this computer. If that's all right, run "
+                 f"this. If it isn't, add --disabled to it:\n{update.automation()}")]
+
+
 def linear_step(said):
     connect = "In Orca: Settings > Integrations > Linear. You can also do this later, for each app"
     result, code = result_of(said.get("linear"))
@@ -658,7 +677,8 @@ def look(bots_dir, local):
     apps = project_step(local)
     crew_ready = all(step.state == "done" for step in bots if step.id == "crew")
     return [python_step(said), folder_step(), first, *git_steps(said), github_step(said), claude_step(said),
-            codex_step(said), *bots, apps, *automation_steps(said, crew_ready, apps), linear_step(said),
+            codex_step(said), *bots, apps, *automation_steps(said, crew_ready, apps), *update_steps(said, crew_ready),
+            linear_step(said),
             Step("settings", "Orca's settings: couldn't check, because Orca doesn't show them", "optional", "you",
                  "Go through the short list in SETUP.md, step 4, once")]
 

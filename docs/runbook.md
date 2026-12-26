@@ -31,11 +31,20 @@ Follow [SETUP.md](../SETUP.md), or on a Windows PC [windows.md](windows.md) firs
 {"every_bot": ["Edit(~/path/to/another/project/**)"]}
 ```
 
-Each project needs the block list too, because the Builder's coding workers don't get it from the bot. `new_project.py` adds it. If the list changes later, add it again, and commit the file it writes to the project:
+Each project needs the block list too, because the Builder's coding workers don't get it from the bot. `new_project.py` adds it. If an update makes the list longer, the Product Owner tells the owner once, with the words to say. Then add it again, and commit the file it writes to the project:
 
 ```sh
 python3 scripts/install_bots.py block <project folder>
 ```
+
+### Automatic updates
+
+`./setup` has the agent make one automation, `crewcontrol-updates` (D-097). It runs `scripts/update.py check` at 17 minutes past every hour. No AI, and it wakes the Product Owner only when the owner has to know something.
+
+- `python3 scripts/update.py status` says which version is here and what's in the way of a newer one. `orca automations runs --id <id>` shows what each check said.
+- It takes a version from `main` on GitHub only when its tests passed there. It never overwrites: with changes of its own, saved or not, or on another branch, this folder stays as it is.
+- It waits until no bot or worker is busy, for a day at most.
+- If a version is bad, push a commit to `main` that undoes it. The computers that have the bad one get that the same way.
 
 ## Setting up an app
 
@@ -276,4 +285,4 @@ It leaves out the private files and the history, and signs with nobody's name. I
 
 Make `.local/private-words.txt` first, with one on each line: your names, your company, your other apps. Without it the script stops. Nothing to keep private? Add `--no-list`. In a git worktree it uses the main folder's list.
 
-Put that folder on GitHub if the person agrees. The other person always gets its GitHub address, never the loose folder: "Update the crew" is a `git pull`, and that needs the address. They follow SETUP.md. For a new version, run it again with the same folder and push. They get it with "Update the crew".
+Put that folder on GitHub if the person agrees. The other person always gets its GitHub address, never the loose folder: updates come through it, by themselves too. They follow SETUP.md. For a new version, run it again with the same folder and push to `main`. They get it by themselves, once its tests passed on GitHub. A new repository may need its Actions switched on for that.

@@ -61,6 +61,7 @@ class SetupCrewTest(unittest.TestCase):
                       mock.patch.object(crewcontrol, "on_a_mac", lambda: True),     # OnAPc has the rest
                       mock.patch.object(setup_crew, "ORCA_APPS", (self.app,)),
                       mock.patch.object(install_bots, "main_copy", lambda: None),
+                      mock.patch.object(setup_crew.update, "repository", lambda: None),     # test_automatic_updates has it
                       mock.patch.object(setup_crew, "CLAUDE_HOME", here / "home" / "claude"),
                       mock.patch.object(install_bots, "PERSONAL_BLOCKS", here / "none.json")):
             patch.start()
@@ -447,6 +448,24 @@ class SetupCrewTest(unittest.TestCase):
     def automation(self, number, folder, script="roll_call.py"):
         command = f"/usr/bin/python3 '{folder}/scripts/{script}' '{folder}/.local/app.toml' /app/ledger.jsonl --stalled"
         return {"id": f"id{number}", "name": f"app-check-{number}", "precheck": {"command": command}, "enabled": True}
+
+    def test_automatic_updates(self):
+        self.make(*install_bots.BOTS)
+        self.run_it("--yes")
+        self.assertNotIn("updates", self.facts()[1])
+        with mock.patch.object(setup_crew.update, "repository", lambda: "someone/crew"):
+            data, steps = self.facts()
+            self.assertEqual((data["ready"], data["next"], steps["updates"]["who"]), (False, "updates", "agent"))
+            self.assertIn("orca automations create --name crewcontrol-updates", steps["updates"]["do"])
+            ours = self.automation(1, ROOT, "update.py")
+            self.orca["automations"] = answer({"automations": [ours | {"enabled": True}]})
+            data, steps = self.facts()
+            self.assertEqual((data["ready"], steps["updates"]["state"]), (True, "done"))
+            self.orca["automations"] = answer({"automations": [ours | {"enabled": False}]})
+            data, steps = self.facts()
+            self.assertEqual((data["ready"], steps["updates"]["state"]), (True, "optional"))
+            self.orca["automations"] = "", 1
+            self.assertNotIn("updates", self.facts()[1])
 
     def test_automations_of_another_folder(self):
         self.make(*install_bots.BOTS)
