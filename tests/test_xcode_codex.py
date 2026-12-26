@@ -1,0 +1,239 @@
+"""The starter for Codex and the seat's look for agents outside it, with a stand-in for Codex. No setting of Orca is touched."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "xcode_turn"), str(ROOT)]
+
+import codex_agents  # noqa: E402
+import heavy_run  # noqa: E402
+import seat  # noqa: E402
+from tests.test_xcode_seat import until  # noqa: E402
+
+STARTER = str(ROOT / "xcode_turn" / "codex")
+# Says all it was given, tries to start two of the refused programs, and gives a result of its own.
+SCRIPT = """#!/bin/bash
+printf 'arg=%s\\n' "$@"
+echo "cwd=$(pwd -P)"; echo "pid=$$"; echo "in=$(cat)"
+echo "fenced=${CREW_FENCED:-no}"
+/bin/launchctl version >/dev/null 2>&1 && echo launchctl=works || echo launchctl=refused
+/bin/bash -c '/usr/bin/open -h' 2>&1 | grep -q 'not permitted' && echo open=refused || echo open=works
+echo "problem" >&2
+exit 7
+"""
+PROGRAM = '#include <unistd.h>\nint main(void) { sleep(60); return 0; }\n'
+SAME_AS_ALWAYS = {"SHLVL", "_", "PWD", "OLDPWD"}     # bash itself changes these, and Codex's own shells do too
+
+
+@unittest.skipUnless(Path("/usr/bin/sandbox-exec").exists(), "needs macOS")
+class WithCodex(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.folder = self.home / ".crewcontrol" / "xcode"
+        self.crew, self.own = self.home / "crew work" / "app", self.home / "own" / "app"
+        self.bin = self.home / "bin"
+        for one in (self.folder, self.crew / "deep", self.own, self.bin):
+            one.mkdir(parents=True)
+        (self.home / f"crew-xcrun-{os.getuid()}{str(self.home).replace('/', '-')}").touch()     # see test_xcode_fence
+        self.list([str(self.home / "nowhere"), "~/crew work"])
+        self.variables = {**os.environ, "HOME": str(self.home), "TMPDIR": str(self.home),
+                          "PATH": f"{self.bin}:/usr/bin:/bin"}
+        self.variables.pop("CREW_FENCED", None)
+
+    def list(self, folders):
+        (self.folder / "folders").write_text(json.dumps(folders))
+
+    def codex(self, text=SCRIPT, at=None):
+        path = (at or self.bin) / "codex"
+        path.write_text(text)
+        path.chmod(0o755)
+        return str(path)
+
+    def start(self, command, at, *arguments, **variables):
+        return subprocess.run([command, *arguments], cwd=at, env={**self.variables, **variables}, input="hello",
+                              capture_output=True, text=True, timeout=60)
+
+
+class Starter(WithCodex):
+    def test_in_a_crew_folder_codex_is_inside_the_fence(self):
+        self.codex()
+        link = self.home / "link"
+        link.symlink_to(self.crew)
+        for at in (self.crew, self.crew / "deep", self.crew.parent, self.folder, link, str(self.crew).replace("crew work", "CREW work")):
+            with self.subTest(at=at):
+                done = self.start(STARTER, at, "app-server", "-c", "a  'b'=\"c\"")
+                self.assertEqual(done.returncode, 7, done.stderr)
+                self.assertIn("arg=app-server\narg=-c\narg=a  'b'=\"c\"\n", done.stdout)
+                self.assertIn("in=hello\nfenced=1\nlaunchctl=refused\nopen=refused\n", done.stdout)
+                self.assertEqual(done.stderr, "problem\n")
+
+    def test_without_any_word_and_with_a_space_in_its_place(self):
+        place = self.home / "my programs"
+        place.mkdir()
+        self.codex(at=place)
+        for at, fenced in ((self.crew, "1"), (self.own, "no")):
+            done = self.start(STARTER, at, PATH=f"{place}:/usr/bin:/bin")
+            self.assertEqual(done.returncode, 7, done.stderr)
+            self.assertIn(f"fenced={fenced}\n", done.stdout)
+
+    def test_the_owners_chats_are_as_without_the_starter(self):
+        """Same words, input, output, result, folder and surroundings, and the same process: Orca watches and ends that."""
+        real = self.codex(SCRIPT.replace('echo "pid=$$";', "env | sort;"))
+        beside = self.home / "crew work too"        # begins like a crew folder, and isn't one
+        beside.mkdir()
+        for at in (self.own, beside, self.home):
+            with self.subTest(at=at):
+                direct, through = (self.start(one, at, "app-server", "", "two  words", "*", KEEP="a b") for one in (real, STARTER))
+                same = [[line for line in done.stdout.splitlines() if line.split("=")[0] not in SAME_AS_ALWAYS]
+                        for done in (direct, through)]
+                self.assertEqual(*same)
+                self.assertIn("launchctl=works", same[1])
+                self.assertEqual((direct.returncode, direct.stderr), (through.returncode, through.stderr))
+        self.codex()
+        for at in (self.own, self.crew):
+            child = subprocess.Popen([STARTER], cwd=at, env=self.variables, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True)
+            self.assertIn(f"pid={child.pid}\n", child.communicate(timeout=60)[0])
+
+    def test_the_list_decides_and_an_empty_or_missing_one_leaves_only_the_crews_own_folder(self):
+        self.codex()
+        self.list([str(self.own)])
+        self.assertIn("fenced=1", self.start(STARTER, self.own).stdout)
+        self.assertIn("fenced=no", self.start(STARTER, self.crew).stdout)
+        for text in ("[]", "{broken", None):
+            (self.folder / "folders").unlink()
+            if text:
+                (self.folder / "folders").write_text(text)
+            self.assertIn("fenced=no", self.start(STARTER, self.own).stdout, text)
+            self.assertIn("fenced=1", self.start(STARTER, self.folder).stdout, text)
+            (self.folder / "folders").touch()
+
+    def test_never_finds_itself_and_says_when_codex_is_missing(self):
+        (self.bin / "codex").symlink_to(STARTER)
+        second = self.home / "second"
+        second.mkdir()
+        self.codex(at=second)
+        path = f"{ROOT / 'xcode_turn'}:{self.bin}:{second}:/usr/bin:/bin"
+        self.assertEqual(self.start(STARTER, self.own, PATH=path).returncode, 7)
+        if not any(Path(one, "codex").exists() for one in ("/opt/homebrew/bin", "/usr/local/bin")):
+            done = self.start(STARTER, self.own)
+            self.assertEqual(done.returncode, 127)
+            self.assertIn("isn't installed", done.stderr)
+
+    def test_inside_a_fence_it_needs_no_second_one_and_a_false_mark_doesnt_help(self):
+        self.codex()
+        fence = str(ROOT / "xcode_turn" / "fence")
+        done = subprocess.run([fence, STARTER, "x"], cwd=self.crew, env=self.variables, input="", capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 7, done.stderr)
+        self.assertIn("launchctl=refused", done.stdout)
+        self.assertIn("launchctl=refused", self.start(STARTER, self.crew, CREW_FENCED="1").stdout)
+
+    def test_without_a_fence_codex_doesnt_start_in_a_crew_folder(self):
+        copy = self.home / "copy"
+        copy.mkdir()
+        shutil.copy(STARTER, copy / "codex")
+        self.codex()
+        crew, own = (self.start(str(copy / "codex"), at) for at in (self.crew, self.own))
+        self.assertNotIn("cwd=", crew.stdout)
+        self.assertNotEqual(crew.returncode, 0)
+        self.assertEqual(own.returncode, 7)
+
+
+@unittest.skipUnless(shutil.which("cc"), "needs a compiler for the stand-in")
+class Look(WithCodex):
+    def setUp(self):
+        super().setUp()
+        (self.home / "main.c").write_text(PROGRAM)
+        subprocess.run(["cc", "-o", str(self.bin / "codex"), str(self.home / "main.c")], check=True)
+        self.real = str(self.bin / "codex")
+        # The seat is somewhere else than in this home folder: at its usual place, it would clean up the real Apple service.
+        self.list([str(self.crew.parent)])
+        self.folder = self.home / "seat"
+        self.folder.mkdir()
+        self.list([str(self.crew.parent)])
+        (self.folder / "on").touch()
+
+    def running(self, command, at, *arguments):
+        child = subprocess.Popen([command, *arguments], cwd=at, env=self.variables)
+        self.addCleanup(lambda: (child.kill(), child.wait()))
+        self.assertTrue(until(lambda: any(row[0] == child.pid and row[2] in ("codex", "sleep") for row in heavy_run.processes())))
+        return child
+
+    def test_one_outside_keeps_the_seat_closed_until_it_is_gone(self):
+        child = self.running(self.real, self.crew / "deep", "app-server")
+        with self.assertRaisesRegex(seat.NotClean, f"process {child.pid} in {self.crew / 'deep'}.*Command setting"):
+            seat.clean(self.folder)
+        self.assertIsNone(child.poll())     # its work isn't lost
+        child.kill()
+        child.wait()
+        seat.clean(self.folder)
+
+    def test_the_queue_doesnt_run_anything_then(self):
+        child = self.running(self.real, self.crew, "app-server")
+        command = [sys.executable, str(ROOT / "scripts/heavy_run.py"), str(ROOT / "examples/profile.toml"), "--xcode",
+                   "--seat-dir", str(self.folder), "--slots-dir", str(self.home / "slots"), "--", "touch", str(self.home / "ran")]
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60, env=self.variables)
+        self.assertEqual(done.returncode, 75, done.stderr)
+        self.assertIn(f"process {child.pid}", done.stderr)
+        self.assertFalse((self.home / "ran").exists())
+        child.kill()
+        child.wait()
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60, env=self.variables)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue((self.home / "ran").exists())
+
+    def test_those_through_the_starter_and_the_owners_are_fine(self):
+        inside, owners = self.running(STARTER, self.crew, "app-server"), self.running(STARTER, self.own, "app-server")
+        direct = self.running(self.real, self.own, "app-server")
+        self.assertEqual([codex_agents.fenced(one.pid) for one in (inside, owners, direct)], [True, False, False])
+        seat.clean(self.folder)
+        self.assertEqual([one.poll() for one in (inside, owners, direct)], [None] * 3)
+
+    def test_one_that_serves_several_chats_counts_wherever_it_runs(self):
+        self.running(self.real, self.home, "-c", "thread_unload_delay_secs=0", "app-server")
+        with self.assertRaisesRegex(seat.NotClean, "several chats"):
+            seat.clean(self.folder)
+
+    def test_a_script_and_an_unknown_folder_count_too(self):
+        script = self.codex("#!/bin/bash\nsleep 60\n", at=self.own)
+        child = subprocess.Popen([script], cwd=self.crew, env=self.variables, start_new_session=True)
+        self.addCleanup(lambda: (os.killpg(child.pid, 9), child.wait()))
+        time.sleep(0.3)
+        with self.assertRaisesRegex(seat.NotClean, f"process {child.pid} in"):
+            seat.clean(self.folder)
+        table = [row for row in heavy_run.processes() if row[0] == child.pid]
+        self.assertIn("doesn't tell", codex_agents.problem(self.folder, table, [], lambda rows: {}, seat.living))
+        self.assertIn("doesn't say", codex_agents.problem(self.folder, [], [], seat.works_in, seat.living))
+
+    def test_a_broken_list_closes_the_seat_because_the_starter_cant_read_it_either(self):
+        for text in ("{broken", '{"a": 1}', "[1]"):
+            (self.folder / "folders").write_text(text)
+            with self.assertRaisesRegex(seat.NotClean, "can't be read"):
+                seat.clean(self.folder)
+
+    def test_nobody_looks_before_it_is_switched_on(self):
+        self.running(self.real, self.crew, "app-server")
+        (self.folder / "on").unlink()
+        seat.clean(self.folder)
+
+    def test_which_processes_are_codex(self):
+        for program, command, expected in (
+                ("codex", "/opt/homebrew/bin/codex app-server", True), ("codex-aarch64-ap", "/x/codex-aarch64-apple-darwin", True),
+                ("node", "node /x/bin/codex app-server", True), ("node", "/usr/local/bin/node /x/codex.js", True),
+                ("bash", f"/bin/bash {STARTER} app-server", False), ("Codex", "/Applications/Codex.app/Contents/MacOS/Codex", False),
+                ("tail", "tail -f codex", False), ("vim", "vim codex", False), ("bash", "/bin/bash", False)):
+            self.assertEqual(codex_agents.is_codex((1, 0, program, command)), expected, command)
+
+
+if __name__ == "__main__":
+    unittest.main()

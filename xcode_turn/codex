@@ -1,0 +1,51 @@
+#!/bin/bash
+# Starts Codex (D-083): in a crew folder inside the fence, anywhere else exactly as always.
+#
+# Orca's Command setting for Codex names this file. It has to be called "codex", because Orca knows the agent by
+# that name. The crew's folders are the ones that seat.crew_folders() gives. codex_agents.py, which looks for Codex
+# agents that weren't started through here, uses the same rule.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+
+# The real Codex: the first one on the path that isn't this file, or in one of the usual places.
+real=""
+set -f
+IFS=:
+for place in $PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin; do
+  if [ -n "$place" ] && [ -f "$place/codex" ] && [ -x "$place/codex" ] && ! [ "$place/codex" -ef "${BASH_SOURCE[0]}" ]; then
+    real="$place/codex"
+    break
+  fi
+done
+unset IFS
+set +f
+[ -n "$real" ] || { echo "codex: Codex isn't installed where this Mac looks for programs" >&2; exit 127; }
+
+folders=("$HOME/.crewcontrol")
+list="$HOME/.crewcontrol/xcode/folders"
+if [ -f "$list" ]; then
+  number=0
+  while one="$(/usr/bin/plutil -extract "$number" raw -o - "$list" 2>/dev/null)"; do
+    case "$one" in "~") one="$HOME" ;; "~/"*) one="$HOME/${one#"~/"}" ;; esac
+    folders+=("$one")
+    number=$((number + 1))
+  done
+fi
+
+# Whether this folder, or one it is in, is the crew's. -ef compares the folders themselves, so another spelling
+# or a link makes no difference.
+crew=""
+at="$(pwd -P)"
+while [ -n "$at" ] && [ -z "$crew" ]; do
+  for folder in "${folders[@]}"; do
+    [ "$at" -ef "$folder" ] && crew=yes
+  done
+  at="${at%/*}"
+done
+[ -n "$crew" ] || exec "$real" "$@"
+
+# macOS refuses a fence inside a fence, and one is enough. Only a real one counts, not its mark alone.
+if [ -n "$CREW_FENCED" ] && ! /bin/launchctl version >/dev/null 2>&1; then
+  exec "$real" "$@"
+fi
+# env, because the fence takes a single word for a whole command line. Without a fence, Codex doesn't start here.
+exec "$here/fence" /usr/bin/env "$real" "$@"

@@ -264,6 +264,7 @@ def clean(folder, folders=None, say=None):
         processes, service, booted = left_over(folder, folders, None if again else say)
         if not (processes or service or booted):
             note(folder)
+            no_codex_outside(folder, folders)
             return
         if say:
             say("cleaning up what an earlier turn left: " + ", ".join(
@@ -280,6 +281,18 @@ def clean(folder, folders=None, say=None):
             [f"process {process}" for process in processes] + ["Apple's service"] * service
             + [f"simulator {device}" for device in booted]))
     note(folder)
+    no_codex_outside(folder, folders)
+
+
+def no_codex_outside(folder, folders):
+    """A Codex agent of the crew without the fence could start Xcode's tools at any moment (D-083). It isn't stopped,
+    because its work would be lost. Looked at only once the crew works this way."""
+    if not switched_on(folder):
+        return
+    import codex_agents
+    why = codex_agents.problem(folder, heavy_run.processes(), folders, works_in, living)
+    if why:
+        raise NotClean(why)
 
 
 class Watch:

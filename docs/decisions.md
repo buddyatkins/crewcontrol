@@ -1136,6 +1136,34 @@ Not proven yet: whether one Orca worker can take several tickets in a row, and a
 
 Affects: `local_checks.py`, `take_over.py`, `ledger.py`, `roll_call.py`, `crew_view/model.py`, `xcode_mark.py`, `screens_report.py`, `bots/shared/screens-first.md`, ticket and plan templates, the takeover's guides. Extends D-079 and D-081.
 
+### D-083 · Codex agents of the crew run inside the fence too
+Accepted, built and not switched on · 2026-12-25 · owner
+
+Some of the crew's readers run on Codex, with full access. The fence of D-081 wraps only the commands of Claude's agents. The owner agreed to change how Orca starts Codex, once the short test of D-081 has passed, on two promises: their own Codex chats keep working as they do now, and it can be undone.
+
+- **The starter,** `xcode_turn/codex`. Orca's Command setting for Codex names it. In a crew folder it starts the whole of Codex inside the fence. Anywhere else it becomes the real Codex: same process, words, surroundings and result.
+- **The crew's folders** are the ones the watch uses: `~/.crewcontrol`, and the list in `~/.crewcontrol/xcode/folders`.
+- **The seat looks before every turn,** and after it. While a Codex agent works in a crew folder without the fence, nobody gets the seat, and the message says which one it is. It isn't stopped, because its work would be lost. macOS itself is asked whether a process is fenced, not a mark that could be copied.
+- **It fails to the safe side.** An update of Orca may drop the setting, the list may be broken, or one Codex may serve several chats at once from the home folder: each keeps the seat closed.
+- **It looks only when the strict rule is on** (the file `on` beside the seat).
+
+**Switching it on,** after the crew's folders are listed and before `on` is made:
+1. In Orca's settings, under Agents, give Codex the full path of `xcode_turn/codex` in CrewControl's main folder as its Command. A path with a space in it wasn't tried. Write down first what was there. Empty is the normal state.
+2. Quit Orca and open it again at a quiet moment. A chat that was already running keeps its old Codex until then.
+3. Check it: one Codex chat in a crew folder can't run `launchctl version` ("Operation not permitted"), and one in a folder of the owner can.
+
+**Undoing it:** take `on` away, put back what was in the Command setting, and open Orca again. Only then delete or move the starter: while the setting names a file that isn't there, no Codex chat starts, the owner's included.
+
+What changes for the owner's chats: Orca can let several Codex chats share one program. With any command of one's own it doesn't, so each chat has its own, which takes a little more memory. That was read in Orca 1.4.316, not tried.
+
+Rejected:
+- **Codex's own limits.** Orca starts the crew's agents with full access, which overrules them.
+- **Stopping an agent that is outside.** It could be in the middle of a review, and the seat staying closed is enough.
+
+Not proven yet: all of it with the real Orca and the real Codex. Tested with a stand-in. A Codex agent that starts outside the fence *during* a turn is seen only at the turn's end; until then the watch stops what it builds.
+
+Affects: `xcode_turn/codex`, `xcode_turn/codex_agents.py`, `xcode_turn/seat.py`. Extends D-081.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
