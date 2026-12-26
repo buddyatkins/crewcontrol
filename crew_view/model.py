@@ -110,6 +110,7 @@ def features_of(designs, events):
 
 
 READER = re.compile(r"review-(\d+)-(correctness|tests|security|maintainability|design)(?:-\d+)?", re.IGNORECASE)
+JUDGE = re.compile(r"review-\d+-judge(?:-\d+)?", re.IGNORECASE)      # gives the verdict: the Reviewer's work, not a reader's
 STARTING = 3 * 60_000           # ms in which a new reader's workspace may still be empty
 SUBJECTS = ("correctness", "tests", "security", "maintainability", "design")
 RESULT = re.compile(r"^\W*result\W+(fine|problem)\b\W*(.*)$", re.IGNORECASE | re.MULTILINE)
@@ -126,6 +127,11 @@ def reader_of(workspace):
         if match:
             return int(match[1]), match[2].lower()
     return None
+
+
+def judged_in(workspace):
+    return any(JUDGE.fullmatch(name or "") for name in (
+        workspace.get("displayName"), str(workspace.get("worktreeId")).split("/")[-1].split("::")[-1]))
 
 
 def reading(subject, agents):
@@ -407,6 +413,9 @@ def draw(readings, profile, now, midnight, memory):
             old = readers.setdefault(number, {}).get(subject)
             if old is None or (old.get("createdAt") or 0) < (workspace.get("createdAt") or 0):
                 readers[number][subject] = workspace
+            continue
+        if judged_in(workspace):
+            crew.chats.setdefault("review", []).extend(agents)
             continue
         if workspace.get("bot") not in snapshot.BUILDER_BOTS:
             crew.chats.setdefault(CREWS.get(workspace["bot"], ""), []).extend(agents)

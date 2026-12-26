@@ -1,9 +1,9 @@
-<!-- Written by the Reviewer once per pull request head; posted on the pull request, then recorded in the ledger, then sent to the next bot as a direct message (links, not pasted logs). A new head needs a new verdict. Post only a finished one: a review that was cut off starts again. -->
+<!-- Written by the review's judge once per pull request head (by the Reviewer itself only when it didn't merge, was over a limit or failed a retest); posted on the pull request, then recorded in the ledger by the Reviewer, then sent to the next bot as a direct message (links, not pasted logs). A new head needs a new verdict. Post only a finished one: a review that was cut off starts again. -->
 
 ## Verdict: <PASS | FIX | BLOCK> · <TEAM-123> · Round <n> of 2 <found in a retest: add "· Found in a retest" and keep the round number of the PASS. Only the full check failed: add "· Failed the full check" and keep the round number>
 
 - **PR:** <link>  ·  **Head:** `<full 40-character SHA>`  ·  **Base:** `<feature/<slug> | develop | main>`  ·  **Tested with base at:** `<full SHA of the newest commit on the base>`
-- **Ticket:** <link>  <after an Architect call: write "Round 3 (after Architect call <link>)">
+- **Ticket:** <link>  ·  **Level:** <low | medium | high | stuck>  ·  **Judge:** <agent, model, effort>  <after an Architect call: write "Round 3 (after Architect call <link>)">
 
 ### Blockers
 <FIX/BLOCK only. Something that can realistically cause harm, or an acceptance criterion that isn't met. Each must be fixable without asking a follow-up question. If you can't fill in all three parts, it's a note: put it in a comment on the pull request, not here. "None." on PASS.>
@@ -11,7 +11,7 @@
 2. <…>
 
 ### Readers
-<One row for each reader the change needed. No security reader: one line, "security: not needed", and why. If one was refused or couldn't run, write "read by the Reviewer" and why. No readers: say that it didn't merge or was over a limit, and that nobody has read the change yet.>
+<One row for each reader the change needed. No security reader: one line, "security: not needed", and why. If one was refused or couldn't run, write "read by the judge" and why. No readers: say that it didn't merge or was over a limit, and that nobody has read the change yet.>
 | Subject | Model | Blockers confirmed | Rejected, and why |
 |---|---|---|---|
 | <correctness / tests / maintainability / design / security> | <agent, model, effort> | <n, or "none"> | <finding: not reachable / already handled at file:line / misread> |

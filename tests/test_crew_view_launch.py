@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from crew_view import launch, phone, server
+from crew_view import launch, mac, phone, sample, server
 from tests.test_snapshot import PROFILE
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -206,6 +206,109 @@ class Pages(Folder):
         said = self.run_it("demo", "nowhere", code=2)
         self.assertIn("no moment called nowhere", said["say"])
         self.assertEqual(self.run_it("status")["pages"], [])
+
+
+class FakeMac:
+    """A Mac whose numbers the test sets."""
+    busy = 50           # percent of the processor
+    used, free, short = 16, 400, False
+
+    def __init__(self):
+        self.count = [0, 0]
+
+    def ticks(self):
+        self.count = [self.count[0] + self.busy, self.count[1] + 100]
+        return tuple(self.count)
+
+    def memory(self):
+        return self.used * mac.GIB, 32 * mac.GIB
+
+    def pressed(self):
+        return self.short
+
+    def disk(self):
+        return (1000 - self.free) * 10**9, self.free * 10**9, 1000 * 10**9
+
+
+class ThisMac(unittest.TestCase):
+    def setUp(self):
+        self.asked = []
+        self.meter = mac.Meter(FakeMac, lambda column: self.asked.append(column) or "Xcode")
+        self.at = 1_800_000_000
+
+    def go(self, minutes, **numbers):
+        for name, value in numbers.items():
+            setattr(self.meter.mac, name, value)
+        for _ in range(minutes * 60 // mac.EVERY):
+            self.at += mac.EVERY
+            self.meter.read(self.at)
+        return self.meter.last
+
+    def test_an_hour_minute_by_minute(self):
+        self.meter.read(self.at)
+        self.assertIsNone(self.meter.last)          # one reading can't say how busy it is
+        said = self.go(5)
+        self.assertEqual([said[k]["says"] for k in ("cpu", "memory", "disk")], ["50%", "16 of 32 GB", "400 GB free"])
+        self.assertEqual((said["past"][-1][1:], said["warn"], self.asked), ([50, 50, 60], [], []))
+        said = self.go(90, busy=20)
+        self.assertEqual(len(said["past"]), mac.KEEP)
+        self.assertEqual({p[1] for p in said["past"]}, {20})
+
+    def test_a_full_memory_is_only_short_when_the_mac_says_so(self):
+        self.meter.read(self.at)
+        self.assertEqual(self.go(1, used=31)["warn"], [])
+        said = self.go(1, short=True)
+        self.assertEqual((said["warn"], said["memory"]["short"]), (["Short of memory. Xcode uses the most"], True))
+        self.assertEqual(self.go(1, short=False)["warn"], [])
+
+    def test_a_burst_isnt_flat_out(self):
+        self.meter.read(self.at)
+        self.assertEqual(self.go(8, busy=100)["warn"], [])
+        self.assertEqual(self.go(4)["warn"], ["The processor is flat out. Xcode uses the most"])
+        self.assertEqual(self.go(2, busy=10)["warn"], [])
+
+    def test_an_almost_full_disk(self):
+        self.meter.read(self.at)
+        self.assertEqual(self.go(1, free=12)["warn"], ["The disk is almost full"])
+
+    def test_sleep_leaves_a_hole(self):
+        self.meter.read(self.at)
+        self.go(12, busy=100)
+        self.at += 20 * 60
+        said = self.go(2)
+        self.assertEqual(said["warn"], [])          # nobody knows what it did meanwhile
+        times = [p[0] for p in said["past"]]
+        self.assertGreater(max(b - a for a, b in zip(times, times[1:])), 19 * 60_000)
+
+    def test_an_old_reading_isnt_shown(self):
+        self.at = time.time() - 600
+        self.meter.read(self.at)
+        self.go(1)
+        self.assertIsNone(self.meter.now())
+        self.meter.read(time.time())
+        self.meter.read(time.time())
+        self.assertIsNotNone(self.meter.now())
+
+    def test_names_apps_without_their_folder(self):
+        for path, name in (("/Applications/Xcode.app/Contents/Developer/usr/bin/swift", "Xcode"), ("-bash", "bash"),
+                           (SOMEONE + "/bin/tool", "tool"),
+                           ("/System/x/com.apple.Virtualization.VirtualMachine", "a virtual machine")):
+            self.assertEqual(mac.app_of(path), name)
+
+    @unittest.skipUnless(sys.platform == "darwin", "reads a real Mac")
+    def test_a_real_mac(self):
+        real = mac.Mac()
+        busy, total = real.ticks()
+        self.assertTrue(0 < busy < total)
+        used, memory = real.memory()
+        self.assertTrue(0 < used <= memory * 1.1)
+        self.assertEqual(memory, int(subprocess.check_output(["/usr/sbin/sysctl", "-n", "hw.memsize"])))
+        self.assertIn(real.pressed(), (True, False))
+        self.assertGreater(real.disk()[2], 0)
+
+    def test_the_demo_has_one_too(self):
+        self.assertEqual(sample.Demo("busy").state()["mac"]["warn"], [])
+        self.assertTrue(sample.Demo("tight").state()["mac"]["memory"]["short"])
 
 
 class Readings(unittest.TestCase):

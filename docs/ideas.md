@@ -42,7 +42,6 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 | I-034 | GitHub branch rules on a private repository need a paid GitHub plan. An existing private repository refuses them today. | 2026-12-23 | **High.** The runbook says what to do when GitHub refuses one. Whether to go on without the rules is your choice each time. |
 | I-035 | Safe notes: the crew's team file kept outside any folder that can be deleted | 2026-12-23 | **High.** What remains of a bigger idea. A new chat per design is decided (D-041), and designs and plans are now saved to GitHub (D-044). Pairs with I-045. |
 | I-036 | One reviewer per change, with a second only for security-sensitive work | 2026-12-23 | Two reviews of every change cost more |
-| I-037 | Cheaper models for small tickets | 2026-12-23 | The profile uses Opus 5.6 medium for every size |
 | I-038 | Keep working with the laptop lid closed | 2026-12-23 | The guides say that the crew stops while the Mac sleeps. Work is designed to pick up again when it wakes (D-044). |
 | I-045 | Back up the ledger, the crew's own record, somewhere off this computer | 2026-12-24 | **High.** Today only Linear and GitHub hold copies of its main facts. If this computer is lost, your approvals and the crew's notes go with it. |
 | I-046 | Make a moved project's automations again by itself | 2026-12-24 | They hold full paths, so after a move they fail quietly. `./setup` now reports the ones that point to an old folder. Making them again is still done by hand (runbook, Moving). |
@@ -58,6 +57,7 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 
 | # | Idea | Became |
 |---|---|---|
+| I-037 | Cheaper models for small tickets | D-091, step 1 accepted |
 | I-055 | A ticket's review runs only the side of the app it changes, and everything runs on the whole feature before staging | D-079 |
 | I-054 | What the bots do when a chat gets too long | D-075 |
 | I-053 | Crew view: rare animations that pop up every once in a while | D-070 |

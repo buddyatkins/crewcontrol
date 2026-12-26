@@ -17,7 +17,7 @@
 **Screen:** <no | yes, for <what has to be seen or touched, and on which screen>> <Only when an optional part or the project facts ask for this mark, by this name or as Xcode. It then takes the place of the Mac load line. Leave it out otherwise.>
 **Tests while building:** `<only the tests of what this ticket changes>`, `<lint/typecheck of the same>`, <heavy only: the UI tests it's about, or what to try by hand> <never the full check: the Reviewer runs that>
 
-**Size:** <small | regular | large> <picks the worker model from the profile>
+**Level:** <low | medium | high: why, in a few words> <how hard it is, not how long. It picks the models that build and review it. Leave it out for a set-up ticket.>
 **Expected change:** about <n> lines <aim for under 1,000, not counting generated files; split the ticket if it will be well over>
 
 **Serves:** acceptance example <#n> <or "bug", with the owner's words in quotes> · [Design doc](<link to specs/<slug>.md on the branch design/<slug>; leave out for a bug>) · [Plan](<link to plans/<slug>.md on the branch design/<slug>>)

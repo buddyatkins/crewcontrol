@@ -10,6 +10,23 @@ Newest first. Each entry names the decisions it applies.
 - Part 2 of the short test knows a signed helper as the crew's own.
 - The tests' stand-in for Apple's service has a name of its own. Under the real name it could stop a real turn.
 
+## 2026-12-26 · Each ticket gets a level, and the level picks the models
+
+- The Architect rates each ticket low, medium or high by how hard it is. Easier ones are built and reviewed by cheaper models, so more fit in the same plan (D-091, step 1).
+- A ticket that fails its review moves up a level, and a fresh, stronger worker takes over. A change that touches sign-in, private data or stored data is always on high.
+- The Reviewer now runs on Sonnet and only runs the review. A new worker, the judge, tries to break the change, runs the full check and gives the verdict, always on Opus.
+- In a later round only the readers that are still needed look again. A finished feature always gets a high review.
+- A ticket without a rating counts as high, so work that is under way carries on.
+- **Do this for an existing app, at the same moment, with the crew stopped:** in its settings, take `builder_workers` and every `reader_…` line out of `[models]`, and change `reviewer` to `claude claude-sonnet-5-6 medium`. The lines for each level are in `examples/profile.toml`; without them the standard models count. Settings in the old form are refused, and nothing starts.
+- **Then** run `./setup --yes`, because the instructions of the Architect, the Builder and the Reviewer changed, and set the Reviewer in Orca to Sonnet 5.6 with medium effort.
+- Not tried live yet.
+
+## 2026-12-26 · Crew view shows how busy the Mac is
+
+- Three small dials beside the spend, on the iPhone too: processor, memory and disk. Point at them, or tap, for the last hour (D-093).
+- A dial turns red only when the Mac really runs short, and the panel says of what.
+- **To see it:** run `./crew-view` again.
+
 ## 2026-12-26 · Optional parts, so the crew fits any kind of app
 
 - What only some apps need is now an optional part in `components/`: looking at a website, building Apple apps, a rough page early, and the lock for Xcode. An app has none until its owner says yes (D-090).

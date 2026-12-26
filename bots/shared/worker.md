@@ -71,7 +71,7 @@ Read the ticket again, because it may have changed. Then read the branch's commi
 1. Commit what is there, so it can be found again.
 2. `git read-tree -u --reset "$(git merge-base HEAD origin/<target branch>)"`, then commit. This puts the files back without rewriting history, because a force-push is refused.
 
-If two reviews have failed and you are the fresh worker, first decide whether you agree that the Architect's approach will work, and say so. If you don't, tell the coordinator before you write code.
+If a review failed and you are the fresh worker, read every verdict first. Fix the cause, not only the lines they name. If the Architect made a call, first decide whether you agree that its approach will work, and say so. If you don't, tell the coordinator before you write code.
 
 ## When told to park
 

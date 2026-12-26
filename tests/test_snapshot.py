@@ -627,6 +627,23 @@ class Designs(AssembleCase):
                 event("tickets_created", design="login", tickets=["T-5"], quick_fix=quick)])
             self.assertEqual(self.start("T-5").eligible, quick, self.start("T-5").reasons)
 
+    def test_a_tickets_level_comes_from_the_ledger(self):
+        def look(*more):
+            self.take(ledger=[event("tickets_created", design="login", tickets=["T-5", "T-6"], levels={"T-5": "low"}), *more])
+            return tuple(self.snapshot["tickets"]["T-5"][name] for name in ("rating", "worker_level"))
+        started = event("ticket_started", design="login", ticket="T-5", kind="build", branch="t-5", dispatch="d1", level="low")
+        raised = event("ticket_raised", design="login", ticket="T-5", level="medium", reason="x", by="reviewer")
+        self.assertEqual(look(), ("low", None))
+        self.assertIsNone(self.snapshot["tickets"]["T-6"]["rating"])
+        self.assertEqual(self.start("T-6").details["level"], "high")
+        self.assertEqual(look(started), ("low", "low"))
+        self.assertEqual(self.start("T-5").details["level"], "low")
+        self.assertEqual(look(started, raised), ("medium", "low"))
+        self.assertTrue(self.start("T-5").details["fresh_worker"])
+        self.assertEqual(look(raised | {"level": "high"}, raised), ("high", None))      # a review never lowers it
+        again = event("tickets_created", design="login", tickets=["T-5"], levels={"T-5": "low"})
+        self.assertEqual(look(raised, again), ("low", None))        # a new rating by the Architect counts
+
     def test_a_bug_goes_the_whole_way_without_design_approval(self):
         def bug(kind, /, **fields):
             return event(kind, **({"design": "wrong-total"} | fields))

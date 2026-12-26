@@ -67,7 +67,7 @@ Three more, for every bot:
 2. The Designer's pictures come back to you through the Product Owner, until you press 👍 **Looks right**.
 3. The **Architect** writes a plan and tickets. The Product Owner approves the plan if it matches your design. Otherwise it asks you.
 4. The **Project Manager** starts the tickets: those that need only quick tests side by side, those that need a simulator or the screen one at a time. The **Builder** has each one coded and tested on its own.
-5. The **Reviewer** checks each change, with up to five readers for one subject each and a script that scores the code. Last comes the full check. For an app divided into sides, a single change gets the tests of its own side, and the finished feature gets every test there is. After two failed tries the Architect decides what to do. If the next try fails too, you get a card.
+5. The **Reviewer** has each change checked: by up to five readers for one subject each, by a script that scores the code, and by a judge that tries to break it and gives the verdict. Last comes the full check. For an app divided into sides, a single change gets the tests of its own side, and the finished feature gets every test there is. How hard a ticket is, low, medium or high, decides how strong the models are that build and check it. One that fails moves up. After two failed tries the Architect decides what to do. If the next try fails too, you get a card.
 6. The finished feature goes onto the private copy. The **Monitor** checks it there, and you try it.
 7. You press 👍 **Ship it**. The **Release** bot puts it live, and the Monitor watches closely for 30 minutes.
 

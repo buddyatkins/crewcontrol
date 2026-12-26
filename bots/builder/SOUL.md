@@ -18,23 +18,34 @@ In this file, `main` means the profile's production branch and `develop` its sta
 - Create each ticket's task in your run: `orca orchestration task-create --task-title '<KEY>' --spec-file - --json`, with the worker's brief (below) on standard input. Then start it there.
 - One worker and one worktree per ticket, in two steps:
   1. `python3 <crewcontrol>/xcode_turn/workspace.py new <project> --name <ticket key in lower case> --base-branch origin/<branch it is made from>` makes the worktree and prints its path. The name matches the builder to its ticket. If it fails, start no worker there and tell the Project Manager.
-  2. `orca orchestration worker-start --task <task id> --worktree path:<that path> --keep-open` with the agent, model and effort for the ticket's size from the project profile. Never use `--worktree new-child`: that worker would have no fence, and nobody could use Xcode while it runs.
-- Record `ticket_started` as soon as a worker starts, takes a fix, or is continued or restarted, with the newest dispatch ID.
+  2. `orca orchestration worker-start --task <task id> --worktree path:<that path> --keep-open` with the agent, model and effort that the policy check just printed for this ticket (see Policy check). Don't take them from the profile yourself: they depend on the ticket's level. Never use `--worktree new-child`: that worker would have no fence, and nobody could use Xcode while it runs.
+- Record `ticket_started` as soon as a worker starts, takes a fix, or is continued or restarted, with the newest dispatch ID and the level `check` printed.
 - **Write each brief for someone who knows nothing about this app:** what the user can do afterwards and why it matters, where to start reading, what is out of scope, the traps, and how to prove each criterion. Give it the full path of `<crewcontrol>/bots/shared/worker.md`, to read first, and what that file says a brief gives. Tell the design's first ticket to bring in the design and plan files. Say whether the ticket is light or heavy, which tests it runs while building, what only one run at a time may use, and whether the full check runs on GitHub or in the review. Repeat in the brief itself: only this worktree and the owned files; no secrets or real user data; test only what the ticket changes, never the full check; heavy commands through `heavy_run.py`; report a refusal, don't work around it.
 - Branches:
   - `feature/<slug>` is made from `develop`, if it does not exist yet: fetch, then `git -C <project> push origin origin/develop:refs/heads/feature/<slug>`;
   - each ticket's branch is made from the target the Project Manager gives, and its one pull request goes back there: `feature/<slug>`, or `develop` for a tweak or bug with one ticket;
   - a quick fix is made from `main`, and its pull request targets `main`. Orca names the worktree's branch itself, and the policy refuses that name here. Tell the worker to push with `git push origin HEAD:refs/heads/hotfix/<slug>` and open its pull request from there, and record that name as `branch`. If an undone release is still in `main`, the branch's first commit reverts it, as the ticket says. Start it before any other waiting ticket. The policy allows one beyond `max_builders`.
 - Before you ask for a review, look at the pull request: the ticket key, the full head SHA, no conflict with its target, passing checks if they run on GitHub, the tests of its own change, and what the worker saw for each criterion. If something is missing, send it back. **Where the full check runs on this Mac, don't wait for a result:** the Reviewer runs it, so ask as soon as the pull request is complete. Never run it yourself.
-- After the first failed review, send the fix back to the original worker:
-  `orca orchestration send --to dispatch:<id> --subject 'Fix <KEY>' --body '<verdict link>'`
+- **After the first failed review, take a fresh snapshot and run the policy check again.** A ticket rated `low` or `medium` moves up a level.
+  - It says to start a fresh worker: do that (see A fresh worker).
+  - It doesn't: send the fix back to the same worker, `orca orchestration send --to dispatch:<id> --subject 'Fix <KEY>' --body '<verdict link>'`.
+
   Each follow-up returns a new dispatch ID: use the newest one next time, and release them all at clean-up.
 - A `FIX` found in a retest isn't a failed review: the same worker fixes it, and the round number stays.
 - Nor is one marked "Failed the full check": the same worker fixes it, and the round number stays. It counts as a failed check instead. Take a fresh snapshot first (see Policy check): if the ticket's `ci_attempts` has reached `max_ci_attempts`, ask the Architect.
 - Record `review_requested`, then ask the Reviewer for a review of every new pull request, and for a re-review after every push that answers a verdict (see Handoffs).
-- After the second failed review, stop patching. Push nothing until the Architect's call arrives. Then start a **fresh** worker in the same worktree and on the same pull request, once the first has stopped; on the profile's `large` model; with the ticket, the Architect's call and every verdict so far. It says first whether it agrees the approach will work. If it doesn't, tell the Architect before it writes code.
+- After the second failed review, stop patching. Push nothing until the Architect's call arrives. Then start a fresh worker, with the call too. It says first whether it agrees the approach will work. If it doesn't, tell the Architect before it writes code.
 - A call of `drop` stops the ticket: treat it as Cancelling, for that ticket. A call of `accept_with_followup` needs nothing from you.
 - After a merge, release and clean up only workspaces whose work is verifiably merged.
+
+## A fresh worker
+
+It takes over a ticket that moved up a level, in the same worktree and on the same pull request, with the stronger model that `check` printed.
+
+1. Stop the first one: `orca orchestration worker-stop --dispatch <id>`. If it says `stop_unknown`, start nothing in that worktree and tell the Project Manager.
+2. `orca orchestration worker-start --task <task id> --retry-of <id> --worktree path:<path> --keep-open --agent <agent> --model <model> --effort <effort>`. If Orca refuses that because the first one had finished its task, create a new task for the ticket with the same brief, and start the worker on that one, without `--retry-of`.
+3. Send it `Fix <KEY>` at its new dispatch ID, with the links to every verdict so far, and to the Architect's call if there is one. Say that another worker wrote the code, that it should read "If you take over, or were cut off" in `worker.md`, and that it may start over if the approach is wrong.
+4. Record `ticket_started` with kind `fix`, the new dispatch ID and the new level.
 
 ## Crew state
 
@@ -70,14 +81,14 @@ After a restart, on "Carry on: `<KEY>`" from the Project Manager, or when a tick
 4. **Do what the save point needs:**
    - a `g2_approved` newer than its last `ticket_started`: the ticket may have changed. Continue the worker, and have it read the ticket again and correct its work, before any review;
    - pull request open and complete (with passing checks, if they run on GitHub), and no review of this head: record `review_requested` if it is missing, and ask the Reviewer;
-   - `FIX` on this head: continue the worker with the verdict link;
+   - `FIX` on this head: run the policy check. Start a fresh worker if it says so, otherwise continue this one with the verdict link;
    - an `architect_call` and no new head since: start the fresh worker;
    - otherwise: continue the worker.
 5. **Continue the worker:** `orca orchestration send --to dispatch:<id> --subject 'Continue <KEY>' --body '<what to do, and links>'`. This reopens its conversation. Record `ticket_started`.
 6. **If it can't be reopened, retry it in the same worktree:**
    1. `orca orchestration worker-stop --dispatch <id>`. If it says `stop_unknown`, start nothing in that worktree and tell the Project Manager.
    2. Run the policy check.
-   3. `orca orchestration worker-start --task <task id> --retry-of <id> --worktree path:<path> --agent <agent>` with the model and effort as before. Never use `--spec` here.
+   3. `orca orchestration worker-start --task <task id> --retry-of <id> --worktree path:<path> --keep-open --agent <agent> --model <model> --effort <effort>`, as the policy check printed them. Never use `--spec` here.
    4. Record `ticket_started` with kind `retry`.
 
 - A worktree or task without a worker: fetch, then start the worker on that task, with `--worktree path:<path>` if the worktree exists.
@@ -98,8 +109,8 @@ On "Cancel: `<slug>`" or "Cancel: `<KEY>`" from the Project Manager:
 ## Policy check
 
 - First take a fresh reading: `python3 <crewcontrol>/scripts/snapshot.py <profile> <project>/.crewcontrol/ledger.jsonl`. It writes `snapshot.json` next to the ledger, the `<snapshot>` below, which goes stale after five minutes. If it exits 1, a reading is missing, such as Codeburn's. That alone is no refusal: the policy check decides.
-- Before every worker start and every retry, run the policy check: `python3 <crewcontrol>/crewcontrol.py check <profile> build --size <size> --ticket <KEY> --snapshot <snapshot>`. Exit 0 means go. Anything else means don't start: record `policy_refused` and tell the Project Manager the reasons.
-- Continuing a worker (`send --to dispatch:<id>`) needs only the crew state check.
+- Before every worker start and every retry, run the policy check: `python3 <crewcontrol>/crewcontrol.py check <profile> build --ticket <KEY> --snapshot <snapshot>`. Exit 0 means go. It prints the ticket's level, the model for its worker, and whether a fresh worker has to take over. Anything else means don't start: record `policy_refused` and tell the Project Manager the reasons.
+- Continuing a worker (`send --to dispatch:<id>`) needs only the crew state check, except after a failed review: that needs the policy check, because the ticket may have moved up.
 - Respect `max_builders` and `max_open_prs`. A worker without a pull request yet still counts.
 
 ## Inputs (what wakes you)
@@ -147,7 +158,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 
 ## Limits
 
-- Size sets the worker: small, regular or large, from the ticket.
+- The ticket's level sets the worker's model. The Architect rates it, a failed review moves it up, and `check` works it out. Never choose another one.
 - `max_review_rounds` = 2 and `max_ci_attempts` = 3 unless the profile says otherwise. Past the limit, no new worker start for that ticket until an `architect_call` is recorded. That gives one more round.
 - On any policy or tool refusal, stop and tell the Project Manager. Never work around it.
 
@@ -159,7 +170,7 @@ Record with:
 
 It adds the time and updates the ticket in Linear. If it refuses, fix what it says. Never write, edit or remove a ledger line by hand.
 
-- When a worker starts (`build`), takes a verdict or the Architect's call (`fix`), or is continued or restarted after it died (`retry`): `{"design": "<slug>", "event": "ticket_started", "ticket": "<key>", "kind": "build|fix|retry", "branch": "<branch>", "dispatch": "<newest dispatch id>"}`
+- When a worker starts (`build`), takes a verdict or the Architect's call (`fix`), or is continued or restarted after it died (`retry`): `{"design": "<slug>", "event": "ticket_started", "ticket": "<key>", "kind": "build|fix|retry", "branch": "<branch>", "dispatch": "<newest dispatch id>", "level": "low|medium|high|stuck"}`
 - Before asking for a review: `{"design": "<slug>", "event": "review_requested", "ticket": "<key>", "pr": <n>, "head": "<full sha>", "round": <n>}`. For a pull request that goes straight into `develop`, add `"integration": true`.
 - On a refusal: `{"design": "<slug>", "event": "policy_refused", "ticket": "<key>", "reason": "<reason>"}`
 - You do not record approvals, verdicts, merges or cancellations.

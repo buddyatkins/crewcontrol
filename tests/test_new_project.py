@@ -117,11 +117,12 @@ class NewProjectTest(unittest.TestCase):
     def test_without_codex_every_bot_runs_on_claude(self):
         self.set_up("--no-codex")
         text = self.profile.read_text()
-        self.assertIn('architect_critic = "claude sonnet high"   # independent critic', text)
+        self.assertIn('architect_critic = "claude claude-sonnet-5-6 high"   # independent critic', text)
         profile = crewcontrol.load_profile(self.profile)
         self.assertEqual({model.agent for model in profile.model_table().values()}, {"claude"})
-        for role in ("reader_correctness", "reader_security"):
-            self.assertNotEqual(profile.models["reviewer"], profile.models[role])
+        for level in crewcontrol.LEVELS:
+            for role in crewcontrol.READERS:
+                self.assertNotEqual(profile.model_for("judge", level).name, profile.model_for(role, level).name)
         self.assertNotEqual(profile.models["architect"], profile.models["architect_critic"])
         self.assertNotIn("still uses Codex", self.set_up("--no-codex")[1])
         # Every crew and role may start, with Codex unknown.

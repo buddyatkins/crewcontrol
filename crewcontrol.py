@@ -29,7 +29,10 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 CREWS = ("design", "plan", "manage", "build", "review", "release", "monitor")
-SIZES = ("small", "regular", "large")
+# How hard a ticket is (D-091). The Architect rates it with one of the first three. "stuck" is only for the extra round
+# after the Architect's call. Everything without a rating counts as "high".
+RATINGS = ("low", "medium", "high")
+LEVELS = (*RATINGS, "stuck")
 AGENTS = ("claude", "codex")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MERGERS = ("crew", "owner")
@@ -53,20 +56,41 @@ DEFAULT_MODELS = {
     "architect_critic": "codex gpt-6.2-astra high",
     "project_manager": "claude sonnet medium",
     "builder": "claude sonnet medium",
-    "reviewer": "claude claude-opus-5-6 high",
+    "reviewer": "claude claude-sonnet-5-6 medium",
+    "release": "claude claude-opus-5-6 medium",
+    "monitor": "claude sonnet medium",
+    "monitor_watcher": "claude sonnet low",
+}
+WORKER = "builder_worker"
+# The Reviewer's own workers: the judge gives the verdict (bots/reviewer/judge.md), and the read-only specialists each
+# have a guide in bots/reviewer/readers/.
+JUDGE = "judge"
+READERS = ("reader_correctness", "reader_tests", "reader_maintainability", "reader_design", "reader_security")
+LEVEL_ROLES = (WORKER, JUDGE, *READERS)     # their model depends on the ticket's level
+_HIGH = {
+    WORKER: "claude claude-opus-5-6 medium",
+    JUDGE: "claude claude-opus-5-6 high",
+    "reader_correctness": "codex gpt-6.3-astra high",
+    "reader_tests": "claude claude-sonnet-5-6 medium",
+    "reader_maintainability": "claude claude-sonnet-5-6 low",
+    "reader_design": "claude claude-sonnet-5-6 high",
+    "reader_security": "claude claude-sonnet-5-6 high",
+}
+_MEDIUM = {
+    WORKER: "claude claude-sonnet-5-6 high",
+    JUDGE: "claude claude-opus-5-6 medium",
     "reader_correctness": "codex gpt-6.3-astra medium",
     "reader_tests": "claude claude-sonnet-5-6 low",
     "reader_maintainability": "claude claude-sonnet-5-6 low",
     "reader_design": "claude claude-sonnet-5-6 medium",
     "reader_security": "claude claude-sonnet-5-6 medium",
-    "release": "claude claude-opus-5-6 medium",
-    "monitor": "claude sonnet medium",
-    "monitor_watcher": "claude sonnet low",
 }
-DEFAULT_WORKERS = {size: "claude claude-opus-5-6 medium" for size in SIZES}
-WORKER = "builder_worker"
-# The Reviewer's read-only specialists. Each has a guide in bots/reviewer/readers/.
-READERS = tuple(role for role in DEFAULT_MODELS if role.startswith("reader_"))
+DEFAULT_LEVELS = {
+    "low": _MEDIUM | {WORKER: "claude claude-sonnet-5-6 low", "reader_correctness": "claude claude-sonnet-5-6 medium"},
+    "medium": _MEDIUM,
+    "high": _HIGH,
+    "stuck": _HIGH | {WORKER: "claude claude-opus-5-6 high"},
+}
 
 # There while the Xcode lock is on (xcode_turn/switch.py, D-084). A Codex outside the fence would keep the seat closed.
 XCODE_LOCK = Path.home() / ".crewcontrol" / "xcode" / "on"
@@ -77,7 +101,7 @@ CREW_ROLES = {
     "plan": ("architect", "architect_critic"),
     "manage": ("project_manager", "product_owner"),
     "build": (WORKER, "builder"),
-    "review": ("reviewer", *READERS),
+    "review": ("reviewer", JUDGE, *READERS),
     "release": ("release",),
     "monitor": ("monitor", "monitor_watcher"),
 }
@@ -121,9 +145,9 @@ PROFILE_KEYS = {
     "spend": {"plan_usage_cap_percent", "stale_after_seconds"},
     "limits": {"max_builders", "max_open_prs", "max_review_rounds", "max_ci_attempts",
                "max_heavy_runs", "stall_minutes"},
-    "models": set(DEFAULT_MODELS) | {"builder_workers", "with_xcode_lock"},
+    "models": set(DEFAULT_MODELS) | {*LEVELS, "with_xcode_lock"},
     "models.with_xcode_lock": set(READERS),
-    "models.builder_workers": set(SIZES),
+    **{f"models.{level}": set(LEVEL_ROLES) for level in LEVELS},
     "merge": {"who_merges"},
     "branches": set(DEFAULT_BRANCHES),
     "release": set(DEFAULT_RELEASE),
@@ -209,7 +233,7 @@ class Profile:
     max_ci_attempts: int
     max_heavy_runs: int  # used by scripts/heavy_run.py, not by a decision here
     models: dict  # role -> Model
-    builder_workers: dict  # size -> Model
+    levels: dict  # level -> role -> Model, for LEVEL_ROLES
     who_merges: str
     branches: Branches = field(default_factory=Branches)
     releases_paused: bool = False
@@ -222,12 +246,12 @@ class Profile:
     quality: Quality = field(default_factory=Quality)
     linear: Linear | None = None  # None: tickets aren't shown in Linear
 
-    def model_for(self, role, size="regular"):
-        return self.builder_workers[size] if role == WORKER else self.models[role]
+    def model_for(self, role, level="high"):
+        return self.levels[level][role] if role in LEVEL_ROLES else self.models[role]
 
     def model_table(self):
         table = dict(self.models)
-        table |= {f"{WORKER}_{size}": model for size, model in self.builder_workers.items()}
+        table |= {f"{level}.{role}": model for level, models in self.levels.items() for role, model in models.items()}
         return table
 
 
@@ -326,7 +350,7 @@ def parse_model(value, where):
 
 def parse_profile(data, xcode_lock=False):
     """Validate a profile dict (from TOML) and return a Profile. Raises PolicyError.
-    xcode_lock: the readers in [models.with_xcode_lock] stand in for the usual ones."""
+    xcode_lock: the readers in [models.with_xcode_lock] stand in for those that run on Codex."""
     _table(data, "")
     for key in ("project", "paused", "crews", "spend", "limits"):
         if key not in data:
@@ -342,18 +366,25 @@ def parse_profile(data, xcode_lock=False):
     models_in = data.get("models", {})
     if isinstance(models_in, dict) and "reviewer_second" in models_in:
         raise PolicyError("models.reviewer_second is now five readers: delete that line from [models]. To choose their "
-                          f"models, set {', '.join(READERS)}, as in examples/profile.toml")
+                          f"models, set {', '.join(READERS)} for each level, as in examples/profile.toml")
+    old = sorted(set(models_in) & {"builder_workers", *READERS}) if isinstance(models_in, dict) else ()
+    if old:
+        raise PolicyError(f"models.{old[0]} now depends on the ticket's level: take {', '.join(old)} out of [models], set "
+                          "reviewer as in examples/profile.toml, and copy its sections [models.low] to [models.stuck]")
     models_in = _table(models_in, "models")
-    workers_in = _table(models_in.get("builder_workers", {}), "models.builder_workers")
     models = {role: parse_model(models_in.get(role, default), f"models.{role}")
               for role, default in DEFAULT_MODELS.items()}
-    workers = {size: parse_model(workers_in.get(size, DEFAULT_WORKERS[size]),
-                                 f"models.builder_workers.{size}") for size in SIZES}
+    levels = {}
+    for level, defaults in DEFAULT_LEVELS.items():
+        given = _table(models_in.get(level, {}), f"models.{level}")
+        levels[level] = {role: parse_model(given.get(role, default), f"models.{level}.{role}")
+                         for role, default in defaults.items()}
 
     stand_ins = {role: parse_model(value, f"models.with_xcode_lock.{role}") for role, value in
                  _table(models_in.get("with_xcode_lock", {}), "models.with_xcode_lock").items()}
-    if xcode_lock:
-        models |= stand_ins
+    if xcode_lock:      # it's only Codex that the lock keeps out
+        levels = {level: {role: stand_ins.get(role, model) if model.agent == "codex" else model
+                          for role, model in of_level.items()} for level, of_level in levels.items()}
 
     if isinstance(data["spend"], dict) and "monthly_cap_usd" in data["spend"]:
         raise PolicyError("The monthly dollar limit was dropped: delete monthly_cap_usd from [spend]")
@@ -369,7 +400,8 @@ def parse_profile(data, xcode_lock=False):
                 for agent, v in caps_in.items()}
     else:
         caps = {agent: _percent(caps_in, "spend.plan_usage_cap_percent") for agent in AGENTS}
-    for role, model in {**models, **{f"builder_workers.{s}": m for s, m in workers.items()}}.items():
+    for role, model in {**models, **{f"{level}.{role}": model for level, of_level in levels.items()
+                                     for role, model in of_level.items()}}.items():
         if model.agent not in caps:
             raise PolicyError(f"spend.plan_usage_cap_percent needs a {model.agent} limit "
                               f"(models.{role} uses {model.agent})")
@@ -456,7 +488,7 @@ def parse_profile(data, xcode_lock=False):
         quality=parse_quality(data.get("quality", {})),
         linear=linear,
         models=models,
-        builder_workers=workers,
+        levels=levels,
         who_merges=who,
         branches=branches,
         environments=environments,
@@ -490,6 +522,8 @@ class Ticket:
     cancelled: bool = False
     quick_fix: bool = False  # fixes a serious incident in the live app
     reopened: bool = False   # its idea is changing, and the new plan isn't approved yet
+    rating: str | None = None        # the Architect's, or what a review raised it to; None = not rated
+    worker_level: str | None = None  # the level its newest worker was started for
 
 
 @dataclass(frozen=True)
@@ -616,6 +650,8 @@ def parse_snapshot(data):
             cancelled=bool(_maybe(entry, "cancelled", _switch, f"{where}.cancelled")),
             quick_fix=bool(_maybe(entry, "quick_fix", _switch, f"{where}.quick_fix")),
             reopened=bool(_maybe(entry, "reopened", _switch, f"{where}.reopened")),
+            rating=_maybe(entry, "rating", _choice(RATINGS), f"{where}.rating"),
+            worker_level=_maybe(entry, "worker_level", _choice(LEVELS), f"{where}.worker_level"),
         )
 
     prs = {}
@@ -697,7 +733,6 @@ def load_snapshot(path):
 class StartRequest:
     crew: str
     role: str | None = None  # defaults to the crew's main role
-    size: str = "regular"
     ticket: str | None = None
 
 
@@ -817,9 +852,19 @@ def resolve_role(request):
     role = request.role or roles[0]
     if role not in roles:
         raise PolicyError(f"The {request.crew} crew can start {', '.join(roles)}, not '{role}'")
-    if request.size not in SIZES:
-        raise PolicyError(f"Size must be one of {', '.join(SIZES)}")
     return role
+
+
+def _rating(ticket):
+    return "high" if ticket is None or ticket.quick_fix or ticket.rating is None else ticket.rating
+
+
+def level_of(ticket):
+    """The level a ticket is on now (D-091): one up for each failed review, and "stuck" after the Architect's call.
+    Whatever has no ticket, such as a finished feature, is high."""
+    if ticket and ticket.architect_call_recorded:
+        return "stuck"
+    return RATINGS[min(RATINGS.index(_rating(ticket)) + (ticket.review_rounds or 0 if ticket else 0), len(RATINGS) - 1)]
 
 
 def _serious_incident(snapshot, stale):
@@ -835,10 +880,15 @@ CHANGING = "is on hold: the owner is changing the idea, and the new plan isn't a
 def evaluate_start(profile, snapshot, request, now):
     """May this worker start? Pure: same inputs, same answer."""
     role = resolve_role(request)
-    model = profile.model_for(role, request.size)
+    ticket = snapshot.tickets.get(request.ticket)
+    level = level_of(ticket)
+    model = profile.model_for(role, level)
     details = {"project": profile.project, "crew": request.crew, "role": role, "model": str(model)}
-    if role == WORKER:
-        details["size"] = request.size
+    if role in LEVEL_ROLES:
+        details["level"] = level
+    if role == WORKER and ticket and level != (ticket.worker_level or _rating(ticket)):
+        details["fresh_worker"] = True
+        details["note"] = f"It moved up to {level}: start a fresh worker, not the one that had it"
     if request.ticket:
         details["ticket"] = request.ticket
 
@@ -868,9 +918,10 @@ def evaluate_start(profile, snapshot, request, now):
         reasons.append("The crew is wrapping up, so nothing new starts")
     if not incident:
         reasons += _plan_reasons(profile, snapshot, model.agent)
-    ticket = snapshot.tickets.get(request.ticket)
     if ticket and ticket.reopened and role in (WORKER, "release") and not incident:
         reasons.append(f"Ticket {request.ticket} {CHANGING}")
+    if role in LEVEL_ROLES and role != WORKER and request.ticket and ticket is None:
+        reasons.append(f"There's no record of ticket {request.ticket} in the latest status reading")
     if role == WORKER:
         # A worker fixing a ticket that already has an open pull request adds
         # neither a builder without a PR nor a new PR, so capacity doesn't apply.
@@ -1143,8 +1194,8 @@ def build_parser():
     check.add_argument("profile")
     check.add_argument("crew", choices=CREWS)
     check.add_argument("--role", help="role to start (default: the crew's main role)")
-    check.add_argument("--size", choices=SIZES, default="regular", help="ticket size (build)")
-    check.add_argument("--ticket", help="ticket key; a build worker needs one")
+    check.add_argument("--ticket", help="ticket key; it gives the level. A build worker needs one, and so does the "
+                                        "judge or a reader on a ticket")
 
     merge = sub.add_parser("merge", parents=[reading, output], help="may this pull request merge?")
     merge.add_argument("profile")
@@ -1218,12 +1269,12 @@ def _run(args):
     now = parse_time(args.now, "--now") if args.now else datetime.now(timezone.utc)
     snapshot = load_snapshot(args.snapshot)
     if args.command == "check":
-        request = StartRequest(args.crew, args.role, args.size, args.ticket)
+        request = StartRequest(args.crew, args.role, args.ticket)
         decision = evaluate(profile, snapshot, request, now)
         d = decision.details
-        size = f", {d['size']}" if "size" in d else ""
+        level = f", {d['level']}" if "level" in d else ""
         ticket = f" for {d['ticket']}" if "ticket" in d else ""
-        headline = f"{profile.project} {args.crew} crew, {d['role']}{size}{ticket} ({d['model']})"
+        headline = f"{profile.project} {args.crew} crew, {d['role']}{level}{ticket} ({d['model']})"
     else:
         decision = evaluate(profile, snapshot, MergeRequest(args.pr), now)
         d = decision.details
