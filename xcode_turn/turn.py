@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A turn in Xcode: pictures of a page, and trying it in a simulator, with the seat (D-081).
 
-    turn.py start <settings.toml> [--line check|fix|screen]     waits for the seat, and prints the turn's number
+    turn.py start <settings.toml> [--line check|fix|screen] [--profile <profile> --ticket <KEY> | --feature <slug>]
+                                                                waits for the seat, and prints the turn's number
     turn.py picture <turn> <file.swift> --device <name> [--preview <n>] [--variant <group>=<name>]
     turn.py try <turn> run [--device <simulator>] [-- <launch argument>...]     starts the app in a simulator
     turn.py try <turn> do "<command>"               such as "t 100 200" for a tap. Without one, it only looks
@@ -41,6 +42,7 @@ import build_helper  # noqa: E402
 import door  # noqa: E402
 import heavy_run  # noqa: E402
 import seat  # noqa: E402
+import xcode_mark  # noqa: E402
 from helper_client import Helper, HelperError, SeatTaken  # noqa: E402
 
 LONGEST, QUIET, FORGOTTEN = 30 * 60, 10 * 60, 30 * 60       # seconds
@@ -98,16 +100,17 @@ class Turn:
 
     def log(self, what, **more):
         with open(self.copy.folder / "turns.jsonl", "a") as file:
-            file.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "what": what,
+            file.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "by": "turn", "what": what,
                                    **more}) + "\n")
 
-    def begin(self, line, stopped, tell):
+    def begin(self, line, stopped, tell, **whose):
         """Wait for the seat, make sure nothing is left of the turn before, and connect. False when stopped."""
         def take():
             try:
                 return Helper(self.copy.helper)
             except SeatTaken:
                 return None
+        asked = time.monotonic()
         self.helper = seat.wait_for(self.copy.folder, line, take, stopped, tell)
         if not self.helper:
             return False
@@ -115,7 +118,7 @@ class Turn:
         seat.clean(self.copy.folder, self.folders, tell)
         self.watch = seat.Watch(self.copy.folder, [os.getpid()], self.folders, knows=True)
         threading.Thread(target=self.keep_looking, daemon=True).start()
-        self.log("started", waited=line)
+        self.log("started", waited=line, seconds=round(self.started - asked, 1), **whose)
         self.apple(lambda: self.helper.ask("connect", CONNECT))
         self.apple(lambda: self.helper.ask("open", OPEN))
         return True
@@ -368,7 +371,7 @@ class Turn:
         self.log("over", why=why, left=left)
 
 
-def keep(settings, line):
+def keep(settings, line, whose="{}"):
     """The program behind a turn. Its first lines go to whoever started it, and end with the number or an error."""
     stopped = []
     for number in STOP:
@@ -380,7 +383,7 @@ def keep(settings, line):
     copy, table = load(settings)
     turn, why, listening = Turn(copy, table), "it was stopped", None
     try:
-        if not turn.begin(line, stopped, tell):
+        if not turn.begin(line, stopped, tell, **json.loads(whose)):
             return 143
         address = copy.folder / "turn.sock"
         address.unlink(missing_ok=True)         # only whoever has the seat gets here
@@ -408,11 +411,16 @@ def keep(settings, line):
 
 # the commands
 
-def start(settings, line):
+def start(settings, line, profile=None, ticket=None, feature=None):
     """Starts the keeper, in a session of its own, and waits with it until it has the seat."""
     copy, _ = load(settings)
+    why = xcode_mark.refusal(profile, ticket, feature, copy.folder)
+    if why:
+        print(json.dumps({"refused": f"no seat for Xcode: {why}"}))
+        return 2
     with open(copy.folder / "keeper.log", "a") as log:      # not the caller's: the keeper and the helper outlive it
-        keeper = subprocess.Popen([*KEEPER, "keep", str(Path(settings).resolve()), line], stdin=subprocess.DEVNULL,
+        keeper = subprocess.Popen([*KEEPER, "keep", str(Path(settings).resolve()), line,
+                                   json.dumps({"ticket": ticket, "feature": feature})], stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=log, text=True, start_new_session=True)
 
     def leave(number, _frame):
@@ -448,13 +456,16 @@ def main(argv=None):
         return door.ask("turn.py", argv)
     door.follow_the_door()
     if argv[:1] == ["keep"]:
-        return keep(argv[1], argv[2])
+        return keep(*argv[1:])
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--folder", type=Path, default=seat.FOLDER, help=argparse.SUPPRESS)
     commands = parser.add_subparsers(dest="command", required=True)
     one = commands.add_parser("start")
     one.add_argument("settings")
     one.add_argument("--line", choices=seat.KINDS, default="screen")
+    one.add_argument("--profile", help="the app's profile, to look the ticket up")
+    one.add_argument("--ticket", help="the ticket that needs Xcode")
+    one.add_argument("--feature", help="or the whole feature that is reviewed")
     one = commands.add_parser("picture")
     one.add_argument("turn")
     one.add_argument("file")
@@ -471,7 +482,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "start":
         try:
-            return start(args.settings, args.line)
+            return start(args.settings, args.line, args.profile, args.ticket, args.feature)
         except build_helper.SettingsError as error:
             print(json.dumps({"refused": str(error)}))
             return 2

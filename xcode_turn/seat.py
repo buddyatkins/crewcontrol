@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -48,6 +49,13 @@ def path_of(folder):
 def switched_on(folder=FOLDER):
     """Whether runs without the seat are refused an app build. Off until the crew works this way (D-081)."""
     return (Path(folder) / "on").exists()
+
+
+def record(folder, by, what, **more):
+    """One line in the seat's own record, for the numbers of a trial. It never stops a run."""
+    line = {"at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "by": by, "what": what, **more}
+    with contextlib.suppress(OSError), open(Path(folder) / "turns.jsonl", "a") as file:
+        file.write(json.dumps(line) + "\n")
 
 
 def is_the_seat(file, folder):

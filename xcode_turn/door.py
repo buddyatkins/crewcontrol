@@ -114,7 +114,7 @@ def understood(line):
     if not isinstance(given, dict) or not all(isinstance(value, str) for value in given.values()):
         raise ValueError("the variables are names with text")
     options = arguments[:arguments.index("--")] if "--" in arguments else arguments
-    if script == "heavy_run.py" and any(word.startswith("--s") for word in options):
+    if script in ("heavy_run.py", "local_checks.py") and any(word.startswith("--s") for word in options):
         raise ValueError("another place for the seat or the queue isn't possible here")     # those are for tests
     if script == "turn.py" and arguments[:1] == ["keep"]:
         raise ValueError("a turn starts with `start`")

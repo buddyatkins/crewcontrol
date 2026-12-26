@@ -16,6 +16,7 @@ be seen for Xcode's own tests. The app's full check in local_checks.py arranges 
 --xcode is for an app build, a simulator or the Mac app. It takes the seat, the one place for Xcode on
 this whole Mac, and everything --exclusive does. --line says who goes first when several wait: check
 for one that a merge waits for, fix for a fix, and screen for the rest. Not in use yet (D-081).
+--ticket or --feature says what it is for: the seat asks the ledger whether that work needs Xcode.
 --alone waits until no other heavy run is left and the computer has calmed down,
 for up to 10 minutes. The last line says how busy the computer was, because a
 test that fails on an overloaded one says little about the code.
@@ -94,16 +95,30 @@ def say(what):
     print(what, file=sys.stderr, flush=True)
 
 
+def given_seat(args):
+    """The seat that the caller holds and hands on, None without one, and False when it isn't the seat."""
+    if args.seat_fd is None:
+        return None
+    try:
+        file = os.fdopen(args.seat_fd, "a")
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return file if seat_module().is_the_seat(file, args.seat_dir) else False
+
+
 def take_turn(args, profile, stopped):
     """Every lock this run needs, or None when stopped. The seat always comes first, then the app's lock and
     the slots in order, so two runs can't wait for each other."""
     held, count = [], profile.max_heavy_runs
     if args.xcode:
-        seat = seat_module()
+        seat, asked = seat_module(), time.monotonic()
         held.append(seat.wait_for(args.seat_dir, args.line, lambda: seat.take(args.seat_dir, "a run in the queue"),
                                   stopped, say))
         if held[-1] is None:
             return None
+        seat.record(args.seat_dir, "queue", "started", ticket=args.ticket, feature=args.feature,
+                    seconds=round(time.monotonic() - asked, 1))
         seat.clean(args.seat_dir, say=lambda what: say(f"heavy_run: {what}"))
     wanted = [(lambda: take_slot(args.slots_dir, count), f"{count} heavy runs are already going on this computer")]
     if args.alone:
@@ -190,6 +205,7 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False):
                 pass
             loads.append(os.getloadavg()[0])
             for what, gone in watch.look() if watch and code is None else []:
+                seat_module().record(watch.folder, "queue", "somebody else used Xcode", who=what, stopped=gone)
                 say(f"heavy_run: somebody else used Xcode: {what}. {'Stopped' if gone else 'Only reported'}")
             rows = started_by(child.pid, processes()) if (watched or strict) and code is None else []
             why = (not_allowed(rows, exclusive) if watched else None) or (without_seat(rows) if strict else None)
@@ -224,7 +240,10 @@ def main(argv=None):
     parser.add_argument("--alone", action="store_true", help="wait until nothing else heavy runs")
     parser.add_argument("--xcode", action="store_true", help="it builds the app, or uses a simulator or the Mac app")
     parser.add_argument("--line", choices=("check", "fix", "screen"), default="screen", help="who goes first for Xcode")
+    parser.add_argument("--ticket", help="the ticket that needs Xcode")
+    parser.add_argument("--feature", help="or the whole feature that is reviewed")
     parser.add_argument("--seat-dir", type=Path, default=SEAT_DIR, help=argparse.SUPPRESS)
+    parser.add_argument("--seat-fd", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--slots-dir", type=Path, default=SLOTS_DIR, help=argparse.SUPPRESS)
     parser.add_argument("--busy", type=float, default=BUSY, help=argparse.SUPPRESS)
     parser.add_argument("--settle", type=float, default=SETTLE, help=argparse.SUPPRESS)
@@ -239,6 +258,16 @@ def main(argv=None):
         print(f"error: {error}", file=sys.stderr)
         return 2
 
+    if args.xcode and (args.ticket or args.feature or (args.seat_dir / "marks").exists()):
+        import xcode_mark
+        why = xcode_mark.refusal(args.profile, args.ticket, args.feature, args.seat_dir)
+        if why:
+            print(f"error: no seat for Xcode: {why}", file=sys.stderr)
+            return 2
+    given = given_seat(args)
+    if given is False:
+        print("error: that isn't the seat for Xcode", file=sys.stderr)
+        return 2
     stopped = []
     for number in STOP:
         signal.signal(number, lambda number, _frame: stopped.append(number))
@@ -253,10 +282,10 @@ def main(argv=None):
         return 128 + stopped[0]
     loads = []
     seat = seat_module() if args.xcode else None
-    watch = seat.Watch(args.seat_dir, []) if seat else None
+    watch = seat_module().Watch(args.seat_dir, []) if seat or given else None
     try:
         code = run(args.command, stopped, loads, args.exclusive, watch,
-                   not seat and (from_door or (args.seat_dir / "on").exists()))
+                   not watch and (from_door or (args.seat_dir / "on").exists()))
     except OSError as error:
         print(f"error: can't run {args.command[0]} ({error.strerror})", file=sys.stderr)
         return 127
@@ -266,6 +295,7 @@ def main(argv=None):
                 seat.clean(args.seat_dir, say=lambda what: say(f"heavy_run: {what}"))
             except seat.NotClean as error:      # the next one looks again, and isn't let in before it's gone
                 say(f"heavy_run: {error}")
+            seat.record(args.seat_dir, "queue", "over", ticket=args.ticket, feature=args.feature)
     most = max(loads, default=0)
     said = OVERLOADED if code and most >= args.busy else "heavy_run: done"
     print(f"{said} (highest load {most:.0f}, {CORES} cores)", file=sys.stderr, flush=True)
