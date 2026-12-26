@@ -1280,7 +1280,7 @@ Watch: the design reader found six of 39 must-fix problems that no other reader 
 
 Affects: `crewcontrol.py`, `examples/profile.toml`, the Reviewer's soul, `bots/reviewer/readers.md`, `templates/verdict.md`, design.md, design.html, SETUP.md. Changes D-073.
 
-### D-087 · The crew's helper is signed, so Apple's approval lasts, and the owner knows what that costs
+### D-089 · The crew's helper is signed, so Apple's approval lasts, and the owner knows what that costs
 Accepted, built and not tried with the real key · 2026-12-26 · owner
 
 Apple's service lets an unsigned program in for 24 hours at most. So the owner would have had to approve the crew's helper (D-081) again every day, and pictures would have stopped whenever that was forgotten. The owner was told plainly that a signed approval protects less, and chose it: "Sign it anyway".

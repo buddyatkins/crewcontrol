@@ -14,7 +14,7 @@ The last one only when an older permission still counts, because Apple's service
 Then it checks, without the password, that the approval also holds after Apple's service was restarted, and that it really
 lasts for another 24 hours. Both permissions end by themselves then.
 
-This is for the unsigned helper. A signed one has sign_helper.py (D-087).
+This is for the unsigned helper. A signed one has sign_helper.py (D-089).
 """
 
 import json
@@ -227,7 +227,7 @@ def allow_folder(copy, lasting=False):
 
 def renew(helper, copy, team=None):
     """The helper's own approval: lasting for a signed one, else for another 24 hours. Apple's service asks only when none
-    counts, so an older one goes first. Without that this looked done and wasn't (D-087)."""
+    counts, so an older one goes first. Without that this looked done and wasn't (D-089)."""
     lasting = bool(team)
     old = of_the_helper(status(), copy, team)
     if old and not good(old, lasting):

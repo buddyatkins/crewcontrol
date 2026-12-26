@@ -4,7 +4,7 @@ Newest first. Each entry names the decisions it applies.
 
 ## 2026-12-26 · Apple's approval for the crew's helper can last
 
-- One command signs the helper with the owner's developer certificate, puts it in, and has Apple's service allow it and the crew's copy of the app without an end date. If anything fails, it puts the helper from before back. Nothing changes until the owner runs it (D-087).
+- One command signs the helper with the owner's developer certificate, puts it in, and has Apple's service allow it and the crew's copy of the app without an end date. If anything fails, it puts the helper from before back. Nothing changes until the owner runs it (D-089).
 - **It protects less than the daily approval.** Another program signed the same way would be let in too. `--back` returns to the strict way.
 - The command for the unsigned helper now really renews an approval that still counts. Before, it said it was done and had renewed nothing.
 

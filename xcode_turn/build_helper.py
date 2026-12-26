@@ -7,7 +7,7 @@ Compiles helper.swift together with this Mac's own fixed values, checks that a s
 exactly the same file, and prints its fingerprint. Apple's approval belongs to that fingerprint and that
 place, so an existing file is only replaced with --replace.
 
-A helper that the owner signed (sign_helper.py, D-087) has another fingerprint than the build it was made of. Both are
+A helper that the owner signed (sign_helper.py, D-089) has another fingerprint than the build it was made of. Both are
 written down beside it, in signed.json, and nothing about the owner is.
 
 It's a small Swift program, not an app build, and it starts nothing.
@@ -146,7 +146,7 @@ def record(copy):
 
 
 def problem(copy):
-    """Why this helper may not be used, or None. Looked at before every turn (D-087). Apple's approval of a signed helper
+    """Why this helper may not be used, or None. Looked at before every turn (D-089). Apple's approval of a signed helper
     says nothing about its content, so this does. An unsigned one that was changed isn't approved any more anyway."""
     try:
         said = record(copy)

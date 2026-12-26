@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The owner's command: sign the crew's helper, so that Apple's approval for it lasts (D-087).
+"""The owner's command: sign the crew's helper, so that Apple's approval for it lasts (D-089).
 
     python3 xcode_turn/sign_helper.py <settings.toml>             sign it, put it in, allow it and its folder for good, check
     python3 xcode_turn/sign_helper.py <settings.toml> --back      back to strict: the unsigned helper, for 24 hours
