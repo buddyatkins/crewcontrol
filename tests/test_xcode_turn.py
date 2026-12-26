@@ -260,6 +260,8 @@ class ATurn(unittest.TestCase):
             os.kill(pid, signal.SIGKILL)
             self.assertTrue(self.free())
             self.assertIn("refused", self.turn("picture", number, "Page.swift", "--device", "iphone"))
+            if victim == "helper":      # without the seat, it leaves the cleaning to the next one
+                self.assertTrue(until(lambda: "next turn cleans up" in str(json.loads(self.lines("turns.jsonl")[-1]).get("left"))))
 
     def test_a_turn_can_be_ended_in_the_middle_of_a_picture(self):
         number = self.start()

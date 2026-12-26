@@ -166,6 +166,15 @@ class Seat(WithSeat):
 
 
 class Clean(Programs):
+    def test_sees_a_program_with_a_space_in_its_name(self):
+        """Apple's service has one, and the clean-up has to find it."""
+        path = self.tools / "Some Service"
+        if not path.exists():
+            subprocess.run(["cc", "-o", str(path), str(self.tools / "main.c")], check=True)
+        child = subprocess.Popen([str(path), "one", "two  three"])
+        self.addCleanup(self.end, child)
+        self.assertTrue(until(lambda: (child.pid, os.getpid(), "Some Service", f"{path} one two  three") in heavy_run.processes()))
+
     def test_nobody_gets_in_before_the_leftovers_are_gone(self):
         left, stubborn = self.orphan("build"), self.orphan("stubborn")
         said = []
@@ -196,7 +205,7 @@ class Clean(Programs):
         def table():
             return [(1, 0, "launchd", "launchd")] + [
                 (50 + n, 1, "launchd_sim", f"launchd_sim /Users/x/Library/Developer/CoreSimulator/Devices/{device}/data/x")
-                for n, device in enumerate(sorted(on))] + [(90, 1, seat.SERVICE, "x")] * service
+                for n, device in enumerate(sorted(on))] + [(os.getppid(), 1, seat.SERVICE, "x")] * service
 
         def xcrun(*command, **_):
             nonlocal service

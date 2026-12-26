@@ -150,8 +150,9 @@ def processes():
                               errors="replace", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return []
-    lines = [line.split(None, 3) for line in done.stdout.splitlines()]
-    return [(int(line[0]), int(line[1]), line[2], line[3]) for line in lines if len(line) == 4]
+    # The program's name has 16 columns, because it can have spaces in it, as "Xcode Service" does.
+    lines = [re.match(r"\s*(\d+)\s+(\d+) (.{16}) (.+)", line) for line in done.stdout.splitlines()]
+    return [(int(line[1]), int(line[2]), line[3].strip(), line[4]) for line in lines if line]
 
 
 def started_by(root, table):

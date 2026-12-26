@@ -124,7 +124,7 @@ class Turn:
         return True
 
     def keep_looking(self):
-        while not self.ending.wait(seat.EVERY):
+        while not self.ending.wait(seat.EVERY) and self.helper.process.poll() is None:
             try:
                 for what, gone in self.watch.look():
                     self.log("somebody else used Xcode", who=what, stopped=gone)
@@ -362,11 +362,13 @@ class Turn:
                 self.helper.tool("XcodeCloseWorkspace", 30)
         with suppress(HelperError, OSError):
             self.helper.ask("disconnect", 20)
-        left = None
-        try:
-            seat.clean(self.copy.folder, self.folders)
-        except seat.NotClean as error:
-            left = str(error)       # the next one isn't let in before it's gone
+        left = "the helper was killed, so the next turn cleans up"
+        if self.helper.process.poll() is None:      # without the seat, this could hit somebody else's turn
+            try:
+                seat.clean(self.copy.folder, self.folders)
+                left = None
+            except seat.NotClean as error:
+                left = str(error)       # the next one isn't let in before it's gone
         self.helper.close()
         self.log("over", why=why, left=left)
 
