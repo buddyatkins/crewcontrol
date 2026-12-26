@@ -51,7 +51,7 @@ WITHOUT_SEAT = "without the seat"       # local_checks.py looks for it
 BUSY = 8 * CORES        # load average from which a failed test may be the computer's fault
 CALM = 2 * CORES        # what --alone waits for
 SETTLE = 600            # seconds, at most
-# A simulator's start (D-090). It takes most of the computer for about 40 seconds. All in seconds, but for the cores.
+# A simulator's start (D-091). It takes most of the computer for about 40 seconds. All in seconds, but for the cores.
 START_WAIT = 480        # for the runs that are going on, at most. A check of one side usually takes less
 GATE_WAIT = 600         # for a start, at most, by everybody else
 START_LONGEST = 600     # until a simulator comes on, such as when its tests are built first. Then others may begin

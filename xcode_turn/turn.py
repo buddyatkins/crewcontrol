@@ -24,7 +24,7 @@ service has read the project. When the app has to be built from nothing, it's bu
 previews starts after that. A first build that fails is tried once more, and the answer says so (`second_try`).
 
 Two simulators never start at once, and each starts only on a calm Mac. It first waits up to 8 minutes for the other heavy
-runs of the queue, and none begins until it has settled (D-090). If one is still going on after that, the answer says so
+runs of the queue, and none begins until it has settled (D-091). If one is still going on after that, the answer says so
 (`beside`). Those of the previews may stay on together. The one the app is tried in runs without the others: the turn
 switches those off that it started itself, and no others.
 

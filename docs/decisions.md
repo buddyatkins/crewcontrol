@@ -1341,7 +1341,7 @@ Rejected:
 
 Affects: `xcode_turn/sign_helper.py`, `approve.py`, `build_helper.py`, `turn.py`, `seat.py`, `short_test.py`. Changes D-081.
 
-### D-090 · A simulator that starts has the queue to itself
+### D-091 · A simulator that starts has the queue to itself
 Accepted, built and not seen in real use yet · 2026-12-26 · owner
 
 While a simulator starts, until it has settled, no other heavy run of the queue begins. And the start waits until the runs that are going on have ended.
