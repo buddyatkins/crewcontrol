@@ -34,27 +34,31 @@ A_START = heavy_run.CORES       # what a run that just began will add to the loa
 PUT_OFF = 15 * 60       # seconds a builder is put off, at most. Then it waits in line like a review, ahead of who asked later
 LOAD_WAIT = 10 * 60     # seconds that anybody else waits for the load, at most
 IN_VAIN = 30 * 60       # for so long after somebody waited for the load in vain ...
-SHORTLY = 2 * 60        # ... the others wait only this long for it
-APART = 60              # seconds between two starts while the load is too high
+SHORTLY = 2 * 60        # ... the others wait only this long for it. So does whoever holds a lock that others may wait for
+APART = 60              # seconds between two starts while the load is too high ...
+APART_WAIT = 3 * 60     # ... but nobody waits longer than this for that
 TINY = 10               # seconds. A test that takes less needs no answer
 URGENT = 4 * 60 * 60    # seconds until an urgent ticket is an ordinary one again
 FORGOTTEN = 4 * 60 * 60     # seconds after which nobody comes back for a test that was put off
 ASLEEP = 30             # seconds without a sign from somebody in the line. Then the next one may go
 LOG, LOG_SIZE = "answers.jsonl", 4_000_000
+BEGAN = "began"         # the folder with the time of the last start in each place. heavy_run.py writes it
 SWITCH, PRESSING, VAIN = "room-on", "urgent.json", "waited-in-vain"
-FIRST, NORMAL, LATER = 0, 1, 2      # a review is NORMAL, and a builder that waits is LATER
+# Who goes first in a line. A step of a check that is under way comes before everybody: it may hold what others wait for.
+# What is urgent or has waited for long is FIRST, a review NORMAL, and a builder that waits LATER.
+UNDER_WAY, FIRST, NORMAL, LATER = 0, 1, 2, 3
 
 
 def is_on(folder):
-    return (Path(folder) / SWITCH).exists()
+    try:
+        return (Path(folder) / SWITCH).exists()
+    except OSError:         # before Python 3.13, a folder that can't be read is an error here
+        return False
 
 
 def load():
     """How busy the computer is, or None where nobody can tell."""
-    try:
-        return os.getloadavg()[0]
-    except OSError:
-        return None
+    return heavy_run.load()
 
 
 def age(path):
@@ -67,8 +71,8 @@ def age(path):
 
 
 def starts(folder):
-    """How long ago each place in the queue was last taken."""
-    return [one for one in map(age, Path(folder).glob("slot-*.lock")) if one is not None]
+    """How long ago the last run began in each place of the queue."""
+    return [one for one in map(age, (Path(folder) / BEGAN).glob("*")) if one is not None]
 
 
 def expected(folder, now=None):
@@ -144,7 +148,7 @@ class Line:
         def order(name):
             rank, asked = map(int, name.split("-")[:2])
             asked = min(asked / 1000, now)
-            return (FIRST if now - asked >= PUT_OFF else rank, asked, name)
+            return (min(rank, FIRST) if now - asked >= PUT_OFF else rank, asked, name)
 
         now, living = time.time(), []
         for path in self.folder.glob("*-*-*-*.wait"):
@@ -211,6 +215,9 @@ class Asking:
         self.urgent = is_pressing(folder, self.who, ticket)
         self.waits = wait or self.review or self.urgent
         self.began = self.asked = time.time()
+        self.on = is_on(folder)     # now, because it may be switched while this runs
+        self.run = f"{os.getpid()}-{time.time_ns() % 10 ** 9}"      # so that its lines in the log can be told apart
+        self.apart = None           # since when it only waits for the last start to be a minute ago
         self.holds = False          # it has the seat for Xcode or the app's lock, so others may wait for it
         self.note, self.told, self.took_to_start = None, set(), None
         if not self.review:
@@ -238,7 +245,9 @@ class Asking:
         return self.waited() >= PUT_OFF
 
     def rank(self):
-        if self.urgent or self.carries_on:
+        if self.carries_on:
+            return UNDER_WAY
+        if self.urgent:
             return FIRST
         return NORMAL if self.review or self.holds else LATER
 
@@ -255,14 +264,16 @@ class Asking:
         if soon < FULL:
             return None
         lately = age(vain)
-        patience = LOAD_WAIT if self.review or self.urgent or self.holds else PUT_OFF
-        if lately is not None and lately < IN_VAIN:
+        patience = LOAD_WAIT if self.review or self.urgent else PUT_OFF
+        if self.holds or lately is not None and lately < IN_VAIN:
             patience = SHORTLY
         if self.waited() < patience:
             return f"the load is {now:.0f}, and nothing new starts above {FULL}" if now >= FULL else \
                 f"another run has just begun, and the load is {now:.0f}"
         if any(one < APART for one in starts(self.folder)):
-            return "the load is too high, and another run has just begun"
+            self.apart = self.apart or time.time()
+            if time.time() - self.apart < APART_WAIT:
+                return "the load is too high, and another run has just begun"
         if now >= FULL:
             with contextlib.suppress(OSError):
                 vain.touch()
@@ -312,7 +323,26 @@ class Asking:
     def log(self, answer, **more):
         now = load()
         record(self.folder, who=self.who, kind=self.kind, urgent=self.urgent, load=None if now is None else round(now, 1),
-               answer=answer, waited=round(self.waited()) if self.took_to_start is None else self.took_to_start, on=is_on(self.folder), **more)
+               answer=answer, waited=round(self.waited()) if self.took_to_start is None else self.took_to_start, on=self.on,
+               carries_on=self.carries_on, run=self.run, **more)
+
+
+def wait_for_the_load(asking, stopped):
+    """Before a run takes the seat for Xcode or the app's lock, so that others can use them meanwhile. It already stands in
+    the line for a place, where a builder sees that somebody is ahead."""
+    try:
+        if not asking.too_busy():
+            return
+        with Line(asking.folder / "line", asking.rank(), asking.asked, asking.tell) as line:
+            def calm():
+                line()
+                why = asking.too_busy()
+                if why:
+                    asking.say_once(f"Waiting: {why}")
+                return not why
+            heavy_run.wait_for(calm, None, stopped)
+    except Exception as error:
+        asking.say_once(f"heavy_run: can't tell how busy this computer is ({type(error).__name__}), so this doesn't wait for it")
 
 
 class Turn:

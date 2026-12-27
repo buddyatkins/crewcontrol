@@ -116,6 +116,14 @@ def wait_for(ready, why, stopped, seconds=None):
     return None
 
 
+def load():
+    """How busy this computer is, or None where nobody can tell."""
+    try:
+        return os.getloadavg()[0]
+    except OSError:
+        return None
+
+
 def taken(path):
     """Whether somebody has this lock. Two that look at the same moment don't disturb each other."""
     try:
@@ -173,8 +181,10 @@ class Place:
             self.last = None
         if len(self.held) == wanted:
             for one in self.held:
-                with contextlib.suppress(OSError):
-                    os.utime(one.name)      # room.py reads from it when this began
+                with contextlib.suppress(OSError):      # room.py reads from it when this began. Only a real start counts
+                    began = self.slots_dir / "began" / Path(one.name).stem
+                    began.parent.mkdir(exist_ok=True)
+                    began.touch()
             return self.held
         self.why = f"{self.count} heavy runs are already going on" if not self.alone else "other heavy runs are going on"
         self.say_once("Waiting: this one runs alone, once the other heavy runs are done" if self.alone else
@@ -402,8 +412,10 @@ def take_seat(args, asking, stopped):
 
     def ask(line, stopped):
         return seat.wait_for(args.seat_dir, line, lambda: seat.take(args.seat_dir, "a run in the queue"), stopped, say)
+    if asking and asking.urgent:
+        return ask(seat.URGENT, stopped)
     if asking and args.line != "check":
-        found = None if asking.review or asking.urgent or asking.due() else ask(args.line, Sooner(stopped, asking.due))
+        found = None if asking.review or asking.due() else ask(args.line, Sooner(stopped, asking.due))
         return found or (None if stopped else ask("check", stopped))
     return ask(args.line, stopped)
 
@@ -441,6 +453,7 @@ def take_turn(args, profile, stopped):
     if gate and args.exclusive:
         try:
             before_the_locks(args, gate, lock, stopped)
+            room_module().wait_for_the_load(gate, stopped)
         except Exception as error:
             if type(error).__name__ == "NotNow":
                 asking.log("not now")
@@ -464,7 +477,7 @@ def take_turn(args, profile, stopped):
     place, slots = Place(args.slots_dir, count, args.alone, tell=say), None
     try:
         if gate:
-            gate.holds = args.exclusive
+            gate.holds = args.exclusive or args.holds
             room = room_module()
             with room.Line(args.slots_dir / "line", gate.rank(), gate.asked, say) as line:
                 slots = wait_for(room.Turn(gate, place, line, args.alone), None, stopped)
@@ -480,7 +493,7 @@ def take_turn(args, profile, stopped):
     if slots is None:
         return None
     if args.alone:
-        wait_for(lambda: os.getloadavg()[0] < CALM, "for this computer to calm down", stopped, args.settle)
+        wait_for(lambda: (load() or 0) < CALM, "for this computer to calm down", stopped, args.settle)
     if asking:
         asking.started()
     return held, slots
@@ -605,7 +618,7 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False, door
                 code = child.wait(timeout=2 if watch or strict or starts else 5)
             except subprocess.TimeoutExpired:
                 pass
-            loads.append(os.getloadavg()[0])
+            loads.append(load() or 0)
             waited = waited_for_starts(starts.folder / "asks") if starts else 0
             if minutes and watched and code is None and time.monotonic() - began - waited > minutes * 60:
                 say(f"heavy_run: stopped after {minutes:g} minutes, with the programs it started, so that others get their turn. "
@@ -669,7 +682,7 @@ def it_is_over(args, code, seconds, most):
         args.asking.log("over", seconds=round(seconds, 1), code=code, highest=round(most, 1),
                         overloaded=code not in (0, None, OUT_OF_TIME) and most >= args.busy)
         room = room_module()
-        if code == 0 and seconds < room.TINY and not (args.exclusive or args.alone or FULL_CHECK in args.command):
+        if args.asking.on and code == 0 and seconds < room.TINY and not (args.exclusive or args.alone or FULL_CHECK in args.command):
             say(f"heavy_run: this took less than {room.TINY} seconds, so it's tiny. Run exactly this directly next time")
 
 
@@ -703,8 +716,9 @@ def main(argv=None):
     parser.add_argument("--seat-dir", type=Path, default=SEAT_DIR, help=argparse.SUPPRESS)
     parser.add_argument("--seat-fd", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--strict", action="store_true", help=argparse.SUPPRESS)       # from the door, see below
-    parser.add_argument("--who", help=argparse.SUPPRESS)        # from local_checks.py, as the next one
+    parser.add_argument("--who", help=argparse.SUPPRESS)        # from local_checks.py, as the next two
     parser.add_argument("--carries-on", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--holds", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--slots-dir", type=Path, default=SLOTS_DIR, help=argparse.SUPPRESS)
     parser.add_argument("--busy", type=float, default=BUSY, help=argparse.SUPPRESS)
     parser.add_argument("--settle", type=float, default=SETTLE, help=argparse.SUPPRESS)

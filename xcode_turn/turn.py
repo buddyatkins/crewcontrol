@@ -971,7 +971,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     one = commands.add_parser("start")
     one.add_argument("settings")
-    one.add_argument("--line", choices=seat.KINDS, default="screen")
+    one.add_argument("--line", choices=seat.KINDS[1:], default="screen")
     one.add_argument("--profile", help="the app's profile, to look the ticket up")
     one.add_argument("--ticket", help="the ticket that needs Xcode")
     one.add_argument("--feature", help="or the whole feature that is reviewed")

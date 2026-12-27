@@ -64,7 +64,7 @@ Only if the facts say so. `python3 <crewcontrol>/takeover/local_checks.py <proje
 ## Builder
 
 - Add to every brief: the rules from `rules.md` that matter here, the nearest existing example to copy, the checks that fail already, and what only one run at a time may use. Say that the worker follows the app's own agent files for code, and that the brief and `worker.md` win over them. No repairs along the way: what a worker notices goes in the pull request.
-- If the checks run on this Mac, the brief says that the full check is the Reviewer's, and names the quick tests to run instead. Anything the facts list as "only one run at a time" goes through `heavy_run.py` with `--exclusive`, one simulator at a time.
+- If the checks run on this Mac, the brief says that the full check is the Reviewer's, and names the quick tests to run instead. Anything the facts list as "only one run at a time" goes through `heavy_run.py` with `--exclusive`, one simulator at a time. While the gate for tests is on, every test goes through it, as `worker.md` says.
 
 ## Reviewer
 

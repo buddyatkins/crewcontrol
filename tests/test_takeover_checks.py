@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import signal
@@ -429,7 +430,7 @@ class LocalChecksTest(unittest.TestCase):
         (slots / room.SWITCH).touch()
 
         def check():
-            with local_checks.app_turn("someone/app", []) as held:
+            with local_checks.app_turn("someone/app", [], local_checks.asks_for_room(7)) as held:
                 turns.append(held is not None)
         with mock.patch.object(heavy_run, "SLOTS_DIR", slots), mock.patch.object(heavy_run, "app_lock", lambda _name: lock), \
                 room.Line(room.app_line(lock), room.NORMAL, time.time() - 5) as earlier:
@@ -441,6 +442,48 @@ class LocalChecksTest(unittest.TestCase):
             earlier.__exit__()
             waits.join(10)
         self.assertEqual(turns, [True])
+
+    def test_the_check_of_an_urgent_ticket_goes_first_in_the_apps_line(self):
+        slots, lock, order, waits = self.home / "slots", self.home / "app.lock", [], []
+        with mock.patch("sys.stdout"):
+            room.main(["--slots-dir", str(slots), "on"])
+            room.main(["--slots-dir", str(slots), "urgent", "APP-9", "--pr", "9"])
+
+        def check(number):
+            with local_checks.app_turn("someone/app", [], local_checks.asks_for_room(number)):
+                order.append(number)
+        with mock.patch.object(heavy_run, "SLOTS_DIR", slots), mock.patch.object(heavy_run, "app_lock", lambda _name: lock):
+            held = heavy_run.take(lock)
+            for number in (8, 9):
+                waits.append(threading.Thread(target=check, args=(number,)))
+                waits[-1].start()
+                end = time.monotonic() + 10
+                while len(list(room.app_line(lock).glob("*.wait"))) < len(waits) and time.monotonic() < end:
+                    time.sleep(0.05)
+            held.close()
+            for one in waits:
+                one.join(10)
+        self.assertEqual(order, [9, 8])
+
+    def test_the_seat_is_asked_for_as_urgent_only_when_it_is(self):
+        self.facts("true", exclusive=["the simulator"])
+        for on, line in ((False, "check"), (True, "urgent")):
+            slots, lines = self.home / f"slots-{on}", []
+            with mock.patch("sys.stdout"):
+                room.main(["--slots-dir", str(slots), "on" if on else "off"])
+                room.main(["--slots-dir", str(slots), "urgent", "APP-9", "--pr", "7"])
+
+            @contextlib.contextmanager
+            def seat(_folder, _what, _stopped, _door, line):
+                lines.append(line)
+                yield None
+            nothing = local_checks.EVERYTHING, {"install": None, "check": "true"}, True
+            with mock.patch.dict(os.environ, self.env), mock.patch.object(heavy_run, "SLOTS_DIR", slots), \
+                    mock.patch.object(room, "load", lambda: 1), mock.patch.object(local_checks, "xcode_seat", seat), \
+                    mock.patch.object(local_checks, "what_to_run", lambda *_: nothing), \
+                    mock.patch.object(local_checks, "run_step", lambda *_: 0):
+                local_checks.check(self.app, 7, True, True, [], merge_wait=0, seat_dir=self.home / "seat")
+            self.assertEqual(lines, [line])
 
     def test_overload_never_turns_a_failure_into_a_pass(self):
         self.facts("false")

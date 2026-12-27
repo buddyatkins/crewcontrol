@@ -4,7 +4,7 @@ Look at a page in a browser on this computer, and take pictures of it.
 
 For whoever builds or reviews something that is seen in a browser. How the app starts is in the note beside this part in the project facts, or in the ticket.
 
-- **Start the app through the queue:** `python3 <crewcontrol>/scripts/heavy_run.py <profile> --exclusive -- <command>`, in the background. `--exclusive` keeps two workers off the same port and database. Stop it as soon as you're done, because others wait for it.
+- **Start the app through the queue:** `python3 <crewcontrol>/scripts/heavy_run.py <profile> --exclusive --wait -- <command>`, in the background. `--exclusive` keeps two workers off the same port and database. Stop it as soon as you're done, because others wait for it.
 - **Invented data only,** and the test user. Never the owner's own account, and never the live app.
 - **Look in Orca's browser,** in your own workspace, one command at a time:
   1. `orca browser tab create --url <address>`

@@ -1643,9 +1643,9 @@ Why: the queue counted only its own runs. It never looked at how busy the comput
 
 - **A review waits in line and goes first.** That's the full check, whatever is started from a workspace called `review-…`, and every run with `--review`.
 - **A builder is put off:** exit code 79 and one line, "heavy_run: not now, because …". Nothing was run. The queue uses 79 for nothing else, and neither do the shell and `timeout`. The line says that no test failed. 75 stays "couldn't run", 124 "out of time".
-- **For 15 minutes at most,** counted from the first "not now" in that workspace to its next run. After that it waits in line like a review, ahead of everybody who asked later. 15 minutes is about two full checks, whose middle was 7.5 minutes.
+- **For 15 minutes at most,** counted from the first "not now" in that workspace to its next run. After that it waits in line like a review, ahead of everybody who asked later, reviews too. So on a day when the load never falls, whoever asked first goes first. 15 minutes is about two full checks, whose middle was 7.5 minutes.
 - **With nothing left to code** a builder adds `--wait`, so no AI has to ask again and again. It must still test before it hands over.
-- **The Project Manager names one urgent ticket,** `room.py urgent <KEY> --pr <N>`. Its tests and reviews go first. It ends by itself after 4 hours, so a forgotten one does no harm.
+- **The Project Manager names one urgent ticket,** `room.py urgent <KEY> --pr <N>`. Its tests and reviews go first in every line: for a place, for the app's lock and for the Xcode seat. That counts for what asks from then on, not for what stands in a line already. Its turns with pictures keep their usual place in the line for the seat. It ends by itself after 4 hours, so a forgotten one does no harm.
 
 **When there's room**
 
@@ -1657,19 +1657,20 @@ Why: the queue counted only its own runs. It never looked at how busy the comput
 
 **Nobody waits for good, and nobody waits for each other**
 
-- A load that never falls, also when other programs cause it, holds a review for 10 minutes at most and a builder for its 15. Then they start one after the other, a minute apart. For half an hour after such a wait the next ones wait only 2 minutes for the load, unless somebody saw it fall meanwhile.
+- A load that never falls, also when other programs cause it, holds a review for 10 minutes at most and a builder for its 15. Then they start one after the other, a minute apart. Nobody waits longer than 3 minutes for that minute, because a turn with pictures can take a place again and again. For half an hour after such a wait the next ones wait only 2 minutes for the load, unless somebody saw it fall meanwhile.
 - After that only the places count, as before the gate. A run that hangs in one is stopped by its time limit.
 - The order of the locks stays the same: the seat for Xcode, the app's lock, a place. A builder is put off before it takes one of them. Whoever holds one already goes like a review, because others may wait for it.
+- A review waits for the load before it takes the seat or the app's lock, so others can use them meanwhile. With one in its hand it waits only 2 minutes for the load.
 - There is now also a line for the app's lock. Before, whoever happened to look first got it.
-- A later step of a full check doesn't wait for the load: it made that load itself.
+- A later step of a full check goes before everybody, and doesn't wait for the load: it made that load itself, and it may hold what others wait for.
 - A place in line is a lock, so it's free when its run is killed, crashes, or the computer restarts. One that is only frozen is passed over after 30 seconds.
 - `--alone`, `--exclusive`, the seat, the wait for a simulator's start, the fence and the time limits work as before. A turn with pictures takes its place directly, as before. It has the seat, so it would go first anyway.
 
-**When the gate itself breaks,** the queue goes on as it did before the gate: only the places count, and one line says so. A damaged note counts as none. A builder is only put off when the time of its first question could be written down. If not even a place can be taken, such as in a folder that can't be written, the test runs without one. Better one too many than none ever again.
+**When the gate itself breaks,** the queue goes on as it did before the gate: only the places count, and one line says so. A damaged note counts as none. A builder is only put off when the time of its first question could be written down. Without a figure for the load, only the places count. If not even a place can be taken, such as in a folder that can't be written, the test runs without one. Better one too many than none ever again.
 
-**The record,** `answers.jsonl` beside the places, has the time, the workspace's name, builder or review, the load, the answer, how long it waited, and how the run ended. No commands, paths or secrets. It's kept while the gate is off too, so there's a real "before". `scripts/room_report.py` compares both sides.
+**The record,** `answers.jsonl` beside the places, has the time, the workspace's name, builder or review, the load, the answer, how long it waited, and how the run ended. No commands, paths or secrets. It's kept while the gate is off too. `scripts/room_report.py` compares both sides. It counts only what began while the gate was really off or on, takes all steps of a full check as one run, and shows rates and the hours with data. Before the gate, the builders' smaller tests didn't go through the queue, so for them the sides aren't about the same tests. The full checks have their own record from before, so no day of waiting is needed.
 
-**Off until the owner says so.** `room.py on` and `off` take effect with the next test. A file in the folder of the queue is the switch, so when the folder is lost, it's off.
+**Off until the owner says so.** Merging changes nothing for the crew, here or elsewhere. The bots' new rules count only while the file `~/.crewcontrol/heavy/room-on` exists, and say so themselves. Without that condition, every small test would have shared the places with the full checks from the merge on, with nobody going first. `room.py on` and `off` take effect with the next test. A file in the folder of the queue is the switch, so when the folder is lost, it's off.
 
 What it doesn't do: a test that a bot starts directly, against its instructions, isn't stopped (I-057). The load of the agents themselves counts, but nothing here lowers it. In WSL the load says nothing about Windows (D-094).
 
@@ -1682,7 +1683,7 @@ Rejected:
 
 Not proven yet: all of it in real use, whether bots keep coding after "not now", and whether 30 and 15 minutes are right (T24).
 
-Affects: `scripts/room.py`, `scripts/room_report.py`, `scripts/heavy_run.py`, `takeover/local_checks.py`, `xcode_turn/short_test.py`, `worker.md`, `judge.md`, the Project Manager's and the Builder's soul, `bots/release/set-up.md`, AGENTS.md, runbook.md, policy.md, design.md, design.html. Extends D-027, D-077, D-092 and D-095.
+Affects: `scripts/room.py`, `scripts/room_report.py`, `scripts/heavy_run.py`, `takeover/local_checks.py`, `xcode_turn/seat.py`, `turn.py`, `short_test.py`, `worker.md`, `judge.md`, the Project Manager's and the Builder's soul, `bots/release/set-up.md`, `takeover/crew.md`, `components/browser/rules.md`, AGENTS.md, runbook.md, policy.md, design.md, design.html. Extends D-027, D-077, D-092 and D-095.
 
 ## Phase 0 test results
 

@@ -249,10 +249,10 @@ Leave **Resume running chats on restart** on in Orca (Settings → Chat UI). Wit
 
 ### The gate for tests
 
-Off until you switch it on (D-100). Tell the agent in this folder:
+Off until you switch it on (D-100). Until then the bots follow today's rules: the new ones say themselves that they count only while it's on. Tell the agent in this folder:
 
 - **"Switch on the gate for tests",** or "off". Both count from the next test on, and nothing that is running is stopped.
-- **"Compare the tests before and after the gate".** It runs `python3 scripts/room_report.py <app folder>`, best after two working days with about as much work as before. The record is kept while the gate is off too.
+- **"Compare the tests before and after the gate".** It runs `python3 scripts/room_report.py <app folder>`, best after two working days with it on. It counts only the time when the gate was really off or on, and shows rates, because the two sides are seldom equally long. The app's full checks were recorded before the gate too, so there's no need to wait a day before you switch it on.
 - **"Is the gate for tests on?"** It runs `python3 scripts/room.py status`.
 
 If builders are often told "not now" while the computer has little to do, look at the load in `~/.crewcontrol/heavy/answers.jsonl`. The numbers are at the top of `scripts/room.py`.

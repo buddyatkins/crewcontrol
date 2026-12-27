@@ -6,6 +6,10 @@
 <app folder> adds the app's full checks, whose own record goes back to before the gate. --split is the moment to compare
 around, such as 2026-12-27T09:00. Without it, it's the last time the gate was switched on. --hours is how far it looks on
 each side. What isn't known is shown as "-", never as 0.
+
+"Before" counts only what began while the gate was off, and "after" only while it was on. The two sides are seldom equally
+long, so it shows the hours in which something was written down, and rates instead of sums. Before the gate, the builders'
+smaller tests didn't go through the queue. So only the full checks and the reviews compare like with like.
 """
 
 import argparse
@@ -57,10 +61,23 @@ def log_of(entry):
     return Path(score.removesuffix(".score.txt") + ".log") if isinstance(score, str) and score.endswith(".score.txt") else None
 
 
+def hours(entries):
+    """In how many hours of the clock something was written down. A night without work doesn't count."""
+    return len({int(time.timestamp() // 3600) for time, _ in entries}) or None
+
+
+def share(part, whole):
+    return 100 * part / whole if whole else None
+
+
+def number(entry, name):
+    return entry[name] if isinstance(entry.get(name), (int, float)) else None
+
+
 def minutes_of(entry, log, alone):
     """How long a check ran. Older ones didn't write it down: there it's the age of its log when it ended, if macOS knows
     that and only one check wrote the log."""
-    if isinstance(entry.get("seconds"), (int, float)):
+    if number(entry, "seconds") is not None:
         return entry["seconds"] / 60
     try:
         found = log.stat()
@@ -69,59 +86,110 @@ def minutes_of(entry, log, alone):
         return None
 
 
-def full_checks(entries):
-    logs = Counter(log_of(entry) for _, entry in entries)
-    took, highest = [], []
-    for _, entry in entries:
-        log = log_of(entry)
-        if not log:
-            continue
-        took.append(minutes_of(entry, log, logs[log] == 1))
-        if logs[log] == 1:
+def with_logs(checks):
+    """The checks with what their logs say, for those that didn't write it down themselves. A check that is repeated writes
+    over the log, so an older log tells only about the last one. Give this all checks, not one side of them."""
+    written, last, found = Counter(log_of(entry) for _, entry in checks), {}, []
+    for place, (_, entry) in enumerate(checks):
+        last[log_of(entry)] = place
+    for place, (time, entry) in enumerate(checks):
+        log, highest = log_of(entry), number(entry, "highest")
+        if log and highest is None and last[log] == place:
             try:
-                highest += [max(map(int, found))] if (found := HIGHEST.findall(log.read_text(errors="replace"))) else []
+                highest = max(map(int, HIGHEST.findall(log.read_text(errors="replace"))), default=None)
             except OSError:
                 pass
-    waited = [entry["waited"] / 60 for _, entry in entries if isinstance(entry.get("waited"), (int, float))]
-    results = Counter(entry.get("result") for _, entry in entries)
-    return {"full checks": len(entries) or None, "minutes, middle": at(took, .5), "minutes, slowest tenth": at(took, .9),
+        found.append((time, {**entry, "highest": highest, "minutes": minutes_of(entry, log, written[log] == 1) if log else None}))
+    return found
+
+
+def full_checks(entries):
+    results, loads = Counter(entry.get("result") for _, entry in entries), [number(entry, "highest") for _, entry in entries]
+    # A check that was overloaded had such a load, also where the figure is lost.
+    busy = [load is None or load >= heavy_run.BUSY for (_, entry), load in zip(entries, loads)
+            if load is not None or entry.get("result") == "overloaded"]
+    took = [number(entry, "minutes") for _, entry in entries]
+    waited = [entry["waited"] / 60 for _, entry in entries if number(entry, "waited") is not None]
+    many, there = len(entries), hours(entries)
+    return {"hours with data": there, "full checks": many or None, "full checks an hour": many / there if there else None,
+            "minutes, middle": at(took, .5), "minutes, slowest tenth": at(took, .9),
             "minutes waited for the app or Xcode, middle": at(waited, .5), "minutes waited, slowest tenth": at(waited, .9),
-            "failed": results["failure"] if entries else None,
-            "to be repeated, computer overloaded": results["overloaded"] if entries else None,
-            "highest load, middle": at(highest, .5), "highest load, worst tenth": at(highest, .9),
-            f"checks with a load of {heavy_run.BUSY} or more, %": 100 * sum(one >= heavy_run.BUSY for one in highest) / len(highest)
-            if highest else None}
+            "failed, %": share(results["failure"], many), "to be repeated, computer overloaded, %": share(results["overloaded"], many),
+            "highest load, middle": at(loads, .5), "highest load, worst tenth": at(loads, .9),
+            f"checks with a load of {heavy_run.BUSY} or more, %": share(sum(busy), len(busy))}
+
+
+def whole_runs(entries):
+    """One entry for each run that began, with all steps of a full check as one. A step whose beginning is missing is left out."""
+    found, open_, checks = [], {}, {}      # by the run's own mark, and by who it was for
+    for _, entry in entries:
+        who, mark, answer = entry.get("who"), entry.get("run"), entry.get("answer")
+        if answer == "go":
+            waited = number(entry, "waited") or 0
+            if not entry.get("carries_on"):
+                run = {"waited": waited, "load": number(entry, "load"), "seconds": None, "failed": None, "overloaded": False}
+                open_[mark] = checks[who] = run
+                found.append(run)
+            elif who in checks:
+                open_[mark] = checks[who]
+                checks[who]["waited"] += waited
+        elif answer == "over" and mark in open_:
+            run = open_.pop(mark)
+            run["seconds"] = (run["seconds"] or 0) + (number(entry, "seconds") or 0)
+            run["failed"] = bool(run["failed"]) or entry.get("code") != 0
+            run["overloaded"] = run["overloaded"] or bool(entry.get("overloaded"))
+    return found
 
 
 def runs(entries, kind):
     """What the gate wrote down about one kind of run."""
-    mine = [entry for _, entry in entries if entry.get("kind") == kind]
-    begun = [entry for entry in mine if entry.get("answer") == "go"]
-    over = [entry for entry in mine if entry.get("answer") == "over"]
-    known = bool(mine)
-    return {"runs": len(begun) if known else None, "told \"not now\"": sum(e.get("answer") == "not now" for e in mine) if known else None,
-            "minutes from asking to start, middle": at([e["waited"] / 60 for e in begun if "waited" in e], .5),
-            "minutes from asking to start, slowest tenth": at([e["waited"] / 60 for e in begun if "waited" in e], .9),
-            "minutes from asking to start, longest": at([e["waited"] / 60 for e in begun if "waited" in e], 1),
-            "minutes it ran, middle": at([e["seconds"] / 60 for e in over if "seconds" in e], .5),
-            "load at the start, middle": at([e.get("load") for e in begun], .5),
-            "failed": sum(e.get("code") not in (0, None) for e in over) if over else None,
-            "failed on an overloaded computer": sum(bool(e.get("overloaded")) for e in over) if over else None}
+    mine = [one for one in entries if one[1].get("kind") == kind]
+    begun, there = whole_runs(mine), hours(mine)
+    over = [run for run in begun if run["failed"] is not None]
+    waited = [run["waited"] / 60 for run in begun]
+    return {"hours with data": there, "runs": len(begun) if mine else None, "runs an hour": len(begun) / there if there else None,
+            "told \"not now\", for each run": sum(entry.get("answer") == "not now" for _, entry in mine) / len(begun) if begun else None,
+            "minutes from asking to start, middle": at(waited, .5),
+            "minutes from asking to start, slowest tenth": at(waited, .9),
+            "minutes from asking to start, longest": at(waited, 1),
+            "minutes it ran, middle": at([run["seconds"] / 60 for run in over], .5),
+            "load at the start, middle": at([run["load"] for run in begun], .5),
+            "failed, %": share(sum(run["failed"] for run in over), len(over)),
+            "failed on an overloaded computer, %": share(sum(run["overloaded"] for run in over), len(over))}
 
 
-def report(answers, checks, split, hours):
-    """{part: {line: [before, after]}}"""
-    far = timedelta(hours=hours)
+class Switch:
+    """When the gate was on, from its own record."""
+
+    def __init__(self, answers):
+        self.turns = [(time, entry["answer"] == "switched on") for time, entry in answers
+                      if entry.get("answer") in ("switched on", "switched off")]
+
+    def was_on(self, time):
+        """None when it was never switched."""
+        if not self.turns:
+            return None
+        return next((on for since, on in reversed(self.turns) if since <= time), not self.turns[0][1])
+
+    def fits(self, time, entry, on):
+        """Whether all of this belongs to the time when the gate was on, or off."""
+        if isinstance(entry.get("on"), bool):       # as it was when the run asked
+            return entry["on"] == on
+        began = time - timedelta(seconds=(number(entry, "seconds") or 0) + (number(entry, "waited") or 0))
+        return all(one is None or one == on for one in (self.was_on(began), self.was_on(time)))
+
+
+def report(answers, checks, split, far):
+    """{part: {line: [before, after]}}. far: how many hours to look on each side."""
+    far, switch = timedelta(hours=far), Switch(answers)
 
     def sides(entries):
-        return ([one for one in entries if split - far <= one[0] < split], [one for one in entries if split <= one[0] < split + far])
-    parts = {"Full checks of the app": map(full_checks, sides(checks))} if checks else {}
+        return ([one for one in entries if split - far <= one[0] < split and switch.fits(*one, False)],
+                [one for one in entries if split <= one[0] < split + far and switch.fits(*one, True)])
+    parts = {"Full checks of the app": [full_checks(side) for side in sides(with_logs(checks))]} if checks else {}
     parts |= {name: [runs(side, kind) for side in sides(answers)] for name, kind in
               (("Runs of the reviews", "review"), ("Runs of the builders", "builder"))}
-    found = {}
-    for name, (before, after) in ((name, tuple(both)) for name, both in parts.items()):
-        found[name] = {line: [before[line], after[line]] for line in before}
-    return found
+    return {name: {line: [before[line], after[line]] for line in before} for name, (before, after) in parts.items()}
 
 
 def shown(value):
@@ -147,11 +215,13 @@ def main(argv=None):
     if args.json:
         print(json.dumps({"split": split.astimezone(timezone.utc).isoformat(), "hours": args.hours, "parts": found}, indent=2))
         return 0
-    print(f"{args.hours:g} hours before and after {split.astimezone():%Y-%m-%d %H:%M}")
+    print(f"Before and after {split.astimezone():%Y-%m-%d %H:%M}, up to {args.hours:g} hours on each side. "
+          "Compare the rates: the sides aren't equally long.")
     for name, rows in found.items():
         print(f"\n{name:<52}{'before':>10}{'after':>10}")
         for line, (before, after) in rows.items():
             print(f"  {line:<50}{shown(before):>10}{shown(after):>10}")
+    print("\nBefore the gate, the builders' smaller tests didn't go through the queue, so their two columns aren't about the same tests.")
     return 0
 
 

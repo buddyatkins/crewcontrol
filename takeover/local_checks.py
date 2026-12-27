@@ -346,28 +346,36 @@ def locked(path, stopped, waiting=None, first=lambda: True):
         yield file
 
 
-@contextlib.contextmanager
-def app_turn(repository, stopped):
-    """The app's lock. In line with the crew's other runs, once they ask for room (D-100)."""
-    lock, first = heavy_run.app_lock(repository), None
-    with contextlib.suppress(Exception):        # without a line, whoever looks first gets it, as before
+def asks_for_room(number):
+    """This check's question to room.py (D-100), or None while that is off or broken. Then everything is as before."""
+    with contextlib.suppress(Exception):
         import room
         if room.is_on(heavy_run.SLOTS_DIR):
-            first = room.Line(room.app_line(lock), room.NORMAL, time.time(), heavy_run.say)
+            return room.Asking(heavy_run.SLOTS_DIR, f"review-{number}", review=True, tell=heavy_run.say)
+    return None
+
+
+@contextlib.contextmanager
+def app_turn(repository, stopped, asking=None):
+    """The app's lock. In line with the crew's other runs, once they ask for room."""
+    lock, first = heavy_run.app_lock(repository), None
+    if asking:
+        import room
+        first = room.Line(room.app_line(lock), asking.rank(), asking.asked, heavy_run.say)
     with first or contextlib.nullcontext(), \
             locked(lock, stopped, "Waiting: another check of this app is running", first or (lambda: True)) as mine:
         yield mine
 
 
 @contextlib.contextmanager
-def xcode_seat(folder, what, stopped, from_door=False):
+def xcode_seat(folder, what, stopped, from_door=False, line="check"):
     """The seat for Xcode, as its open and locked file. Nothing of an earlier turn is left when it's given, and
     nothing of this one when it's freed."""
     why = xcode_mark.outside(folder, from_door)
     if why:
         raise NotRun(f"No seat for Xcode: {why}")
     seat = heavy_run.seat_module()
-    file = seat.wait_for(folder, "check", lambda: seat.take(folder, what), stopped, heavy_run.say)
+    file = seat.wait_for(folder, line, lambda: seat.take(folder, what), stopped, heavy_run.say)
     if file is None:
         raise NotRun("It was stopped while waiting for its turn in Xcode")
     with file:
@@ -557,6 +565,14 @@ def scored(copy, base, commit, limits, path):
     return result["passed"]
 
 
+def highest_load(log):
+    """How busy this computer got, from what the queue said in the log, or None. The next run of the same version writes over it."""
+    with contextlib.suppress(OSError):
+        said = OURS.findall(log.read_text(errors="replace"))
+        return max((int(load) for line in said for load in re.findall(r"\(highest load (\d+),", line)), default=None)
+    return None
+
+
 def runs(record):
     """Every run so far, oldest first."""
     with contextlib.suppress(OSError):
@@ -668,15 +684,20 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
             file.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "pr": number, "head": head,
                                    "base": tip, "tree": tree, "covers": covers, "commands": commands,
                                    "quality": quality, "score": str(score), "result": result, "xcode": seat_needed,
-                                   "waited": waited, "seconds": took}) + "\n")
+                                   "waited": waited, "seconds": took, "highest": highest_load(log)}) + "\n")
 
     @contextlib.contextmanager
     def turns(with_seat):
         """(the seat, the app's lock), each None when it isn't needed. Always in this order, so no two runs wait
         for each other, and one without the seat isn't held up by one that waits for it."""
-        with xcode_seat(seat_dir, f"the full check of pull request {number}", stopped, from_door) if with_seat \
+        asking = asks_for_room(number) if with_seat or exclusive else None
+        if asking:
+            import room
+            room.wait_for_the_load(asking, stopped)
+        line = heavy_run.seat_module().URGENT if asking and asking.urgent else "check"
+        with xcode_seat(seat_dir, f"the full check of pull request {number}", stopped, from_door, line) if with_seat \
                 else contextlib.nullcontext() as seat:
-            with app_turn(repository, stopped) if exclusive else contextlib.nullcontext() as app_lock:
+            with app_turn(repository, stopped, asking) if exclusive else contextlib.nullcontext() as app_lock:
                 yield seat, app_lock
 
     answer = without_running()
@@ -730,7 +751,7 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
                     if stopped:
                         raise NotRun("It was stopped before it started")
                     locks = [lock for lock in (seat, app_lock, copy_lock) if lock]
-                    options += ["--who", f"review-{number}"]
+                    options += ["--who", f"review-{number}"] + ["--holds"] * bool(seat or app_lock)
                     began, steps = time.monotonic(), itertools.count()
                     # Only the first step asks how busy this computer is. The load of the next one is the check's own.
                     try:

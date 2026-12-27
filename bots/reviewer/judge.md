@@ -46,7 +46,7 @@ For an app divided into sides, such as server and app, `local_checks.py` runs on
 - Overloaded again, and the same test failed both times: that's a failure. Give an ordinary `FIX`.
 - Overloaded again, with other tests: no verdict. Report "The Mac is too busy for the full check".
 
-**What you start yourself to try a change** goes through `heavy_run.py <profile> --review` too, and so does what a script of yours starts: building the app or a Swift package, every test, a simulator, a browser. `--review` lets you go before the builders. Only a test that the queue itself called tiny runs directly.
+**What you start yourself to try a change** goes through `heavy_run.py <profile> --review` too, and so does what a script of yours starts: building the app or a Swift package, its tests, a simulator, a browser, a UI test. While the file `~/.crewcontrol/heavy/room-on` exists, every other test does too, except one that the queue itself called tiny.
 
 - A run that uses a simulator, a browser, the screen or anything else only one run may use gets `--exclusive`.
 - "heavy_run: stopped, because…" means it broke this rule. Correct the command. It says nothing about the change.

@@ -5,7 +5,7 @@ Newest first. Each entry names the decisions it applies.
 ## 2026-12-26 · Every test asks first whether the computer has room (proposed)
 
 - A small program answers, without AI, from what is running and how busy the whole computer is. Reviews go first. A builder is told "not now, keep coding", for about 15 minutes at most. Tests of less than 10 seconds need no answer (D-100).
-- **It's off until you switch it on.** Tell the agent "Switch on the gate for tests". "Switch off" brings back the queue as it was.
+- **It's off until you switch it on,** and until then the crew tests by today's rules. Tell the agent "Switch on the gate for tests". "Switch off" brings back the queue as it was.
 - The queue now writes down when each run started, how long it waited and how busy the computer was, so that before and after can be compared.
 - **Do this:** run `./setup --yes`, because the instructions of the Project Manager and the Builder changed.
 

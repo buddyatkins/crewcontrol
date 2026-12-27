@@ -30,7 +30,8 @@ import heavy_run  # noqa: E402
 import mac_processes  # noqa: E402
 
 FOLDER = Path.home() / ".crewcontrol" / "xcode"
-KINDS = ("check", "fix", "screen")      # the order in the line
+URGENT = "urgent"       # what the Project Manager named (D-100). Nobody asks for it by hand
+KINDS = (URGENT, "check", "fix", "screen")      # the order in the line
 EVERY = 2               # seconds between two looks of the watch
 SETTLE = 1              # seconds after which a clean-up looks once more: a build that is stopped may just be starting something
 AFTERWARDS = 10         # seconds after a request in which Apple's service may still start something for it

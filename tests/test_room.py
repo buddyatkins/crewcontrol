@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -36,6 +37,10 @@ def invented():
     except ValueError:
         return (0.0,) * 3
 os.getloadavg = invented
+def unknown():
+    raise OSError
+if os.environ.get("NO_LOAD"):
+    os.getloadavg = unknown
 room.PUT_OFF, room.LOAD_WAIT, room.APART = {put_off}, {load_wait}, 0
 sys.exit(heavy_run.main())
 '''
@@ -122,7 +127,7 @@ class TheAnswer(Folder):
             return room.main(["--slots-dir", str(self.slots), *words])
 
     def forget_starts(self):
-        for path in self.slots.glob("slot-*.lock"):
+        for path in (self.slots / room.BEGAN).glob("*"):
             self.older(path, 1000)
 
     def test_a_quiet_computer_takes_everybody(self):
@@ -196,12 +201,68 @@ class TheAnswer(Folder):
     def test_with_a_load_that_is_too_high_they_start_one_after_the_other(self):
         self.load, asking = 500, self.asking("review-7-judge")
         self.later = room.LOAD_WAIT + 1
-        slot = self.slots / "slot-1.lock"
+        slot = self.slots / room.BEGAN / "slot-1"
+        slot.parent.mkdir()
         slot.touch()
         os.utime(slot, (room.time.time() - 5,) * 2)
         self.assertIn("just begun", asking.too_busy())
         self.later += room.APART
         self.assertIsNone(asking.too_busy())
+
+    def test_starts_of_others_hold_nobody_up_for_good(self):
+        """A turn with pictures takes a place for each request, without standing in line."""
+        self.load, asking = 500, self.asking("review-7-judge")
+        self.later, began = room.LOAD_WAIT + 1, self.slots / room.BEGAN / "slot-1"
+        began.parent.mkdir()
+        waited = 0
+        while True:
+            began.touch()
+            os.utime(began, (room.time.time() - 5,) * 2)
+            if not asking.too_busy():
+                break
+            waited += 45
+            self.later += 45
+            self.assertLess(waited, room.APART_WAIT + 60)
+        self.assertGreaterEqual(waited, room.APART_WAIT)
+
+    def test_a_look_while_a_simulator_starts_is_no_start(self):
+        self.load, gate = 22, heavy_run.take(self.slots / heavy_run.GATE)
+        self.assertIsNone(self.ask("review-7-judge"))
+        self.assertEqual(room.expected(self.slots), 22)
+        gate.close()
+        self.assertTrue(self.ask("review-7-judge"))
+        self.assertGreater(room.expected(self.slots), 30)
+
+    def test_the_next_step_of_a_check_goes_before_everybody(self):
+        self.load = 500
+        self.say("urgent", "APP-9")
+        urgent, due = self.turn(self.asking("app-9")), self.turn(self.asking("review-8"))
+        self.assertIsNone(due())
+        self.later = room.PUT_OFF + 1       # the review has waited for long, too
+        self.assertTrue(urgent.line() or due.line())
+        self.assertTrue(self.ask("review-7", carries_on=True))
+        step = self.turn(self.asking("review-7", carries_on=True))
+        self.assertTrue(step.line())
+
+    def test_a_review_waits_for_the_load_before_it_takes_a_lock(self):
+        self.load, asking, stopped = BUSY, self.asking("review-7-judge"), []
+        waits = threading.Thread(target=room.wait_for_the_load, args=(asking, stopped))
+        waits.start()
+        self.assertTrue(until(lambda: self.said))
+        self.assertTrue(waits.is_alive())
+        self.assertTrue(room.somebody_waits(self.slots / "line"))       # a builder sees that somebody is ahead
+        self.load = QUIET
+        waits.join(10)
+        self.assertFalse(waits.is_alive() or room.somebody_waits(self.slots / "line"))
+        asking.holds = True
+        self.load, self.later = BUSY, room.SHORTLY - 5
+        self.assertTrue(asking.too_busy())
+        self.later = room.SHORTLY + 1       # with a lock in its hand it doesn't wait for long
+        self.assertIsNone(asking.too_busy())
+
+    def test_an_unreadable_folder_means_off(self):
+        with mock.patch.object(Path, "exists", side_effect=PermissionError):      # as before Python 3.13
+            self.assertFalse(room.is_on(self.slots))
 
     def test_the_next_step_of_a_check_doesnt_wait_for_its_own_load(self):
         self.load = BUSY
@@ -269,7 +330,7 @@ class TheAnswer(Folder):
 
         def wait_for(_folder, line, _taking, stopped, _tell):
             lines.append(line)
-            if line != "check":
+            if line not in ("check", "urgent"):
                 self.later = room.PUT_OFF + 1       # time goes by
                 self.assertTrue(stopped)
                 return None
@@ -279,6 +340,24 @@ class TheAnswer(Folder):
             self.assertEqual(lines, ["screen", "check"])
             self.assertEqual(heavy_run.take_seat(self.args(), self.asking("review-7-judge"), stopped), "the seat")
             self.assertEqual(lines, ["screen", "check", "check"])
+            self.say("urgent", "APP-9", "--pr", "7")
+            self.assertEqual(heavy_run.take_seat(self.args(), self.asking("review-7-judge"), stopped), "the seat")
+            self.assertEqual(lines[3:], ["urgent"])
+
+    def test_in_the_line_for_xcode_the_urgent_one_is_first_whenever_it_asked(self):
+        seat, folder = heavy_run.seat_module(), self.home / "seat"
+        first, order, waits = seat.take(folder, "somebody else"), [], []
+
+        def stand(kind):
+            with seat.wait_for(folder, kind, lambda: seat.take(folder, kind), [], pause=0.05):
+                order.append(kind)
+        for kind in ("screen", "check", "urgent"):
+            waits.append(threading.Thread(target=stand, args=(kind,)))
+            waits[-1].start()
+            self.assertTrue(until(lambda: seat.waiting(folder) == len(waits)))
+        first.close()
+        [one.join(10) for one in waits]
+        self.assertEqual(order, ["urgent", "check", "screen"])
 
     # what is broken, missing or damaged
 
@@ -326,7 +405,8 @@ class TheAnswer(Folder):
         lock.close()
 
     def test_starts_from_the_future_say_nothing(self):
-        slot = self.slots / "slot-1.lock"
+        slot = self.slots / room.BEGAN / "slot-1"
+        slot.parent.mkdir()
         slot.touch()
         self.older(slot, -10 ** 6)
         self.assertEqual(room.expected(self.slots, 3), 3)
@@ -387,7 +467,7 @@ class InTheQueue(Folder):
         return child.returncode, said
 
     def forget_starts(self):
-        for path in self.slots.glob("slot-*.lock"):
+        for path in (self.slots / room.BEGAN).glob("*"):
             self.older(path, 1000)
 
     def in_line(self, count=1):
@@ -404,11 +484,19 @@ class InTheQueue(Folder):
         self.assertFalse(ran.exists())
         self.assertNotIn(room.NOT_NOW, (75, heavy_run.OUT_OF_TIME, 126, 127))
 
+    def test_without_a_figure_for_the_load_the_command_runs_to_its_end(self):
+        with mock.patch.dict(os.environ, {"NO_LOAD": "1"}):
+            code, said = self.run_it("app-1", command=("/bin/sh", "-c", "exit 3"))
+            self.assertEqual(code, 3, said)
+            code, said = self.run_it("review-7-judge", "--alone")
+        self.assertEqual(code, 0, said)
+
     def test_switched_off_nothing_changes_but_it_is_written_down(self):
         (self.slots / room.SWITCH).unlink()
         self.set_load(BUSY)
-        code, _ = self.run_it("app-1")
+        code, said = self.run_it("app-1")
         self.assertEqual(code, 0)
+        self.assertNotIn("tiny", said)
         self.assertEqual([(one["answer"], one["on"]) for one in self.answers()], [("go", False), ("over", False)])
 
     def test_the_log_says_who_and_why_but_never_what(self):
@@ -547,25 +635,100 @@ class TheReport(Folder):
                *({"at": (split + timedelta(minutes=5)).isoformat(), "kind": "builder", **more} for more in (
                    {"answer": "not now", "load": 40}, {"answer": "go", "load": 12, "waited": 300},
                    {"answer": "over", "seconds": 60, "code": 1, "overloaded": True}))]
+        for entry in log[2:]:
+            entry["run"] = "one"
         (self.slots / room.LOG).write_text("\n".join(map(json.dumps, log)))
         with contextlib.redirect_stdout(io.StringIO()) as said:
             self.assertEqual(room_report.main([str(app), "--slots-dir", str(self.slots), "--json"]), 0)
         parts = json.loads(said.getvalue())["parts"]
         full, builders = parts["Full checks of the app"], parts["Runs of the builders"]
         self.assertEqual(full["full checks"], [1, 2])
-        self.assertEqual(full["to be repeated, computer overloaded"], [1, 0])
+        self.assertEqual(full["to be repeated, computer overloaded, %"], [100, 0])
         self.assertEqual(full["highest load, middle"], [500, None])
         self.assertEqual(full["minutes, middle"], [10, 10])
-        self.assertEqual(builders['told "not now"'], [None, 1])
+        self.assertEqual(builders['told "not now", for each run'], [None, 1])
+        self.assertEqual(builders["failed on an overloaded computer, %"], [None, 100])
         self.assertEqual(builders["minutes from asking to start, longest"], [None, 5])
         with contextlib.redirect_stdout(io.StringIO()) as said:
             self.assertEqual(room_report.main([str(app), "--slots-dir", str(self.slots)]), 0)
         self.assertRegex(said.getvalue(), re.compile(r"full checks +1 +2$", re.MULTILINE))
 
+    def test_only_time_with_the_gate_on_counts_as_after(self):
+        """On for 3 hours, then off for 37 with slow runs. And 48 failures in 48 hours are as many as 3 in 3."""
+        split, answers = datetime(2026, 12, 27, 9, tzinfo=timezone.utc), []
+
+        def run(hour, waited, on, code=1):
+            time = split + timedelta(hours=hour, minutes=30)
+            mark = {"who": "app-1", "kind": "builder", "on": on, "run": str(hour), "load": 90 if not on else 10}
+            answers.append((time, {"answer": "go", "waited": waited, **mark}))
+            answers.append((time, {"answer": "over", "seconds": 60, "code": code, **mark}))
+        for hour in range(-48, 0):
+            run(hour, 600, False)
+        answers.append((split, {"answer": "switched on"}))
+        for hour in range(3):
+            run(hour, 60, True)
+        answers.append((split + timedelta(hours=3), {"answer": "switched off"}))
+        for hour in range(3, 40):
+            run(hour, 1200, False)
+        checks = [(split + timedelta(hours=hours), {"result": "success", "seconds": 600}) for hours in (-5, .1, 1, 3.1, 20)]
+        parts = room_report.report(answers, checks, split, 48)
+        builders = parts["Runs of the builders"]
+        self.assertEqual(builders["minutes from asking to start, middle"], [10, 1])
+        self.assertEqual(builders["load at the start, middle"], [90, 10])
+        self.assertEqual(builders["hours with data"], [48, 3])
+        self.assertEqual((builders["runs an hour"], builders["failed, %"]), ([1, 1], [100, 100]))
+        # One check began before the switch and one ended after it. Both belong to no side.
+        self.assertEqual(parts["Full checks of the app"]["full checks"], [1, 1])
+
+    def test_the_steps_of_a_check_are_one_run(self):
+        entries = []
+        for check in range(10):
+            for step, waited in enumerate((600, 0, 0)):
+                mark = {"who": f"review-{check}", "kind": "review", "run": f"{check}-{step}", "carries_on": step > 0}
+                entries.append((None, {"answer": "go", "waited": waited, "load": 10, **mark}))
+                entries.append((None, {"answer": "go", "waited": 0, "who": "review-x", "run": f"x{check}{step}"}))     # beside it
+                entries.append((None, {"answer": "over", "seconds": 60, "code": int(step == 2 and check == 0), **mark}))
+        found = [one for one in room_report.whole_runs(entries) if one["load"]]
+        self.assertEqual([one["waited"] for one in found], [600] * 10)
+        self.assertEqual([one["seconds"] for one in found], [180] * 10)
+        self.assertEqual([one["failed"] for one in found], [True] + [False] * 9)
+
+    def test_the_load_of_a_repeated_check_isnt_lost(self):
+        log, now = self.home / "pr-1.log", datetime.now(timezone.utc)
+        log.write_text("heavy_run: done (highest load 20, 10 cores)\n")
+        score = str(self.home / "pr-1.score.txt")
+        old = [(now, {"score": score, "result": "overloaded"}), (now, {"score": score, "result": "success"})]
+        name = f"checks with a load of {heavy_run.BUSY} or more, %"
+        found = room_report.full_checks(room_report.with_logs(old))
+        self.assertEqual((found["highest load, middle"], found[name]), (20, 50))
+        new = [(now, {**old[0][1], "highest": 300}), (now, {**old[1][1], "highest": 20})]
+        self.assertEqual(room_report.full_checks(room_report.with_logs(new))["highest load, worst tenth"], 300)
+
     def test_never_switched_on(self):
         with contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertEqual(room_report.main(["--slots-dir", str(self.slots)]), 1)
         self.assertIn("--split", said.getvalue())
+
+
+class TheRules(unittest.TestCase):
+    """What the bots read reaches them with the merge, so what is new has to say that it counts only while the gate is on."""
+
+    def test_a_merge_alone_changes_no_rule(self):
+        worker = (ROOT / "bots/shared/worker.md").read_text()
+        today, new = worker.split("**While the gate for tests is on,**")
+        self.assertIn("**Anything heavy goes through the queue:** building the app or a whole package, starting a simulator or a "
+                      "browser, a UI test, or a whole test folder.", today)
+        for word in ("not now", "--wait", "tiny", "very test goes"):
+            self.assertNotIn(word, today)
+        switch = "~/" + str((heavy_run.SLOTS_DIR / room.SWITCH).relative_to(Path.home()))
+        self.assertIn(switch, new.split("\n\n")[0])
+        for name in ("reviewer/judge.md", "release/set-up.md", "project-manager/SOUL.md"):
+            with self.subTest(name):
+                text = (ROOT / "bots" / name).read_text()
+                self.assertIn(switch, text)
+                for line in text.splitlines():
+                    if re.search(r"very (other )?test (goes|does)|called tiny|room\.py urgent", line):
+                        self.assertIn(switch, line)
 
 
 if __name__ == "__main__":
