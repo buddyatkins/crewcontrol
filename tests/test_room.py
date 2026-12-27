@@ -143,7 +143,7 @@ class TheAnswer(Folder):
         self.assertIsNone(self.ask(wait=True))
 
     def test_two_never_start_in_the_same_quiet_moment(self):
-        self.load = room.FULL - 5       # still what the last minute was like
+        self.load = room.FULL - 1       # still what the last minute was like
         self.assertTrue(self.ask())
         self.assertIn("has just begun", self.ask("app-2"))
         self.later = 180
@@ -226,12 +226,12 @@ class TheAnswer(Folder):
         self.assertGreaterEqual(waited, room.APART_WAIT)
 
     def test_a_look_while_a_simulator_starts_is_no_start(self):
-        self.load, gate = 22, heavy_run.take(self.slots / heavy_run.GATE)
+        self.load, gate = room.FULL - 1, heavy_run.take(self.slots / heavy_run.GATE)
         self.assertIsNone(self.ask("review-7-judge"))
-        self.assertEqual(room.expected(self.slots), 22)
+        self.assertEqual(room.expected(self.slots), self.load)
         gate.close()
         self.assertTrue(self.ask("review-7-judge"))
-        self.assertGreater(room.expected(self.slots), 30)
+        self.assertGreater(room.expected(self.slots), room.FULL)
 
     def test_the_next_step_of_a_check_goes_before_everybody(self):
         self.load = 500
