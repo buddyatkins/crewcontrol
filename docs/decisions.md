@@ -1643,9 +1643,9 @@ Why: the queue counted only its own runs. It never looked at how busy the comput
 
 - **A review waits in line and goes first.** That's the full check, whatever is started from a workspace called `review-…`, and every run with `--review`.
 - **A builder is put off:** exit code 79 and one line, "heavy_run: not now, because …". Nothing was run. The queue uses 79 for nothing else, and neither do the shell and `timeout`. The line says that no test failed. 75 stays "couldn't run", 124 "out of time".
-- **For 15 minutes at most,** counted from the first "not now" in that workspace to its next run. After that it waits in line like a review, ahead of everybody who asked later, reviews too. So on a day when the load never falls, whoever asked first goes first. 15 minutes is about two full checks, whose middle was 7.5 minutes.
+- **For 15 minutes at most,** counted from the first "not now" in that workspace to its next run. After that it waits in line like a review, ahead of everybody who asked later and holds no lock, reviews too. So on a day when the load never falls, whoever asked first goes first. 15 minutes is about two full checks, whose middle was 7.5 minutes.
 - **With nothing left to code** a builder adds `--wait`, so no AI has to ask again and again. It must still test before it hands over.
-- **The Project Manager names one urgent ticket,** `room.py urgent <KEY> --pr <N>`. Its tests and reviews go first in every line: for a place, for the app's lock and for the Xcode seat. That counts for what asks from then on, not for what stands in a line already. Its turns with pictures keep their usual place in the line for the seat. It ends by itself after 4 hours, so a forgotten one does no harm.
+- **The Project Manager names one urgent ticket,** `room.py urgent <KEY> --pr <N>`. Its tests and reviews go first in every line: for a place, for the app's lock and for the Xcode seat. Only a run that already holds a lock goes before it. That counts for what asks from then on, not for what stands in a line already. Its turns with pictures keep their usual place in the line for the seat. It ends by itself after 4 hours, so a forgotten one does no harm.
 
 **When there's room**
 
@@ -1659,10 +1659,10 @@ Why: the queue counted only its own runs. It never looked at how busy the comput
 
 - A load that never falls, also when other programs cause it, holds a review for 10 minutes at most and a builder for its 15. Then they start one after the other, a minute apart. Nobody waits longer than 3 minutes for that minute, because a turn with pictures can take a place again and again. For half an hour after such a wait the next ones wait only 2 minutes for the load, unless somebody saw it fall meanwhile.
 - After that only the places count, as before the gate. A run that hangs in one is stopped by its time limit.
-- The order of the locks stays the same: the seat for Xcode, the app's lock, a place. A builder is put off before it takes one of them. Whoever holds one already goes like a review, because others may wait for it.
+- The order of the locks stays the same: the seat for Xcode, the app's lock, a place. A builder is put off before it takes one of them. Whoever holds the seat or the app's lock already isn't put off, and goes before everybody who holds neither, urgent runs included, because others may wait for it. Otherwise it could stand behind one that only waits for the load.
 - A review waits for the load before it takes the seat or the app's lock, so others can use them meanwhile. With one in its hand it waits only 2 minutes for the load.
 - There is now also a line for the app's lock. Before, whoever happened to look first got it.
-- A later step of a full check goes before everybody, and doesn't wait for the load: it made that load itself, and it may hold what others wait for.
+- A later step of a full check goes before everybody, whoever holds a lock included, and doesn't wait for the load: it made that load itself, and it may hold what others wait for.
 - A place in line is a lock, so it's free when its run is killed, crashes, or the computer restarts. One that is only frozen is passed over after 30 seconds.
 - `--alone`, `--exclusive`, the seat, the wait for a simulator's start, the fence and the time limits work as before. A turn with pictures takes its place directly, as before. It has the seat, so it would go first anyway.
 

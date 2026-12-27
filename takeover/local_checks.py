@@ -697,6 +697,8 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
         line = heavy_run.seat_module().URGENT if asking and asking.urgent else "check"
         with xcode_seat(seat_dir, f"the full check of pull request {number}", stopped, from_door, line) if with_seat \
                 else contextlib.nullcontext() as seat:
+            if asking:
+                asking.holds = bool(seat)       # so it's the first in the app's line
             with app_turn(repository, stopped, asking) if exclusive else contextlib.nullcontext() as app_lock:
                 yield seat, app_lock
 

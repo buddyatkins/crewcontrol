@@ -44,9 +44,10 @@ ASLEEP = 30             # seconds without a sign from somebody in the line. Then
 LOG, LOG_SIZE = "answers.jsonl", 4_000_000
 BEGAN = "began"         # the folder with the time of the last start in each place. heavy_run.py writes it
 SWITCH, PRESSING, VAIN = "room-on", "urgent.json", "waited-in-vain"
-# Who goes first in a line. A step of a check that is under way comes before everybody: it may hold what others wait for.
-# What is urgent or has waited for long is FIRST, a review NORMAL, and a builder that waits LATER.
-UNDER_WAY, FIRST, NORMAL, LATER = 0, 1, 2, 3
+# Who goes first in a line. A step of a check that is under way comes before everybody, then whoever HOLDS the seat for Xcode
+# or the app's lock, because others may wait for it. What is urgent or has waited for long is FIRST, a review NORMAL, and a
+# builder that waits LATER.
+UNDER_WAY, HOLDS, FIRST, NORMAL, LATER = 0, 1, 2, 3, 4
 
 
 def is_on(folder):
@@ -124,8 +125,8 @@ def is_pressing(folder, *names):
 
 class Line:
     """A place in a line, as a file that its owner keeps locked. So one of a run that was killed belongs to nobody. Call it to
-    ask whether this is the first. Whoever has waited for PUT_OFF comes before everybody who asked later, so nobody waits for
-    good. When the line itself is broken, everybody is first: the locks behind it still hold."""
+    ask whether this is the first. Whoever has waited for PUT_OFF comes before everybody who asked later and holds no lock, so
+    nobody waits for good. When the line itself is broken, everybody is first: the locks behind it still hold."""
 
     def __init__(self, folder, rank, asked, tell=None):
         self.folder, self.tell, self.broken = Path(folder), tell, False
@@ -247,9 +248,11 @@ class Asking:
     def rank(self):
         if self.carries_on:
             return UNDER_WAY
+        if self.holds:
+            return HOLDS
         if self.urgent:
             return FIRST
-        return NORMAL if self.review or self.holds else LATER
+        return NORMAL if self.review else LATER
 
     def too_busy(self):
         """Why the load keeps this from starting, or None."""

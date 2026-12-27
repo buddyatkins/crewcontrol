@@ -1,6 +1,7 @@
 import contextlib
 import json
 import os
+import re
 import signal
 import shutil
 import subprocess
@@ -484,6 +485,37 @@ class LocalChecksTest(unittest.TestCase):
                     mock.patch.object(local_checks, "run_step", lambda *_: 0):
                 local_checks.check(self.app, 7, True, True, [], merge_wait=0, seat_dir=self.home / "seat")
             self.assertEqual(lines, [line])
+
+    def test_it_waits_for_the_load_before_the_seat_and_is_first_in_the_apps_line_with_it(self):
+        slots, happened = self.home / "slots", []
+        with mock.patch("sys.stdout"):
+            room.main(["--slots-dir", str(slots), "on"])
+
+        @contextlib.contextmanager
+        def seat(*_):
+            happened.append("the seat")
+            yield mock.Mock(**{"fileno.return_value": 0})
+
+        @contextlib.contextmanager
+        def app_turn(_repository, _stopped, asking):
+            happened.append(("the app's lock", asking.rank()))
+            yield None
+        everything = local_checks.EVERYTHING, {"install": None, "check": "true"}, True
+        self.facts("true", exclusive=["the simulator"])
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(heavy_run, "SLOTS_DIR", slots), \
+                mock.patch.object(room, "wait_for_the_load", lambda *_: happened.append("the load")), \
+                mock.patch.object(local_checks, "xcode_seat", seat), mock.patch.object(local_checks, "app_turn", app_turn), \
+                mock.patch.object(local_checks, "what_to_run", lambda *_: everything), \
+                mock.patch.object(local_checks, "run_step", lambda *_: 0):
+            local_checks.check(self.app, 7, True, True, [], merge_wait=0, seat_dir=self.home / "seat")
+        self.assertEqual(happened, ["the load", "the seat", ("the app's lock", room.HOLDS)])
+
+    def test_the_record_says_the_highest_load(self):
+        self.assertEqual(self.run_checks()[0], 0)
+        entry = json.loads((self.takeover / "local-checks.jsonl").read_text().splitlines()[-1])
+        said = [int(one) for one in re.findall(r"^heavy_run: .*\(highest load (\d+),", self.log(), re.MULTILINE)]
+        self.assertTrue(said)
+        self.assertEqual(entry["highest"], max(said))
 
     def test_overload_never_turns_a_failure_into_a_pass(self):
         self.facts("false")

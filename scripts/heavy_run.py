@@ -467,6 +467,8 @@ def take_turn(args, profile, stopped):
         held.append(take_seat(args, gate, stopped))
         if held[-1] is None:
             return None
+        if gate:
+            gate.holds = True       # so it's the first in the app's line, too
         seat.record(args.seat_dir, "queue", "started", ticket=args.ticket, feature=args.feature,
                     seconds=round(time.monotonic() - asked, 1))
         seat.clean(args.seat_dir, say=lambda what: say(f"heavy_run: {what}"))
@@ -477,7 +479,7 @@ def take_turn(args, profile, stopped):
     place, slots = Place(args.slots_dir, count, args.alone, tell=say), None
     try:
         if gate:
-            gate.holds = args.exclusive or args.holds
+            gate.holds = bool(held) or args.holds
             room = room_module()
             with room.Line(args.slots_dir / "line", gate.rank(), gate.asked, say) as line:
                 slots = wait_for(room.Turn(gate, place, line, args.alone), None, stopped)

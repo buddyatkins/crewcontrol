@@ -244,6 +244,42 @@ class TheAnswer(Folder):
         step = self.turn(self.asking("review-7", carries_on=True))
         self.assertTrue(step.line())
 
+    def test_with_a_lock_in_its_hand_it_stands_behind_nobody_who_only_waits_for_the_load(self):
+        self.load = 500
+        self.say("urgent", "APP-9")
+        review, urgent = self.turn(self.asking("review-8")), self.turn(self.asking("app-9"))
+        self.assertIsNone(review() or urgent())
+        self.later = 5
+        asking = self.asking("review-7")
+        asking.holds = True
+        holder = self.turn(asking)
+        self.assertIsNone(holder())
+        self.later += room.SHORTLY + 1
+        self.assertIsNone(review() or urgent())
+        self.assertTrue(holder.line())
+        step = self.turn(self.asking("review-6", carries_on=True))
+        self.assertTrue(step.line())        # only a step of a check under way goes before it
+        self.assertFalse(holder.line())
+        step.line.__exit__()
+        self.assertTrue(holder())
+        self.later = room.PUT_OFF + 60      # also when the others have waited for long
+        self.assertTrue(holder.line())
+        self.assertFalse(review.line() or urgent.line())
+        self.assertTrue(holder.line())
+
+    def test_with_the_seat_in_its_hand_it_is_first_in_the_apps_line(self):
+        ranks, seat = [], open(os.devnull)
+        self.addCleanup(seat.close)
+
+        def app_lock(_lock, asking, _stopped):
+            ranks.append(asking.rank())     # and no lock, as when it's stopped
+        args = self.args(exclusive=True, holds=False, alone=False, settle=0, who="review-7", review=True, wait=False, ticket=None,
+                         feature=None, carries_on=False, command=["true"])
+        with mock.patch.object(heavy_run, "take_seat", lambda *_: seat), mock.patch.object(heavy_run, "take_app_lock", app_lock), \
+                mock.patch.object(heavy_run.seat_module(), "clean"), mock.patch.object(heavy_run.seat_module(), "record"):
+            heavy_run.take_turn(args, crewcontrol.load_profile(PROFILE), [])
+        self.assertEqual(ranks, [room.HOLDS])
+
     def test_a_review_waits_for_the_load_before_it_takes_a_lock(self):
         self.load, asking, stopped = BUSY, self.asking("review-7-judge"), []
         waits = threading.Thread(target=room.wait_for_the_load, args=(asking, stopped))
@@ -302,12 +338,12 @@ class TheAnswer(Folder):
         self.assertEqual(alone.place.held, [])
         self.assertEqual(len(urgent()), 2)
 
-    def test_whoever_holds_the_apps_lock_is_never_put_off_and_goes_like_a_review(self):
+    def test_whoever_holds_the_apps_lock_is_never_put_off_and_goes_before_who_holds_none(self):
         held = [heavy_run.take_slot(self.slots, 2) for _ in range(2)]
         asking = self.asking()
         asking.holds = True
         self.assertIsNone(self.turn(asking)())
-        self.assertEqual(asking.rank(), room.NORMAL)
+        self.assertEqual(asking.rank(), room.HOLDS)
         [one.close() for one in held]
 
     def args(self, line="screen", **more):
@@ -603,6 +639,15 @@ class InTheQueue(Folder):
         self.assertEqual(review.wait(30), 0)
         self.forget_starts()
         self.assertEqual(builder.wait(30), 0)
+
+    def test_a_review_leaves_the_apps_lock_free_while_it_waits_for_the_load(self):
+        self.set_load(BUSY)
+        lock = self.home / ".crewcontrol" / "locks" / heavy_run.app_lock(crewcontrol.load_profile(PROFILE).repository).name
+        review = self.start("review-7-judge", "--exclusive")
+        self.assertTrue(self.in_line())
+        self.assertFalse(heavy_run.taken(lock))
+        self.set_load(QUIET)
+        self.assertEqual(review.wait(30), 0)
 
     @unittest.skipIf(os.geteuid() == 0, "root may write anywhere")
     def test_a_folder_that_cant_be_used_doesnt_stop_the_tests(self):
