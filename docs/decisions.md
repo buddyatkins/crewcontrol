@@ -1633,7 +1633,7 @@ Limits: the file counts, not what's in it. An app's own settings in `.claude/set
 Affects: `scripts/snapshot.py`, `scripts/roll_call.py`, `scripts/idea.py`, the Project Manager's soul, docs/snapshot.md, docs/policy.md, docs/design.md, docs/runbook.md.
 
 ### D-100 · Every test asks first whether the computer has room
-Proposed · 2026-12-26 · the owner agreed to the idea, not yet to switching it on
+Accepted · 2026-12-26 · owner
 
 Every test on this computer first asks a small program for room, except tiny ones. It answers from what is running, who waits and how busy the whole computer is. It uses no AI. It's a part of the queue, `heavy_run.py`, not a second one.
 
