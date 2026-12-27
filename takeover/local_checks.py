@@ -323,12 +323,14 @@ def changed_files(repo, base, tree):
 
 
 @contextlib.contextmanager
-def locked(path, stopped, waiting=None):
-    """Hold the file's lock. With `waiting`, wait a turn; without, give None when it's taken."""
+def locked(path, stopped, waiting=None, first=lambda: True):
+    """Hold the file's lock. With `waiting`, wait a turn; without, give None when it's taken. first: whether it's our turn."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a") as file:
         while True:
             try:
+                if not first():
+                    raise BlockingIOError
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
@@ -342,6 +344,19 @@ def locked(path, stopped, waiting=None):
                     raise NotRun("It was stopped while waiting its turn") from None
                 time.sleep(0.2)
         yield file
+
+
+@contextlib.contextmanager
+def app_turn(repository, stopped):
+    """The app's lock. In line with the crew's other runs, once they ask for room (D-100)."""
+    lock, first = heavy_run.app_lock(repository), None
+    with contextlib.suppress(Exception):        # without a line, whoever looks first gets it, as before
+        import room
+        if room.is_on(heavy_run.SLOTS_DIR):
+            first = room.Line(room.app_line(lock), room.NORMAL, time.time(), heavy_run.say)
+    with first or contextlib.nullcontext(), \
+            locked(lock, stopped, "Waiting: another check of this app is running", first or (lambda: True)) as mine:
+        yield mine
 
 
 @contextlib.contextmanager
@@ -653,7 +668,7 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
             file.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "pr": number, "head": head,
                                    "base": tip, "tree": tree, "covers": covers, "commands": commands,
                                    "quality": quality, "score": str(score), "result": result, "xcode": seat_needed,
-                                   "waited": waited}) + "\n")
+                                   "waited": waited, "seconds": took}) + "\n")
 
     @contextlib.contextmanager
     def turns(with_seat):
@@ -661,8 +676,7 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
         for each other, and one without the seat isn't held up by one that waits for it."""
         with xcode_seat(seat_dir, f"the full check of pull request {number}", stopped, from_door) if with_seat \
                 else contextlib.nullcontext() as seat:
-            with locked(heavy_run.app_lock(repository), stopped, "Waiting: another check of this app is running") \
-                    if exclusive else contextlib.nullcontext() as app_lock:
+            with app_turn(repository, stopped) if exclusive else contextlib.nullcontext() as app_lock:
                 yield seat, app_lock
 
     answer = without_running()
@@ -671,7 +685,7 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
     post("pending", f"Running {covers} on {crewcontrol.here()} with {against}")
     log = folder / ".crewcontrol" / "evidence" / "local-checks" / f"pr-{number}-{head[:7]}.log"
     score = log.with_suffix(".score.txt")
-    home, waited = Path.home() / ".crewcontrol", None
+    home, waited, took = Path.home() / ".crewcontrol", None, None
     name = repository.replace("/", "__").lower()
     try:
         identity = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
@@ -716,8 +730,15 @@ def check(folder, number, again, dry_run, stopped, busy=heavy_run.BUSY, settle=h
                     if stopped:
                         raise NotRun("It was stopped before it started")
                     locks = [lock for lock in (seat, app_lock, copy_lock) if lock]
-                    failed = run_checks(commands, log, lambda command, output: run_step(
-                        profile, options, command, copy, output, env, minutes * 60, locks, stopped))
+                    options += ["--who", f"review-{number}"]
+                    began, steps = time.monotonic(), itertools.count()
+                    # Only the first step asks how busy this computer is. The load of the next one is the check's own.
+                    try:
+                        failed = run_checks(commands, log, lambda command, output: run_step(
+                            profile, [*options, *["--carries-on"] * bool(next(steps))], command, copy, output, env, minutes * 60,
+                            locks, stopped))
+                    finally:
+                        took = round(time.monotonic() - began, 1)       # its waits for a place included
                     if not failed and not scored(copy, tip, commit, limits, score):
                         failed = SCORE
                 over = True

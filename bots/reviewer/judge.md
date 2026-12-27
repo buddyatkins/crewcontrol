@@ -34,7 +34,7 @@ For an app divided into sides, such as server and app, `local_checks.py` runs on
 2. Record `review_started` again just before (see Record), because it can wait long for its turn.
 3. Run it in the background, and follow it to the end:
    - **Checks on this Mac** (the project facts say so): the `local_checks.py` command there, without `heavy_run.py` in front. It merges, waits its turn, runs, scores and posts the result. The same code that passed before isn't run again. Its last line says what passed: "everything", or one side "only". Put that in the verdict.
-   - **Any other app:** fetch, merge the newest target branch into your workspace again, and run `python3 <crewcontrol>/scripts/heavy_run.py <profile> --minutes 180 -- <check command>` there, with `--exclusive` if it uses a simulator or the screen. Without `--minutes 180`, a long check would be stopped after 60 minutes. Then score it again: `python3 <crewcontrol>/scripts/code_score.py <profile> <workspace> --base <base_sha>`.
+   - **Any other app:** fetch, merge the newest target branch into your workspace again, and run `python3 <crewcontrol>/scripts/heavy_run.py <profile> --review --minutes 180 -- <check command>` there, with `--exclusive` if it uses a simulator or the screen. Without `--minutes 180`, a long check would be stopped after 60 minutes. Then score it again: `python3 <crewcontrol>/scripts/code_score.py <profile> <workspace> --base <base_sha>`.
 4. The target commit it ran with is the verdict's `base_sha`, in full. Other work may have landed while it waited.
 5. **It passed:** look at what the score still asks you to confirm, then give the `PASS` at once. The next full check waits a few minutes for this merge.
 6. **It failed:** find each failed test in the log, and why. Then give a `FIX` that starts with "Failed the full check". Report whether `local_checks.py` posted that result on the pull request: then the round number stays.
@@ -46,7 +46,7 @@ For an app divided into sides, such as server and app, `local_checks.py` runs on
 - Overloaded again, and the same test failed both times: that's a failure. Give an ordinary `FIX`.
 - Overloaded again, with other tests: no verdict. Report "The Mac is too busy for the full check".
 
-**What you start yourself to try a change** goes through `heavy_run.py` too, and so does what a script of yours starts: building the app or a Swift package, its tests, a simulator, a browser, a UI test.
+**What you start yourself to try a change** goes through `heavy_run.py <profile> --review` too, and so does what a script of yours starts: building the app or a Swift package, every test, a simulator, a browser. `--review` lets you go before the builders. Only a test that the queue itself called tiny runs directly.
 
 - A run that uses a simulator, a browser, the screen or anything else only one run may use gets `--exclusive`.
 - "heavy_run: stopped, because…" means it broke this rule. Correct the command. It says nothing about the change.

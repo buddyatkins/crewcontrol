@@ -117,7 +117,7 @@ GitHub may refuse these rules on a private repository unless the account has a p
 Check the profile, `.local/<project>.toml`:
 
 - plan usage caps;
-- limits. It starts with one builder at a time. `max_heavy_runs` is how many full checks, app builds and simulator runs this computer takes at once;
+- limits. It starts with one builder at a time. `max_heavy_runs` is how many tests, full checks, app builds and simulator runs this computer takes at once;
 - models. `python3 crewcontrol.py models .local/<project>.toml` lists them.
 
 The project stays paused until the last set-up step. While it's paused its crew counts as stopped, and the roll calls wake nobody. From then on the crew builds, one builder at a time. The limits are instructions for now; nothing enforces them yet.
@@ -246,6 +246,16 @@ Stopping, power cuts, bugs and cancelling have never been tried with live bots. 
 **While the crew is off, nobody responds to problems in your live app.** That goes for wrap up, stop now and a power cut.
 
 Leave **Resume running chats on restart** on in Orca (Settings → Chat UI). Without it, every interrupted chat has to wait for the roll call.
+
+### The gate for tests
+
+Off until you switch it on (D-100). Tell the agent in this folder:
+
+- **"Switch on the gate for tests",** or "off". Both count from the next test on, and nothing that is running is stopped.
+- **"Compare the tests before and after the gate".** It runs `python3 scripts/room_report.py <app folder>`, best after two working days with about as much work as before. The record is kept while the gate is off too.
+- **"Is the gate for tests on?"** It runs `python3 scripts/room.py status`.
+
+If builders are often told "not now" while the computer has little to do, look at the load in `~/.crewcontrol/heavy/answers.jsonl`. The numbers are at the top of `scripts/room.py`.
 
 ## Moving
 

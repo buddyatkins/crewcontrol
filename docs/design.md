@@ -481,6 +481,7 @@ The Mac's processor is the limit when several builders work at once, so each tes
 - **Once per version.** A version that goes back for another reason doesn't get one. The same code isn't run twice. For an app whose checks run on this Mac, the next check gives a change that just passed 5 minutes to be merged, and then tests with it.
 - **Failed the full check.** The same worker fixes it. It counts as a failed check (`max_ci_attempts`), not as a failed review.
 - **One queue.** Full checks, app builds and simulators all go through `scripts/heavy_run.py`: at most `max_heavy_runs` at once. `--exclusive` keeps two runs of one app off the same simulator or screen. A run that tests in a simulator without it, or in two at once, is stopped. While a simulator starts, until it has settled, no other heavy run begins, and the start waits for those that are going on. Both waits end after 8 to 10 minutes (D-092). A run that hangs is stopped after 60 minutes, or after the time its caller gave it. The steps of `local_checks.py` have their own limit, and a full check that runs as one command gets 180 minutes (D-095). Containers stay on, so whoever started one removes it.
+- **Every test asks for room first,** once the gate is switched on (D-100). A test that takes less than 10 seconds is the only exception, and the queue itself says which one that is. A script answers, from what is running, who waits and the load of the whole computer. A review waits in line and goes first. A builder hears "not now", goes on coding and asks again, for about 15 minutes at most. The Project Manager only says which one ticket is urgent. If the gate breaks, the queue works as it did without it.
 - **An overloaded Mac.** When tests fail while the Mac is overloaded, that is no failure and no pass. The check runs once more, alone, and that result counts. If the Mac is still too busy, there's no verdict, and the Project Manager holds new builders back until the check has run.
 
 ### Models at a glance
@@ -950,7 +951,7 @@ Add `.crewcontrol/` to the project's `.gitignore`.
 - **Plan limits.** A percentage-of-plan cap for Claude and one for Codex, from `orca account list --json`. Reaching one blocks new work on that plan. Unknown or stale readings count as blocked. There's no dollar limit (D-037).
 - **Changing a limit, or stopping only releases** (`releases_paused`). Only you can. The Project Manager changes that one setting in the profile, on your exact words from the Product Owner (D-057).
 - **Capacity.** `max_builders`, and `max_open_prs` counting builders that don't have a pull request yet. One quick fix may start beyond `max_builders`.
-- **Computer load.** `max_heavy_runs` (default 2) full checks, app builds or simulator runs at once on this computer, across every crew and project. `scripts/heavy_run.py` makes the rest wait their turn. It works only for what is started through it, so the souls and the workers' rules require that.
+- **Computer load.** `max_heavy_runs` (default 2) full checks, app builds or simulator runs at once on this computer, across every crew and project. `scripts/heavy_run.py` makes the rest wait their turn, and with the gate for tests on, nothing new starts above a load of 3 for each core (D-100). It works only for what is started through it, so the souls and the workers' rules require that.
 - **Code limits.** `[quality]` in the profile. The policy doesn't decide on them: the Reviewer's score does, and for an app whose checks run on this Mac the checks fail over a limit.
 - **Review rounds.** `max_review_rounds` (default 2) and `max_ci_attempts` (default 3). Past the limit, a new worker start for that ticket is refused until the Architect records a call. A `FIX` found in a retest doesn't count, and one that only failed the full check counts as a check attempt instead. A check run that was cancelled or went stale counts as nothing, though it still blocks a merge.
 - **Merge rules.**
@@ -1112,7 +1113,9 @@ crewcontrol/
   scripts/setup_crew.py  the checks behind ./setup
   scripts/install_bots.py   proposes the bots, installs souls and the block list
   scripts/share_copy.py  makes a clean copy to give to someone else
-  scripts/heavy_run.py   shared queue for full checks, app builds and simulators
+  scripts/heavy_run.py   shared queue for tests, full checks, app builds and simulators
+  scripts/room.py        whether there's room for one more: the gate for tests, and what is urgent
+  scripts/room_report.py compares the tests before and after the gate was switched on
   scripts/code_score.py  scores a change against the app's limits; swift_score.py counts Swift for it
   scripts/review_waiting.py   precheck for the review sweep
   scripts/snapshot.py    takes the live readings

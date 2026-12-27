@@ -1632,6 +1632,58 @@ Limits: the file counts, not what's in it. An app's own settings in `.claude/set
 
 Affects: `scripts/snapshot.py`, `scripts/roll_call.py`, `scripts/idea.py`, the Project Manager's soul, docs/snapshot.md, docs/policy.md, docs/design.md, docs/runbook.md.
 
+### D-100 · Every test asks first whether the computer has room
+Proposed · 2026-12-26 · the owner agreed to the idea, not yet to switching it on
+
+Every test on this computer first asks a small program for room, except tiny ones. It answers from what is running, who waits and how busy the whole computer is. It uses no AI. It's a part of the queue, `heavy_run.py`, not a second one.
+
+Why: the queue counted only its own runs. It never looked at how busy the computer was, and many of the builders' smaller tests asked nobody. Loads of 65 to 220 on 10 cores were seen on one day. Tests then ran into their time limits and were repeated.
+
+**Who gets what answer**
+
+- **A review waits in line and goes first.** That's the full check, whatever is started from a workspace called `review-…`, and every run with `--review`.
+- **A builder is put off:** exit code 79 and one line, "heavy_run: not now, because …". Nothing was run. The queue uses 79 for nothing else, and neither do the shell and `timeout`. The line says that no test failed. 75 stays "couldn't run", 124 "out of time".
+- **For 15 minutes at most,** counted from the first "not now" in that workspace to its next run. After that it waits in line like a review, ahead of everybody who asked later. 15 minutes is about two full checks, whose middle was 7.5 minutes.
+- **With nothing left to code** a builder adds `--wait`, so no AI has to ask again and again. It must still test before it hands over.
+- **The Project Manager names one urgent ticket,** `room.py urgent <KEY> --pr <N>`. Its tests and reviews go first. It ends by itself after 4 hours, so a forgotten one does no harm.
+
+**When there's room**
+
+- **A free place** of `max_heavy_runs`, as before. All tests share these places. On the busier of two days the crew's own runs, small tests included, filled about one of the two on average, so more places weren't needed.
+- **A load below 3 for each core,** 30 on this Mac. Of the checks without simulators whose first step showed a load of 30 or less, 3 of 30 later went past 80, from where a failure counts as the computer's fault (D-077). Above 30 it was 5 of 7. Those are few, so the number is to be looked at again with the new record.
+- **What just began counts already.** The load is an average that shows only 63% of something new after a minute. So each run that began lately adds one full computer to it, less with every second. Without that, several would start in the same quiet moment. Only the first in line may start, so two never decide at once.
+
+**What is tiny:** less than 10 seconds. No bot has to judge it: each test goes through the queue the first time, and the queue then says "it's tiny. Run exactly this directly next time". Of the direct test calls measured, a third were that short, and together they took about 1% of the time.
+
+**Nobody waits for good, and nobody waits for each other**
+
+- A load that never falls, also when other programs cause it, holds a review for 10 minutes at most and a builder for its 15. Then they start one after the other, a minute apart. For half an hour after such a wait the next ones wait only 2 minutes for the load, unless somebody saw it fall meanwhile.
+- After that only the places count, as before the gate. A run that hangs in one is stopped by its time limit.
+- The order of the locks stays the same: the seat for Xcode, the app's lock, a place. A builder is put off before it takes one of them. Whoever holds one already goes like a review, because others may wait for it.
+- There is now also a line for the app's lock. Before, whoever happened to look first got it.
+- A later step of a full check doesn't wait for the load: it made that load itself.
+- A place in line is a lock, so it's free when its run is killed, crashes, or the computer restarts. One that is only frozen is passed over after 30 seconds.
+- `--alone`, `--exclusive`, the seat, the wait for a simulator's start, the fence and the time limits work as before. A turn with pictures takes its place directly, as before. It has the seat, so it would go first anyway.
+
+**When the gate itself breaks,** the queue goes on as it did before the gate: only the places count, and one line says so. A damaged note counts as none. A builder is only put off when the time of its first question could be written down. If not even a place can be taken, such as in a folder that can't be written, the test runs without one. Better one too many than none ever again.
+
+**The record,** `answers.jsonl` beside the places, has the time, the workspace's name, builder or review, the load, the answer, how long it waited, and how the run ended. No commands, paths or secrets. It's kept while the gate is off too, so there's a real "before". `scripts/room_report.py` compares both sides.
+
+**Off until the owner says so.** `room.py on` and `off` take effect with the next test. A file in the folder of the queue is the switch, so when the folder is lost, it's off.
+
+What it doesn't do: a test that a bot starts directly, against its instructions, isn't stopped (I-057). The load of the agents themselves counts, but nothing here lowers it. In WSL the load says nothing about Windows (D-094).
+
+Rejected:
+- **A bot that decides,** or asking the Project Manager. Each answer would take time and cost part of the plan.
+- **A list of what is tiny,** by tool or folder. The same command can take 3 seconds in one app and 3 minutes in another.
+- **Stopping a "tiny" test after 10 seconds.** That throws away work and looks like a failure.
+- **Letting every builder wait, as before.** The owner wants them to go on coding.
+- **Pausing runs that are going on** when a review comes. Their own time limits would then fail them.
+
+Not proven yet: all of it in real use, whether bots keep coding after "not now", and whether 30 and 15 minutes are right (T24).
+
+Affects: `scripts/room.py`, `scripts/room_report.py`, `scripts/heavy_run.py`, `takeover/local_checks.py`, `xcode_turn/short_test.py`, `worker.md`, `judge.md`, the Project Manager's and the Builder's soul, `bots/release/set-up.md`, AGENTS.md, runbook.md, policy.md, design.md, design.html. Extends D-027, D-077, D-092 and D-095.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
@@ -1659,6 +1711,7 @@ Affects: `scripts/snapshot.py`, `scripts/roll_call.py`, `scripts/idea.py`, the P
 | T21 | When work has to wait on purpose, does the bot record a hold, end it, and have the work carried on? | Not run | |
 | T22 | Does the live Product Owner offer a fitting part, guide the owner through it, and does a website get early pictures with `browser` and `screens-first`? | Not run | |
 | T23 | Does the crew work on a real Windows PC, from set-up to a merged feature, also after an idle stop and a restart? | Not run. Tested on Linux only. | |
+| T24 | With the gate for tests on, do builders keep coding after "not now" and still test before they hand over, do reviews wait less, and are fewer tests repeated? | Not run | |
 
 ## Reviews before the first live run
 

@@ -711,7 +711,7 @@ class Test:
             return {"refused": (done.stderr or done.stdout)[-500:] or "no answer"}, done.seconds
 
     def queued(self, *options, command):
-        return " ".join(map(quoted, (sys.executable, QUEUE, self.test["profile"], *options, "--", *command)))
+        return " ".join(map(quoted, (sys.executable, QUEUE, self.test["profile"], "--review", *options, "--", *command)))
 
     def start_turn(self):
         self.undisturbed()

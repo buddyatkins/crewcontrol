@@ -2,6 +2,13 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-26 · Every test asks first whether the computer has room (proposed)
+
+- A small program answers, without AI, from what is running and how busy the whole computer is. Reviews go first. A builder is told "not now, keep coding", for about 15 minutes at most. Tests of less than 10 seconds need no answer (D-100).
+- **It's off until you switch it on.** Tell the agent "Switch on the gate for tests". "Switch off" brings back the queue as it was.
+- The queue now writes down when each run started, how long it waited and how busy the computer was, so that before and after can be compared.
+- **Do this:** run `./setup --yes`, because the instructions of the Project Manager and the Builder changed.
+
 ## 2026-12-26 · An update of the crew's rules doesn't take the staging slot
 
 - A pull request that changes only the crew's block list in an app, with no feature behind it, no longer stops the next feature from going to staging, and the roll call and crew view show it as finished. No `staged` line is needed. Everything else takes the slot as before (D-099).

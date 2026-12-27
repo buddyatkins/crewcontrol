@@ -25,12 +25,17 @@ test that fails on an overloaded one says little about the code.
 that hangs would hold its place for good. A container stays on: it belongs to Docker. Waiting for a turn doesn't count.
 The steps of local_checks.py have their own limit. A full check that runs as one command here needs more (D-095).
 
+Once it's switched on, every run first asks room.py whether there's room on this computer (D-100). Reviews wait in line
+and go first: --review says that it is one. A builder's run is put off instead: exit code 79 and one line that begins with
+"heavy_run: not now". Nothing was run then. --wait makes it wait in line, for a builder with nothing left to code.
+
 A simulator that starts has the queue to itself until it has settled: it waits until the other runs have ended,
 and no new one begins meanwhile. Both waits have a limit, and whoever reaches it goes on and says so. A command that
 starts one from a script waits right there (xcode_turn/start_quietly), and that isn't counted as its own time.
 """
 
 import argparse
+import contextlib
 import fcntl
 import json
 import os
@@ -134,6 +139,12 @@ class Place:
         """gate: False for whoever starts the simulator itself."""
         self.slots_dir, self.count, self.alone, self.gate, self.tell = slots_dir, count, alone, gate, tell
         self.held, self.told, self.waited, self.last = [], set(), 0, None
+        self.why = None         # what it waits for
+
+    def let_go(self):
+        for one in self.held:
+            one.close()
+        self.held = []
 
     def say_once(self, what):
         if self.tell and what not in self.told:
@@ -153,16 +164,19 @@ class Place:
             self.waited += now - self.last if self.last else 0
             self.last = now
             if self.waited < GATE_WAIT:
-                for one in self.held:
-                    one.close()
-                self.held = []
+                self.let_go()
+                self.why = "a simulator is starting"
                 self.say_once("Waiting: a simulator is starting, and has the computer to itself until it has settled")
                 return None
             self.say_once(f"heavy_run: a simulator has been starting for {GATE_WAIT // 60} minutes, so this no longer waits for it")
         else:
             self.last = None
         if len(self.held) == wanted:
+            for one in self.held:
+                with contextlib.suppress(OSError):
+                    os.utime(one.name)      # room.py reads from it when this began
             return self.held
+        self.why = f"{self.count} heavy runs are already going on" if not self.alone else "other heavy runs are going on"
         self.say_once("Waiting: this one runs alone, once the other heavy runs are done" if self.alone else
                       f"Waiting: {self.count} heavy runs are already going on this computer")
         return None
@@ -355,29 +369,120 @@ def callers():
     return found
 
 
+def room_module():
+    """Whether there's room on this computer. Loaded only when it's needed, because it uses this file itself."""
+    import room
+    return room
+
+
+def asks_for_room(args):
+    """This run's question to room.py, or None when that is broken. Then the places alone count, as before (D-100)."""
+    try:
+        return room_module().Asking(args.slots_dir, args.who, args.review or FULL_CHECK in args.command, args.wait, args.ticket,
+                                    args.carries_on, say)
+    except Exception as error:
+        say(f"heavy_run: can't ask whether there's room ({type(error).__name__}), so this only waits for a place")
+        return None
+
+
+class Sooner:
+    """Ends a wait when somebody stopped it, or when it's time to ask again with a better place."""
+
+    def __init__(self, stopped, due):
+        self.stopped, self.due = stopped, due
+
+    def __bool__(self):
+        return bool(self.stopped) or self.due()
+
+
+def take_seat(args, asking, stopped):
+    """The seat for Xcode, or None when stopped. A review stands in line like a check, and so does a builder that was put
+    off for long enough."""
+    seat = seat_module()
+
+    def ask(line, stopped):
+        return seat.wait_for(args.seat_dir, line, lambda: seat.take(args.seat_dir, "a run in the queue"), stopped, say)
+    if asking and args.line != "check":
+        found = None if asking.review or asking.urgent or asking.due() else ask(args.line, Sooner(stopped, asking.due))
+        return found or (None if stopped else ask("check", stopped))
+    return ask(args.line, stopped)
+
+
+def take_app_lock(lock, asking, stopped, tell=say):
+    """The app's lock, or None when stopped. In line, because whoever only looks now and then could always come too late."""
+    if not asking:
+        return wait_for(lambda: take(lock), "another run of this app has the simulator or screen", stopped)
+    room = room_module()
+    with room.Line(room.app_line(lock), asking.rank(), asking.asked, tell) as first:
+        return wait_for(lambda: first() and take(lock), "another run of this app has the simulator or screen", stopped)
+
+
+def before_the_locks(args, asking, lock, stopped):
+    """A builder is put off before it takes the seat or the app's lock, so that it never holds up a review meanwhile."""
+    room = room_module()
+    slots = [args.slots_dir / f"slot-{number}.lock" for number in range(1, args.places + 1)]
+    ways = [(lambda: args.xcode and (taken(args.seat_dir / "seat.lock") or seat_module().waiting(args.seat_dir)),
+             "somebody else has Xcode"),
+            (lambda: taken(lock) or room.somebody_waits(room.app_line(lock)), "another run of this app has the simulator or screen"),
+            (lambda: taken(args.slots_dir / GATE), "a simulator is starting"),
+            (lambda: all(map(taken, slots)), f"{args.places} heavy runs are already going on"),
+            (lambda: room.somebody_waits(args.slots_dir / "line"), "somebody else is ahead in the line")]
+    wait_for(lambda: asking.before_the_locks(ways), None, stopped)
+
+
 def take_turn(args, profile, stopped):
     """(every lock this run needs, the slots among them), or None when stopped. The seat always comes first, then the
-    app's lock and the slots in order, so two runs can't wait for each other. See Place for a simulator that starts."""
+    app's lock and the slots in order, so two runs can't wait for each other. See Place for a simulator that starts, and
+    room.py for who goes first. Raises its NotNow for a builder's run that is put off. That one holds nothing then."""
     held, count = [], profile.max_heavy_runs
+    args.places, lock = count, app_lock(profile.repository) if args.exclusive else None
+    asking = args.asking = asks_for_room(args)
+    gate = asking if asking and room_module().is_on(args.slots_dir) else None
+    if gate and args.exclusive:
+        try:
+            before_the_locks(args, gate, lock, stopped)
+        except Exception as error:
+            if type(error).__name__ == "NotNow":
+                asking.log("not now")
+                raise
+            say(f"heavy_run: can't tell whether there's room ({type(error).__name__}), so this only waits for its turn")
+            gate = None
+        if stopped:
+            return None
     if args.xcode:
         seat, asked = seat_module(), time.monotonic()
-        held.append(seat.wait_for(args.seat_dir, args.line, lambda: seat.take(args.seat_dir, "a run in the queue"),
-                                  stopped, say))
+        held.append(take_seat(args, gate, stopped))
         if held[-1] is None:
             return None
         seat.record(args.seat_dir, "queue", "started", ticket=args.ticket, feature=args.feature,
                     seconds=round(time.monotonic() - asked, 1))
         seat.clean(args.seat_dir, say=lambda what: say(f"heavy_run: {what}"))
     if args.exclusive:
-        held.append(wait_for(lambda: take(app_lock(profile.repository)), "another run of this app has the simulator or screen",
-                             stopped))
+        held.append(take_app_lock(lock, gate, stopped))
         if held[-1] is None:
             return None
-    slots = wait_for(Place(args.slots_dir, count, args.alone, tell=say), None, stopped)
+    place, slots = Place(args.slots_dir, count, args.alone, tell=say), None
+    try:
+        if gate:
+            gate.holds = args.exclusive
+            room = room_module()
+            with room.Line(args.slots_dir / "line", gate.rank(), gate.asked, say) as line:
+                slots = wait_for(room.Turn(gate, place, line, args.alone), None, stopped)
+        else:
+            slots = wait_for(place, None, stopped)
+    except OSError as error:        # not even a place can be taken. Better one run too many than none ever again
+        say(f"heavy_run: the queue can't be used ({error.strerror}), so this runs without a place in it")
+        slots = []
+    except Exception as error:
+        if type(error).__name__ == "NotNow":
+            asking.log("not now")
+        raise
     if slots is None:
         return None
     if args.alone:
         wait_for(lambda: os.getloadavg()[0] < CALM, "for this computer to calm down", stopped, args.settle)
+    if asking:
+        asking.started()
     return held, slots
 
 
@@ -556,6 +661,18 @@ def run(command, stopped, loads, exclusive=False, watch=None, strict=False, door
     return code if code >= 0 else 128 - code
 
 
+def it_is_over(args, code, seconds, most):
+    """Write down how it went, and tell a builder when a test is too small for the queue."""
+    if not args.asking:
+        return
+    with contextlib.suppress(Exception):        # the command's own result counts, whatever happens here
+        args.asking.log("over", seconds=round(seconds, 1), code=code, highest=round(most, 1),
+                        overloaded=code not in (0, None, OUT_OF_TIME) and most >= args.busy)
+        room = room_module()
+        if code == 0 and seconds < room.TINY and not (args.exclusive or args.alone or FULL_CHECK in args.command):
+            say(f"heavy_run: this took less than {room.TINY} seconds, so it's tiny. Run exactly this directly next time")
+
+
 def not_named(args, from_door):
     """Why this command can't run with the seat, once the crew works this way (D-084)."""
     sys.path.insert(0, str(ROOT / "xcode_turn"))
@@ -579,11 +696,15 @@ def main(argv=None):
     parser.add_argument("--minutes", type=float, default=LONGEST, help=f"how long it may run, {LONGEST} without this")
     parser.add_argument("--xcode", action="store_true", help="it builds the app, or uses a simulator or the Mac app")
     parser.add_argument("--line", choices=("check", "fix", "screen"), default="screen", help="who goes first for Xcode")
-    parser.add_argument("--ticket", help="the ticket that needs Xcode")
+    parser.add_argument("--review", action="store_true", help="it checks or tries a change for the Reviewer, so it goes first")
+    parser.add_argument("--wait", action="store_true", help="a builder with nothing left to code: wait instead of \"not now\"")
+    parser.add_argument("--ticket", help="the ticket that this is for")
     parser.add_argument("--feature", help="or the whole feature that is reviewed")
     parser.add_argument("--seat-dir", type=Path, default=SEAT_DIR, help=argparse.SUPPRESS)
     parser.add_argument("--seat-fd", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--strict", action="store_true", help=argparse.SUPPRESS)       # from the door, see below
+    parser.add_argument("--who", help=argparse.SUPPRESS)        # from local_checks.py, as the next one
+    parser.add_argument("--carries-on", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--slots-dir", type=Path, default=SLOTS_DIR, help=argparse.SUPPRESS)
     parser.add_argument("--busy", type=float, default=BUSY, help=argparse.SUPPRESS)
     parser.add_argument("--settle", type=float, default=SETTLE, help=argparse.SUPPRESS)
@@ -623,6 +744,10 @@ def main(argv=None):
     try:
         held = take_turn(args, profile, stopped)
     except Exception as error:
+        if type(error).__name__ == "NotNow":
+            room = room_module()
+            say(room.not_now(args.asking, error))
+            return room.NOT_NOW
         if type(error).__name__ != "NotClean":
             raise
         say(f"heavy_run: not started, because {error}")
@@ -640,6 +765,7 @@ def main(argv=None):
     except seat_module().NotClean as error:
         say(f"heavy_run: not started, because {error}")
         return 75
+    code, began = None, time.monotonic()
     quiet = None        # inside the fence nothing can start a simulator
     if not fenced and (args.exclusive or given or FULL_CHECK in args.command):
         quiet = tempfile.TemporaryDirectory(prefix="crew-starts-", ignore_cleanup_errors=True)
@@ -652,6 +778,7 @@ def main(argv=None):
         print(f"error: can't run {args.command[0]} ({error.strerror})", file=sys.stderr)
         return 127
     finally:
+        it_is_over(args, code, time.monotonic() - began, max(loads, default=0))
         if quiet:
             quiet.cleanup()
         if watch:

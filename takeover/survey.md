@@ -41,7 +41,7 @@ Do this yourself, before any helper starts. Read the README and the agent files 
 2. **Read each command before you run it**, and the scripts it calls, install scripts included. Never run one that deploys, publishes, changes a real database, fills one with data, or sends anything. If you can't tell, don't run it, and write "not proven".
 3. Use invented values for settings it needs. If it can't start without a real key, stop there and say which one, by name.
 4. If it needs a port, database, simulator or device, look whether that is free. Never stop someone else's. It goes under `exclusive`.
-5. Run install, the checks, and the app itself. If the crew has a profile for this app, go through its queue: `python3 <crewcontrol>/scripts/heavy_run.py <profile> -- <command>`. During a takeover there normally is none: then run one heavy thing at a time.
+5. Run install, the checks, and the app itself. If the crew has a profile for this app, go through its queue: `python3 <crewcontrol>/scripts/heavy_run.py <profile> --wait -- <command>`. During a takeover there normally is none: then run one heavy thing at a time.
 6. **Run the checks twice.** Failing both times is broken, failing once is flaky. List each by name.
 7. Open the app and walk its main journey. Save a few screenshots for the report.
 

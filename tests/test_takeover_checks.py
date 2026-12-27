@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts"), str(ROOT / "takeover")]
 import heavy_run  # noqa: E402
 import local_checks  # noqa: E402
+import room  # noqa: E402
 import snapshot  # noqa: E402
 
 XCODE_ONLY = "needs a Mac: checks with Xcode are refused anywhere else"
@@ -405,6 +407,40 @@ class LocalChecksTest(unittest.TestCase):
         self.assertEqual(process.returncode, 1, out + err)
         self.assertEqual((self.posts()[-1]["state"], self.results()), ("failure", ["overloaded", "failure"]))
         self.assert_clean()
+
+    def test_every_step_goes_as_a_review_and_only_the_first_asks_for_room(self):
+        self.facts("true")
+        self.assertEqual(self.run_checks()[0], 0)
+        lines = (self.home / ".crewcontrol" / "heavy" / "answers.jsonl").read_text().splitlines()
+        self.assertEqual([(one["who"], one["kind"], one["answer"]) for one in map(json.loads, lines)],
+                         [("review-7", "review", "go"), ("review-7", "review", "over")] * 2)
+        steps = []
+
+        def step(_profile, options, *_rest):
+            steps.append("--carries-on" in options)
+            return 0
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(local_checks, "run_step", step):
+            self.assertEqual(local_checks.check(self.app, 7, True, True, [], merge_wait=0, seat_dir=self.home / "seat")[0], 0)
+        self.assertEqual(steps, [False, True])
+
+    def test_a_check_takes_its_turn_in_the_apps_line(self):
+        slots, lock, turns = self.home / "slots", self.home / "app.lock", []
+        slots.mkdir()
+        (slots / room.SWITCH).touch()
+
+        def check():
+            with local_checks.app_turn("someone/app", []) as held:
+                turns.append(held is not None)
+        with mock.patch.object(heavy_run, "SLOTS_DIR", slots), mock.patch.object(heavy_run, "app_lock", lambda _name: lock), \
+                room.Line(room.app_line(lock), room.NORMAL, time.time() - 5) as earlier:
+            self.assertTrue(earlier())
+            waits = threading.Thread(target=check)
+            waits.start()
+            time.sleep(0.7)
+            self.assertEqual(turns, [])
+            earlier.__exit__()
+            waits.join(10)
+        self.assertEqual(turns, [True])
 
     def test_overload_never_turns_a_failure_into_a_pass(self):
         self.facts("false")

@@ -42,12 +42,14 @@ If something you need is missing, or the ticket contradicts the code, ask the co
 7. Merge the newest target branch in (`git fetch origin`, then `git merge origin/<target branch>`), and run the tests of step 5 again if it brought anything.
 8. Commit, then score your change: `python3 <crewcontrol>/scripts/code_score.py <profile> . --base origin/<target branch>`. Over a limit, the full check fails: write the missing test, or make the function simpler. It counts tested lines from your own tests only. If you made no coverage report, add `--without-coverage`: the full check measures them. Never get round it by leaving code out of the measurement. Look at each copied block it lists, and use the code that was there first where you can.
 
-**Anything heavy goes through the queue:** building the app or a whole package, starting a simulator or a browser, a UI test, or a whole test folder. Light tickets too, when they need to know that the app still builds.
+**Every test goes through the queue,** and so does anything else heavy: building the app or a whole package, starting a simulator or a browser. Light tickets too. Only a test that the queue itself called tiny runs directly, for as long as it takes less than 10 seconds.
 
 `python3 <crewcontrol>/scripts/heavy_run.py <profile> -- <command>`
 
 - Add `--exclusive` before the `--` if the command uses a simulator, the screen or anything else your brief says only one run may use.
-- It waits for its turn, so run it in the background. A wait isn't a fault: carry on with something light, and never go round it.
+- Run it in the background, because it may wait for its turn. A wait isn't a fault: carry on with something light, and never go round it.
+- **"heavy_run: not now" (exit code 79)** means the computer is busy. Nothing ran, and no test failed. Keep coding, and ask again in a few minutes. It puts you off for about 15 minutes at most.
+- **Nothing left to code?** Add `--wait` before the `--`: then it waits for its turn. Never hand over your work without its tests.
 - A run is stopped after 60 minutes, with "heavy_run: stopped after…". Give a test that could go on for good, such as one with random input, a shorter limit: `--minutes 10` before the `--`. Give more only to a run that you know needs it.
 - Give a container you start a name of its own, and remove it yourself when you're done, also after a stopped run: stopping the run leaves it on. Never remove one that isn't yours.
 - Build once for several tries, not once per edit. Shut down the simulator or server you started when you're done.
