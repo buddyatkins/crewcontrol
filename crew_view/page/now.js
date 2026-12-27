@@ -203,7 +203,7 @@ function rows(fl,{room,h,floor,lh}){
     const crew=watched(t); let more=0;
     if(crew){const mh=Inspectors.tall(h), l=Math.max(h*.42,reachOut(b,h,-1,mh)+2*s), r=Math.max(h*.42,reachOut(Inspectors.found(crew)?outline(kind,sibling(t.id,kind),'check'):b,h,1,mh)+2*s), low=Math.max(mh+5*s,(ta+tg/2)*k+2*s); more=Math.max(0,r+Inspectors.room(crew.length,h)+8*s-tx0);
       o.ins={left:l,right:r,low}; o.boxes.push({x0:X-l-Inspectors.room(Math.max(3,crew.length),h),x1:X-h*.4,y0:-h*.98,y1:0});
-      if(!flat&&crew.some(x=>x.state==='problem'))o.boxes.push({x0:X+r,x1:X+r+240*s,y0:-low-24*s,y1:-low})}
+      if(!flat&&crew.some(x=>x.state==='problem'))o.boxes.push({x0:X+r,x1:X+r+320*s,y0:-low-Math.max(22,24*s),y1:-low})}
     const tx=tx0+more; o.tx=tx;
     const span=w=>left?[X-tx-w,X-tx]:[X+tx,X+tx+w], T=(ta+tg/2)*S;
     if(t.stuck){const a=span((t.tw+13*s)*S), y=-T-7*s*S;o.top=y;o.boxes.push({x0:left?a[0]:X-h*.56-4*s,x1:left?X+h*.56+4*s:a[1],y0:y,y1:-T+(t.thh+8*s)*S})}
@@ -236,17 +236,36 @@ function rows(fl,{room,h,floor,lh}){
     if(ro0>roMin+.5){ro0=roMin;continue}
     const w=why.map((t,i)=>[D[i],t]).filter(x=>x[1]&&x[1].fw&&!cut.has(x[1])).sort((a,b)=>b[0]-a[0])[0]; if(w){cut.add(w[1]);continue}
     if(h>floor){h*=.96;if(h>46*s||flat||busy)continue}
-    if(flat||busy||n<5) break;
+    if(flat||busy||n<3) break;
     flat=true;h=Math.min(70*s,lh*.95);floor=34*s;cut.clear();deep.clear();levels();
   }
   geo.flat=flat;
   geo.robot=Math.round(h);
   fl.forEach((t,i)=>{const key='tok:'+t.id,e=t.node; t.ins=q[i].ins; to(key+'.tx',q[i].tx); to(key+'.ro',q[i].ro??ro0); if(q[i].lx!==undefined){const said=t.back+'|'+t.fresh;if(e._said===said)to(key+'.lx',q[i].lx);else set(key+'.lx',q[i].lx);e._said=said} if(cut.has(t)){e.classList.add('short');e._c+=' short'} if(flat&&!t.stuck){e.classList.add('flat');e._c+=' flat';const nm=e.querySelector('.nm'),more=t.tt-nm.offsetWidth;let left=beside(t,q[i].tx)/k-t.mw-16*s-more;if(left<nm.scrollWidth&&t.fw){e.classList.add('short');e._c+=' short';left+=t.fw}
-    const rd=e.querySelector('.rd'),least=Math.min(nm.scrollWidth,150*s);if(left<least&&rd){left+=rd.offsetWidth+11*s;e.classList.add('brief');e._c+=' brief'}e.style.setProperty('--tw',Math.ceil(Math.max(110*s,left))+'px')} if(flat||cut.has(t))t.tw=e._t.offsetWidth});
+    const rd=e.querySelector('.rd'),least=Math.min(nm.scrollWidth,150*s);if(left<least&&rd){left+=rd.offsetWidth+11*s;e.classList.add('brief');e._c+=' brief'}
+    if(left<Math.min(least,110*s)){const mm=e.querySelector('.mm');left+=mm.offsetWidth+11*s;e.classList.add('bare');e._c+=' bare'}      // still no room: only the time stays
+    const b=e._m.querySelector(':scope>b');if(left<60*s&&b)b.style.maxWidth=Math.floor(Math.max(34*s,b.offsetWidth-60*s+left))+'px';
+    e.style.setProperty('--tw',Math.ceil(Math.max(60*s,left))+'px')} if(flat||cut.has(t))t.tw=e._t.offsetWidth});
   /* as even as possible */
   const free=A-U0-last; let a=0,b=lh; for(let j=0;j<30;j++){const m=(a+b)/2;if(D.reduce((x,d)=>x+Math.max(d,m),0)<=free)a=m;else b=m}
   const used=D.reduce((x,d)=>x+Math.max(d,a),0), squeeze=used>free?free/used:1; let y=top+27*s+U0+Math.max(0,free-used)/2;
   return fl.map((t,i)=>{const at=y;y+=Math.max(D[i]||0,a)*squeeze;return at});
+}
+
+/* every ticket's line bends towards its feature on the right. The words end before the first line that crosses them */
+function clearOfLines(fl,ys){
+  const {s,k,ta,tb,tg,lw,fx,sx}=geo, ways=fl.map((t,i)=>branch(ys[i],t.f.nyT)), air=lw*Math.sqrt(k)/2+7*s;
+  const end=(y0,y1)=>{let x=fx-14*s; for(const w of ways)for(let i=1;i<w.length;i++){const [a,b]=[w[i-1],w[i]], lo=Math.max(y0,Math.min(a[1],b[1])), hi=Math.min(y1,Math.max(a[1],b[1])); if(lo>hi)continue;
+    const at=y=>a[1]===b[1]?a[0]:lerp(a[0],b[0],(y-a[1])/(b[1]-a[1])); x=Math.min(x,Math.min(at(lo),at(hi))-air)} return x};
+  fl.forEach((t,i)=>{
+    const st=standing(t)[2], e=t.node; if(t.stuck||st===3) return;
+    const y=ys[i], x=sx(st)+V.get('tok:'+t.id+'.tx').b, room=(y0,y1)=>Math.max(0,end(y+y0*k,y+y1*k)-x)/k, title=e.querySelector('.t'), nm=title.querySelector('.nm');
+    const a=room(-ta-tg/2,-tg/2); if(title.offsetWidth>a) e.style.setProperty('--tw',Math.floor(Math.max(60*s,a-title.offsetWidth+nm.offsetWidth))+'px');
+    const b=room(tg/2,tg/2+tb), over=()=>e._m.offsetWidth-10-b, drop=c=>{if(over()>0&&!e.classList.contains(c)){e.classList.add(c);e._c+=' '+c}};
+    if(over()>0&&e.querySelector('.now')) drop('brief');
+    if(over()>0){const cut=e.querySelector('.pause .cut')||e.querySelector('.mm'), left=cut.offsetWidth-over(); if(left<80*s&&cut.className==='mm')drop('bare'); else cut.style.maxWidth=Math.floor(Math.max(34*s,left))+'px'}
+    t.tw=e._t.offsetWidth; t.tt=title.offsetWidth; t.mw=e._m.offsetWidth-10;
+  });
 }
 
 /* =========================================================== DOM NODES */
@@ -296,7 +315,7 @@ const releaseWords=R=>{
 const CHAT={owner:'Product Owner',design:'Designer',plan:'Architect',manage:'Project Manager',build:'Builder',review:'Reviewer',release:'Release',watch:'Monitor'};
 /* all eight, in the order work passes through them. A crew with nothing to do is only its figure.
    Beside its name: how long it has been working. What it's on is under that, unless it has gone quiet or stale */
-function crews(mute){
+function crews(mute,drop=0){
   const go=t=>!t.stuck&&!t.held&&!t.architect&&!asking(t)&&(!t.health||t.health==='working'), b=M.live.filter(t=>t.stage===0&&t.kind!=='setup'&&go(t)).length, r=M.live.filter(t=>t.stage===2&&go(t)&&!t.note).length, su=M.live.filter(t=>t.kind==='setup'&&go(t)).length, ar=M.live.filter(t=>t.architect).length, R=M.release;
   const st=q=>{const n=M.live.filter(t=>t.stuck&&!t.helper&&t.health!=='stale'&&q(t)).length;return n?n+' stuck':''};
   const task={owner:M.decisions.some(d=>d.by==='owner')&&'Asks you',design:M.design&&'On '+M.design,plan:ar?'Unsticking '+ar:M.plan&&'On '+M.plan,build:b&&b+' of '+M.buildMax+' working',review:r&&r+' working',
@@ -316,6 +335,8 @@ function crews(mute){
   /* when the bar is full, these keep only their robot, in this order. What's stale always keeps its words */
   for(const k of ['manage','owner','design','plan','watch','release','review','build']){if(!mute)break;const c=all.find(c=>c.k===k);if(c.text&&!c.fixed){c.muted=true;mute--}}
   if(mute) for(const c of all) if(c.red) c.text='Stale';
+  /* and in a very narrow window those with nothing to do step out, then the rest. What's stale stays */
+  for(const idle of [true,false]) for(let i=all.length-1;i>=0&&drop>0;i--) if((all[i].pose==='rest')===idle&&!all[i].red){all.splice(i,1);drop--}
   return crews.now=all;
 }
 const say=(text)=>{const e=$('#toast');e.textContent=text;e.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>e.hidden=true,2200)};
@@ -357,7 +378,7 @@ function render(){
   const dials=phone||W>=1000; if(dials) seatMac(phone?vs.firstChild:sta.firstChild,phone?null:sta.firstChild.lastChild); else macButton.remove();
   geo.seg=[...vs.querySelectorAll('.seg button')].map(b=>[b.offsetLeft,b.offsetWidth]); geo.segBar=vs.querySelector('.seg i');
   const stw=phone?230:(off?276:228)*s+(s<.95?20:0)+(dials?Math.max(94,90*s):0), crewW=phone?W-2*pad:W-2*pad-stw-6*s-pw-152*s-(s<.95?20:0); let cr;
-  for(let mute=0;mute<9;mute++){cr=node('crews','div','','<div id="crews">'+crews(mute).map(c=>{const said=c.text&&!c.muted, on=c.pose!=='rest';
+  for(let mute=0;mute<17;mute++){cr=node('crews','div','','<div id="crews">'+crews(Math.min(mute,8),mute-8).map(c=>{const said=c.text&&!c.muted, on=c.pose!=='rest';
       return `<button class="crew${said?'':on?' idle on':' idle'}" data-k="${c.k}" title="${CHAT[c.k]}. ${esc(c.tip?c.tip+'. ':said||on?'':'Has nothing to do. ')}${c.red?'Open its chat about this':'Open '+CHAT[c.k]} in Orca"><span class="face"></span>${said||phone?`<span><b>${c.name}${c.time?`<i class="for">${c.time}</i>`:''}${DOOR}</b><span class="sub${c.red?' bad':''}">${c.paused?HELD:''}${esc(c.text||(resting()?'Resting':'Idle'))}${c.bad?`, <span class="bad">${c.bad}</span>`:''}</span></span>`:''}</button>`}).join('')+'</div>');
     size(cr,crewW,phone?180:42*s); const bar=cr.firstChild; if(phone||bar.lastChild.offsetLeft+bar.lastChild.offsetWidth-bar.firstChild.offsetLeft<=crewW) break}
   cr.querySelectorAll('.crew').forEach(b=>{const c=crews.now.find(c=>c.k===b.dataset.k);seat('crew:'+c.k,b.firstChild,{kind:c.k,v:Robots.bar(c.k),pose:c.pose,fun:c.busy,h:Math.round(phone?44:Math.max(32,39*s)),still:true})});
@@ -409,7 +430,7 @@ function render(){
   Object.assign(geo,{top,x0,sx,sh,fx,featW,right,body,bottomY,relH,NX,TX:phone?pad:sx(0),TR:fx});
 
   /* ---- Now: one line per ticket */
-  const l0=top+sh+(phone?12:2*s), room=body-l0, lh=phone?0:Math.min(room/Math.max(1,n),216*s), tightL=lh<74*s, k=phone?1:clamp(lh/(100*s),1,1.42);
+  const l0=top+sh+(phone?12:2*s), room=body-l0, lh=phone?0:Math.min(room/Math.max(1,n),216*s), tightL=lh<74*s, k=phone?1:clamp(lh/(100*s),1,clamp(W/(1000*s),1,1.42));   // large words need a wide window, too
   const rh=phone?54:clamp(lh*.68,36,70*s), need=tb+tg/2;
   const ro=phone?26:Math.max(need+4*s,clamp(lh*.32/k,0,34*s))*k;
   Object.assign(geo,{lh,k,rh,ro}); let ys=[];
@@ -429,6 +450,7 @@ function render(){
     /* a very long title ends in dots before it reaches the features */
     t.space=phone?W-2*pad:((t.stage===3?sx(3)-pad:fx-24*s-sx(t.stage))-84*s-(watched(t)?Inspectors.room(t.readers.length+(Inspectors.found(t.readers)?1:0),rh*k)-50*s:0))/k; e.style.setProperty('--tw',Math.round(phone?t.space-14-(CHIP[t.kind]?84:0)-(calm?(t.late?180:90):0):t.stuck?Math.max(230*s,Math.min(t.space-330*s,400*s)):t.space-(CHIP[t.kind]?86*s:0)-(calm?(t.late?185:90)*s:0))+'px');
     e._t=e.querySelector('.txt'); e._p=e.querySelector('.plate'); e._m=e.querySelector('.m'); t.node=e;
+    e.querySelectorAll('.mm,.fn,.fnn,.now,.cut,.m>b').forEach(x=>x.style.maxWidth='');      // what an earlier, narrower window cut off
     t.tw=e._t.offsetWidth; t.thh=e._t.offsetHeight; t.tt=e.querySelector('.t').offsetWidth; t.mw=e._m.offsetWidth-10;
     if(!phone&&!t.stuck&&t.mw>t.space+30*s){const f=e.querySelector('.fnn,.mm>.fn');if(f){f.style.maxWidth=Math.max(40,f.offsetWidth-t.mw+t.space+30*s)+'px';t.mw=e._m.offsetWidth-10}else if(e.querySelector('.now')){e.classList.add('brief');e._c+=' brief';t.mw=e._m.offsetWidth-10}}
     if(calm&&!phone){const room=t.stage===3?t.space:fx-24*s-sx(t.stage)-rh*k*.62-20*s, over=()=>e._m.offsetWidth*k-room; if(over()>0){e.classList.add('short');e._c+=' short'}   // the reason gives way before the feature does
@@ -455,13 +477,14 @@ function render(){
   /* ---- features, in both views, always at the end of the line */
   const on=geo.on=M.features.filter(f=>fl.some(t=>t.f===f)||isHeld(f)||!f.upkeep&&M.release?.feature!==f.name&&(f.cancelling||f.undone||!resting()&&(f.health==='stale'||f.health==='paused'&&!M.paused))), nx=upNext();
   {/* in Now each sits level with its own tickets */
-    const lo=phone?0:top+sh+20*s, hi=phone?0:body-14*s, sep=phone?62:Math.min(74*s,(hi-lo)/Math.max(1,on.length-1)); let want=on.map(f=>{const y=fl.map((t,i)=>t.f===f?ys[i]:null).filter(v=>v!==null);return y.length?y.reduce((a,b)=>a+b,0)/y.length:null});
+    const lo=phone?0:top+sh+20*s, hi=phone?0:body-24*s, sep=phone?62:Math.min(74*s,(hi-lo)/Math.max(1,on.length-1)); let want=on.map(f=>{const y=fl.map((t,i)=>t.f===f?ys[i]:null).filter(v=>v!==null);return y.length?y.reduce((a,b)=>a+b,0)/y.length:null});
     if(phone){on.forEach((f,i)=>f.nyT=geo.bedBot+62+i*sep);geo.featEnd=geo.bedBot+62+on.length*sep-20}
     else{want=want.map((v,i)=>{if(v!==null)return v;const a=want.slice(0,i).filter(x=>x!==null).pop(),b=want.slice(i+1).find(x=>x!==null);return a===undefined&&b===undefined?(lo+hi)/2:a===undefined?b-sep:b===undefined?a+sep:(a+b)/2});
       for(let j=0;j<60;j++) for(let i=0;i<on.length;i++){want[i]=clamp(want[i],lo,hi);if(i&&want[i]-want[i-1]<sep){const d=(sep-want[i]+want[i-1])/2;want[i]+=d;want[i-1]-=d}}
       for(let i=1;i<on.length;i++) want[i]=Math.max(want[i],want[i-1]+Math.min(sep,46*s)); on.forEach((f,i)=>f.nyT=want[i])}
     if(!phone&&on.length&&on.length<4&&n<4&&!nd){const mid=(lo+hi)/2; if(on.length===1)on[0].nyT-=64*s; else on.forEach(f=>f.nyT=mid+(f.nyT-mid)*.46)}   // few tickets: let the lines sweep in together
   }
+  if(!phone&&!geo.flat) clearOfLines(fl,ys);
   const cellW=(phone?W-2*pad-16:featW-NX), most=Math.max(1,...on.map(f=>f.tickets.length)), cell=Math.min(20*s,cellW/most); geo.cell=cell;
   const targets=new Map();
   on.forEach((f,i)=>{
@@ -478,12 +501,12 @@ function render(){
   });
   {const first=fl.filter(t=>t.stage===0&&!t.pr).length, free=Math.max(0,Math.min(M.buildMax-first,M.prMax-fl.length)), st=M.crews.build, ready=nx.filter(x=>x.go).length;
     const why=gone('Linear')?old(gone('Linear')):shut()?resting()?'Crew stopped':'Nothing new starts':st!=='on'?(st==='paused'?'Paused':'Off'):!free?'All places busy':free+' free, '+(ready?ready+' ready':'none ready'), no=M.refused&&free&&ready&&st==='on'&&!shut();
-    const mW=phone?W-2*pad:Math.max(376,418*s), space=phone?W-2*pad:W-2*pad-mW-40*s, h=phone?0:bottomH;
-    const put=(key,q,fill)=>{let e,c=q;for(;;c--){e=node(key,'div','',fill(c));if(phone||!c){break}const o=e.firstChild;o.style.width='max-content';const w=o.offsetWidth;o.style.width='';if(w<=space)break}return e};
-    const e=put('next',Math.min(3,nx.length),c=>`<div id="next"><div class="h"><b>Up next</b><span class="sub${st!=='on'||shut()?' off':''}">${(st!=='on'||shut())&&!gone('Linear')?HELD:''}${why}</span></div>${no?`<div class="no" title="${esc(M.refused)}"><b>Not starting yet</b><span class="sub">${esc(M.refused)}</span></div>`:c?`<div class="q">${nx.slice(0,c).map(x=>`<button class="n${x.go&&st==='on'&&!shut()?' go':''}"><b>${esc(x.t.title)}</b><span class="sub">${x.why.startsWith('Held')?HELD:''}${esc(x.why)}</span></button>`).join('')}</div>`:''}</div>`);
+    let mW=phone?W-2*pad:Math.max(376,418*s); const space=phone?W-2*pad:W-2*pad-mW-40*s, h=phone?0:bottomH;
+    const put=(key,q,fill)=>{let e,c=q;for(;;c--){e=node(key,'div','',fill(c));if(phone||!c){break}const o=e.firstChild;o.style.width='max-content';const w=o.offsetWidth;o.style.width='';if(w<=space){mW+=space-w;break}}return e};      // what's left over is for what was merged
+    const e=put('next',Math.min(3,nx.length),c=>`<div id="next"><div class="h"><b>Up next</b><span class="sub${st!=='on'||shut()?' off':''}">${(st!=='on'||shut())&&!gone('Linear')?HELD:''}${why}</span></div>${no?`<div class="no" title="${esc(M.refused)}"><b>Not starting yet</b><span class="sub">${esc(M.refused)}</span></div>`:c?`<div class="q">${nx.slice(0,c).map(x=>`<button title="${esc(x.t.title)}" class="n${x.go&&st==='on'&&!shut()?' go':''}"><b>${esc(x.t.title)}</b><span class="sub">${x.why.startsWith('Held')?HELD:''}${esc(x.why)}</span></button>`).join('')}</div>`:''}</div>`);
     e.querySelectorAll('.n').forEach((b,i)=>b.onclick=()=>go('project',nx[i].t.f.name));
     const nextY=phone?geo.featEnd+16+relH:bottomY, nextH=phone?60+Math.min(3,nx.length)*52:h;
-    size(e,space,h||undefined); place(e,pad,nextY); geo.nextEnd=nextY+nextH; geo.mW=mW}
+    size(e,phone?space:W-2*pad-mW-40*s,h||undefined); place(e,pad,nextY); geo.nextEnd=nextY+nextH; geo.mW=mW}
   /* ---- the release line: one finished feature at a time, on its way to the people who use it */
   {
     const R=M.release, y0=phone?geo.featEnd+14:bottomY-relH-1*s, names=releaseSteps(), end4=names.length-1, X=i=>phone?pad+(W-2*pad)*(i+.5)/(end4+1):lerp(x0+196*s,W-pad-150*s,(end4===4?[0,.27,.52,.74,1]:[0,.5,1])[i]), ly=y0+(phone?124:87*s), bad=R?.undoing, u=R?R.step:-1;
@@ -509,12 +532,14 @@ function render(){
 
   /* what arrived, and what was put aside */
   const mg=node('merged','div','',`<div id="merged"><div id="today" class="${bump?'bump':''}"><b>${M.today}</b><span class="sub">merged<br>today</span></div><div id="latest">`+
-    M.latest.slice(0,3).map(l=>`<div class="late${bump&&l===M.latest[0]?' new':''}"><b>${esc(l.title)}</b><span class="sub">${esc(l.feature)}, ${span(l.since)==='now'?'just now':span(l.since)+' ago'}</span></div>`).join('')+'</div></div>');
+    M.latest.slice(0,3).map(l=>`<div class="late${bump&&l===M.latest[0]?' new':''}"><b title="${esc(l.title)}">${esc(l.title)}</b><span class="sub"><span class="ft">${esc(l.feature)}, </span>${span(l.since)==='now'?'just now':span(l.since)+' ago'}</span></div>`).join('')+'</div></div>');
+  size(mg,geo.mW,phone?150:bottomH); mg.firstChild.classList.remove('terse');
+  if([...mg.querySelectorAll('.late b')].some(b=>b.scrollWidth>b.clientWidth)) mg.firstChild.classList.add('terse');      // a title says more than its feature
   if(phone){
     const end=geo.nextEnd+16;
-    size(mg,W-2*pad,150); place(mg,pad,end); size(sta,230,42); place(sta,W-pad-230,8); place(cr,pad,end+170); geo.docH=end+660;
+     place(mg,pad,end); size(sta,230,42); place(sta,W-pad-230,8); place(cr,pad,end+170); geo.docH=end+660;
   }else{
-    size(mg,geo.mW,bottomH); place(mg,W-pad-geo.mW,bottomY);
+    place(mg,W-pad-geo.mW,bottomY);
     place(cr,W-pad-crewW-stw-6*s,12*s); size(sta,stw,42*s); place(sta,W-pad-stw,12*s); geo.docH=H;
   }
   stage.style.height=geo.docH+'px';
