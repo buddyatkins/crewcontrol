@@ -14,18 +14,29 @@ import projects
 import snapshot
 
 
+VERDICT_QUERY = """query($owner:String!,$name:String!,$number:Int!){
+  repository(owner:$owner,name:$name){
+    pullRequest(number:$number){state headRefOid baseRef{target{oid}}}
+  }
+}"""
+
+
 def post(args, body, options, repo):
     """Check both commits around the write. The merge policy checks them independently."""
-    def github(verb, *flags, text=""):
-        command = allowed(["gh", "pr", verb, str(args.pr), "--repo", repo, *flags])
+    def github(*flags, text=""):
+        command = allowed(["gh", *flags])
         result = subprocess.run(command, **options, text=True, input=text, capture_output=True, timeout=60)
         if result.returncode:
             raise cc.PolicyError("GitHub did not confirm the request. Check the pull request before retrying")
         return result.stdout.strip()
 
     def verify():
-        current = json.loads(github("view", "--json", "state,headRefOid,baseRefOid"))
-        if current != {"state": "OPEN", "headRefOid": args.head, "baseRefOid": args.base}:
+        # As in snapshot, baseRefOid can lag behind the target branch.
+        owner, name = repo.split("/")
+        current = json.loads(github("api", "graphql", "-f", f"query={VERDICT_QUERY}",
+                                    "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={args.pr}"))
+        expected = {"state": "OPEN", "headRefOid": args.head, "baseRef": {"target": {"oid": args.base}}}
+        if current != {"data": {"repository": {"pullRequest": expected}}}:
             raise cc.PolicyError("The pull request changed. Check GitHub and record no verdict")
 
     for label, sha in (("Head", args.head), ("Tested with base at", args.base)):
@@ -33,7 +44,7 @@ def post(args, body, options, repo):
         if not cc.SHA.fullmatch(sha) or body.count(marker) != 1 or f"{marker} `{sha}`" not in body:
             raise cc.PolicyError("The verdict needs the exact head and tested base from the template")
     verify()
-    link = github("comment", "--body-file", "-", text=body)
+    link = github("pr", "comment", str(args.pr), "--repo", repo, "--body-file", "-", text=body)
     verify()
     return link
 

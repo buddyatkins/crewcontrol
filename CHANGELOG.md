@@ -2,6 +2,10 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-28 · Review verdicts check the latest target commit (D-102)
+
+- The Reviewer can post a Codex verdict tested with the latest target commit even when other work landed there since the pull request was last updated. The Reviewer checks both commits before and after posting.
+
 ## 2026-12-28 · Crew view shows each ticket once
 
 - When two plans list the same ticket, it appears under the plan that created it if possible. Crew view skips comparison tables without a Title column.

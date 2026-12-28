@@ -254,10 +254,11 @@ echo "$2"
         self.assertIn("passed", result)
         body = f"## Verdict: PASS · T-1 · Round 1 of 2\n**Head:** `{head}` · **Tested with base at:** `{base}`\n"
         gh = self.bin / "gh"
-        info = json.dumps(dict(state="OPEN", headRefOid=head, baseRefOid=base))
+        node = {"state": "OPEN", "headRefOid": head, "baseRef": {"target": {"oid": base}}}
+        info = json.dumps({"data": {"repository": {"pullRequest": node}}})
         gh.write_text(f"""#!/bin/sh
 case "$*" in
-  "pr view 7 --repo acme/example-app --json state,headRefOid,baseRefOid") echo '{info}' ;;
+  "api graphql -f query="*"baseRef{{target{{oid}}}}"*" -f owner=acme -f name=example-app -F number=7") echo '{info}' ;;
   "pr comment 7 --repo acme/example-app --body-file -") cat >"$HOME/comment"; echo "posted" ;;
   *) exit 1 ;;
 esac

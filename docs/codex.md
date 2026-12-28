@@ -38,7 +38,7 @@ Every coding start including fixes must show D-101, Codex and a known level. The
 
 The Reviewer takes a snapshot and records `review_started` with the ticket and round before dispatch. The script saves one provider for the round, including after interruptions and failed full checks. A round already begun on Claude waits for Claude if it reaches the limit. A Codex round stays on Codex when Claude recovers. The next round chooses again. Look for `provider` on the start and verdict and **Review by** on the ticket in crew view.
 
-Codex workers use local evidence only. The Claude Reviewer runs the same queued full check for the judge and posts its result as usual. The judge decides. The Reviewer passes the verdict unchanged to `scripts/post_verdict.py`, which checks the recorded round and compares the exact head and tested base with GitHub before and after posting. A change during the write can leave an old comment. Never record it for a different version. All the usual merge checks still apply. The limits on Codex protections below apply here too.
+Codex workers use local evidence only. The Claude Reviewer runs the same queued full check for the judge and posts its result as usual. The judge decides. The Reviewer passes the verdict unchanged to `scripts/post_verdict.py`, which checks the recorded round and checks GitHub before and after posting. The pull request must be open, its head must match the reviewed commit and the newest commit on its target branch must match the tested base. A change during the write can leave an old comment. Never record it for a different version. All the usual merge checks still apply. The limits on Codex protections below apply here too.
 
 ### Switch review on or off
 

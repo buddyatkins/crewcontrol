@@ -127,21 +127,62 @@ class Reviews(unittest.TestCase):
             self.take(PIN, verdict(result, provider="codex", round=1), github=github(pr(**change)))
             self.assertEqual(cc.evaluate(self.profile, self.snapshot, cc.MergeRequest(7), NOW).eligible, eligible)
 
-    def test_reviewer_checks_both_commits_before_and_after_posting(self):
-        args = SimpleNamespace(pr=7, head=A, base=D)
-        body = f"**Head:** `{A}`  ·  **Tested with base at:** `{D}`"
-        current = {"state": "OPEN", "headRefOid": A, "baseRefOid": D}
-        with patch.object(post_verdict.subprocess, "run") as run:
-            reply = run.return_value
-            reply.returncode = 0
-            for change in ({"state": "CLOSED"}, {"baseRefOid": B}, {"headRefOid": B}):
-                reply.stdout = json.dumps(current | change)
+
+class Posting(unittest.TestCase):
+    args = SimpleNamespace(pr=7, head=A, base=D)
+    body = f"**Head:** `{A}`  ·  **Tested with base at:** `{D}`"
+
+    def post(self):
+        return post_verdict.post(self.args, self.body, {}, "example/app")
+
+    def reading(self, **changes):
+        node = {"state": "OPEN", "headRefOid": A, "baseRef": {"target": {"oid": D}}} | changes
+        return {"data": {"repository": {"pullRequest": node}}}
+
+    @patch.object(post_verdict.subprocess, "run")
+    def test_posts_with_latest_target_even_when_pr_was_last_updated_at_b(self, run):
+        def github(command, **kwargs):
+            if command[1:3] == ["pr", "comment"]:
+                return SimpleNamespace(returncode=0, stdout="posted")
+            if command[1:3] == ["pr", "view"]:
+                answer = {"state": "OPEN", "headRefOid": A, "baseRefOid": B}
+            else:
+                self.assertEqual(command[1:3], ["api", "graphql"])
+                self.assertIn("baseRef{target{oid}}", "".join(command[4].split()))
+                answer = self.reading()
+            return SimpleNamespace(returncode=0, stdout=json.dumps(answer))
+
+        run.side_effect = github
+        self.assertEqual(self.post(), "posted")
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual(run.call_args_list[1].kwargs["input"], self.body)
+
+    @patch.object(post_verdict.subprocess, "run")
+    def test_refuses_changed_or_uncertain_readings_before_posting(self, run):
+        run.return_value.returncode = 0
+        for answer in (self.reading(state="CLOSED"), self.reading(headRefOid=B),
+                       self.reading(baseRef={"target": {"oid": B}}), self.reading(baseRef=None),
+                       self.reading(baseRef={"target": None}), self.reading() | {"errors": [{}]}, {}):
+            with self.subTest(answer=answer):
+                run.reset_mock()
+                run.return_value.stdout = json.dumps(answer)
                 with self.assertRaises(cc.PolicyError):
-                    post_verdict.post(args, body, {}, "example/app")
-            self.assertTrue(all(call.args[0][2] == "view" for call in run.call_args_list))
-            with self.assertRaises(cc.PolicyError):
-                post_verdict.post(args, body.replace(A, B), {}, "example/app")
-            run.side_effect = [SimpleNamespace(returncode=0, stdout=json.dumps(current)), reply, reply]
-            with self.assertRaises(cc.PolicyError):
-                post_verdict.post(args, body, {}, "example/app")
-            self.assertEqual(run.call_args_list[-2].kwargs["input"], body)
+                    self.post()
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args[0][1:3], ["api", "graphql"])
+
+    @patch.object(post_verdict.subprocess, "run")
+    def test_refuses_target_that_moves_during_post(self, run):
+        moved = self.reading(baseRef={"target": {"oid": B}})
+        run.side_effect = [SimpleNamespace(returncode=0, stdout=output)
+                           for output in (json.dumps(self.reading()), "posted", json.dumps(moved))]
+        with self.assertRaises(cc.PolicyError):
+            self.post()
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual(run.call_args_list[1].kwargs["input"], self.body)
+
+    @patch.object(post_verdict.subprocess, "run")
+    def test_refuses_mismatched_body(self, run):
+        with self.assertRaises(cc.PolicyError):
+            post_verdict.post(self.args, self.body.replace(A, B), {}, "example/app")
+        run.assert_not_called()
