@@ -222,6 +222,56 @@ class Builders(AssembleCase):
         self.take(building=[self.space], github=github(pr(open=False)))
         self.assertEqual(self.snapshot["builders_without_pr"], 1)
 
+    def test_a_counted_builder_can_continue_but_never_make_a_seventh_place(self):
+        profile = base_profile()
+        profile["limits"].update(max_builders=1, max_open_prs=6)
+        loaded = cc.parse_profile(profile)
+        start = event("ticket_started", ticket="T-1", kind="build", branch="owner/t-1", dispatch="d")
+        waiting = [pr(n, title=f"T-{n}: Work", head_branch=f"t-{n}") for n in range(10, 16)]
+
+        def check(*, work=None, prs=waiting[:5], key="T-1", **fields):
+            data = readings(ledger=[start], building=[self.space if work is None else work], github=github(*prs),
+                            plans=({"T-1": "dark-mode", "T-2": "dark-mode"}, {"dark-mode"}))
+            raw, _ = reader.assemble(loaded, data | fields, NOW)
+            return cc.evaluate(loaded, cc.parse_snapshot(raw), cc.StartRequest("build", ticket=key), NOW)
+
+        self.assertTrue(check().eligible)
+        self.assertTrue(check(prs=[]).eligible)    # max_builders alone
+        self.assertFalse(check(key="T-2").eligible)
+        self.assertFalse(check(prs=waiting).eligible)
+        self.assertFalse(check(ledger=[]).eligible)   # a name alone is no proof
+        self.assertFalse(check(work=self.space | {"linkedLinearIssue": "T-2"}).eligible)
+        unnamed = {"worktreeId": "r::/unknown"}
+        self.assertFalse(check(work=unnamed).eligible)
+        self.assertTrue(check(work=unnamed, workers=[{"dispatchId": "d", "resource": unnamed}]).eligible)
+        self.assertFalse(check(work=unnamed, workers=[{"dispatchId": "old", "resource": unnamed}]).eligible)
+        self.assertTrue(check(work=unnamed | {"linkedLinearIssue": "T-1"}, ledger=[]).eligible)
+        self.assertFalse(check(usage={"claude": 100}).eligible)
+        self.assertFalse(check(ledger=[start, event("crew_state", state="wrapping_up")]).eligible)
+
+    def test_a_counted_pull_request_reuses_only_its_own_place(self):
+        profile = base_profile()
+        profile["limits"].update(max_builders=1, max_open_prs=6)
+        loaded = cc.parse_profile(profile)
+        waiting = [pr(n, title=f"T-{n}: Work", head_branch=f"t-{n}") for n in range(10, 16)]
+
+        def check(prs, **fields):
+            raw, _ = reader.assemble(loaded, readings(github=github(*prs), **fields), NOW)
+            return cc.evaluate(loaded, cc.parse_snapshot(raw), cc.StartRequest("build", ticket="T-1"), NOW)
+
+        self.assertFalse(check(waiting).eligible)
+        self.assertTrue(check([pr(), *waiting[:5]]).eligible)
+        self.assertTrue(check([pr(), *waiting[:4]], building=[{"worktreeId": "r::/other"}]).eligible)
+        self.assertFalse(check([pr(), *waiting]).eligible)
+        self.assertFalse(check([pr(), *waiting[:5]], building=None).eligible)
+        self.assertFalse(check([pr(), pr(8), *waiting[:4]]).eligible)
+        self.assertFalse(check([pr(head_branch="t-2"), *waiting[:5]]).eligible)
+        self.assertFalse(check([pr(head_branch="unknown"), *waiting[:5]]).eligible)
+        self.assertFalse(check([pr(head_branch="fork:team/t-1"), *waiting[:5]]).eligible)
+        self.assertFalse(check([pr(open=False), *waiting]).eligible)
+        self.assertTrue(check([pr(head_branch="unknown"), *waiting[:5]], ledger=[verdict("FIX")]).eligible)
+        self.assertFalse(check([pr(), *waiting[:5]], ledger=[verdict(ticket="T-2"), verdict()]).eligible)
+
     def test_unnamed_builder_still_counts(self):
         self.take(building=[{"worktreeId": "r::/elsewhere"}], github=github(pr()))
         self.assertEqual(self.snapshot["builders_without_pr"], 1)

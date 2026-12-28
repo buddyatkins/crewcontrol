@@ -1705,6 +1705,15 @@ Why. The owner wants reviews to continue when Claude reaches its plan limit. Swi
 
 From I-059. Extends D-101. Affects the policy, Reviewer, ledger and crew view. Merge rules stay the same.
 
+### D-103 · A correction uses the ticket's existing place
+Accepted · 2026-12-28 · owner
+
+When the records identify one running builder or open pull request for the ticket, a follow-up uses that place. Check both limits on the resulting counts. Missing or conflicting evidence gives no credit. The emergency exception in D-053 stays as it was.
+
+Why. Counting a running builder twice can leave a full crew unable to finish. Skipping the limits altogether for a ticket with a pull request can let work continue even when the crew is already over capacity.
+
+From I-060. Affects the snapshot and the policy for starting build workers.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

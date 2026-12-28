@@ -29,6 +29,7 @@
   "prs": [
     {
       "number": 57,
+      "ticket_confirmed": true,
       "ticket": "APP-101",
       "design": "dark-mode",
       "base": "feature/dark-mode",
@@ -43,6 +44,7 @@
     },
     {
       "number": 58,
+      "ticket_confirmed": true,
       "ticket": "APP-102",
       "design": "dark-mode",
       "base": "feature/dark-mode",

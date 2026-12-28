@@ -315,9 +315,11 @@ class Capacity(PolicyCase):
         self.assertRefused(self.start(ticket=None), "add --ticket <KEY>")
         self.assertRefused(self.start(role="builder_worker"), "add --ticket <KEY>")
 
-    def test_fix_round_on_open_pr_skips_capacity(self):
+    def test_fix_round_on_one_confirmed_open_pr_reuses_capacity(self):
         self.snapshot.update(open_prs=2, prs=[pr(verdict="FIX")])
         self.snapshot["tickets"]["T-1"]["review_rounds"] = 1
+        self.assertRefused(self.start(ticket="T-1"), "Too much work is waiting")
+        self.snapshot["prs"][0]["ticket_confirmed"] = True
         self.assertAllowed(self.start(ticket="T-1"))
         self.snapshot["tickets"]["T-2"] = {"review_rounds": 0, "ci_attempts": 0}
         self.assertRefused(self.start(ticket="T-2"), "Too much work is waiting")

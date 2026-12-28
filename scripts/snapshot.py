@@ -172,6 +172,11 @@ def running_workers():
     return list(found.values())
 
 
+def worker_place(worker):
+    return (((worker.get("projection") or {}).get("workspace") or {}).get("id")
+            or (worker.get("resource") or {}).get("worktreeId"))
+
+
 def builder_workspaces(workspaces, workers, project, agents):
     """The project's workspaces where a builder is at work now, one entry each."""
     agents = {agents} if isinstance(agents, str) else agents
@@ -184,8 +189,7 @@ def builder_workspaces(workspaces, workers, project, agents):
     building = {}
     for worker in workers:
         runs_on = ((worker.get("projection") or {}).get("provider") or {}).get("id")
-        place = ((worker.get("projection") or {}).get("workspace") or {}).get("id") \
-            or (worker.get("resource") or {}).get("worktreeId")
+        place = worker_place(worker)
         workspace = by_id.get(place)
         names = (str(place).split("/")[-1], (workspace or {}).get("displayName"))
         if any(READERS.fullmatch(name or "") for name in names):
@@ -755,6 +759,7 @@ def assemble(profile, readings, now):
     mains = set(Board(e for e in events or () if e["event"] == "tickets_created").mains)
     known = dict(planned)
     pr_ticket, pr_design = {}, {}
+    owners, starts = {}, {}
     for event in events or []:
         ticket, number = event.get("ticket"), whole(event.get("pr"))
         design = event.get("design") if isinstance(event.get("design"), str) else None
@@ -762,7 +767,10 @@ def assemble(profile, readings, now):
             known |= {key: known.get(key) or design for key in event["tickets"] if isinstance(key, str)}
         if isinstance(ticket, str) and ticket.strip():
             known[ticket] = known.get(ticket) or design
+            if event["event"] == "ticket_started":
+                starts[ticket] = event
             if number and ticket not in mains:
+                owners.setdefault(number, set()).add(ticket)
                 pr_ticket[number] = ticket
         if number and design and event["event"] != "released":
             pr_design[number] = design
@@ -778,12 +786,18 @@ def assemble(profile, readings, now):
                 for_an_idea.add(number)
             else:
                 linked[number] = key
+                owners.setdefault(number, set()).add(key)
 
     designs = design_states(events or [])
     merged_prs = github["into_staging"] if github else None
     for slug, design in designs.items():        # a `dropped` line doesn't take the code out
         if design["cancelled"]:
             design["on_staging"] = in_staging(events, merged_prs, slug, branches)
+
+    # D-103. Use the latest recorded start only. Never infer ownership from
+    # the mere presence of a ticket key in a workspace name.
+    def on_branch(branch):
+        return {key for key, start in starts.items() if branch and start.get("branch") == branch}
 
     # Pull requests
     prs, open_prs, open_tickets, open_branches, attempts = [], 0, set(), set(), {}
@@ -817,6 +831,16 @@ def assemble(profile, readings, now):
                                      "checks_cover")}
         entry |= {"ticket": ticket, "design": design, "verdict": None, "verdict_sha": None, "tested_base_sha": None,
                   "takes_out": bool(removed)}
+        if ticket:
+            # The normal lookup can use a hint for display. A place needs a recorded
+            # link or agreement between the branch and the ticket on the PR.
+            links = owners.get(pr["number"], set()) | on_branch(head)
+            branch_keys = {m.group(1).upper() for m in BRANCH_KEY.finditer(head or "")}
+            named = {m.group(1).upper() for m in BODY_KEY.finditer(pr.get("body") or "")}
+            if title := TITLE_KEY.match(pr["title"] or ""):
+                named.add(title.group(1))
+            if ":" not in (head or "") and (links or branch_keys and named) and links | branch_keys | named == {ticket}:
+                entry["ticket_confirmed"] = True
         for event in events or []:
             if whole(event.get("pr")) != pr["number"]:
                 continue
@@ -917,14 +941,31 @@ def assemble(profile, readings, now):
     # Builders
     builders = None
     if readings["building"] is not None and github is not None:
-        builders = 0
+        builders, counted = 0, {}
+        live = {w.get("dispatchId"): worker_place(w) for w in readings.get("workers") or [] if w.get("dispatchId")}
         for workspace in readings["building"]:
             branch = (workspace.get("branch") or "").removeprefix("refs/heads/")
             names = [branch, workspace.get("displayName"), str(workspace.get("worktreeId")).split("/")[-1]]
             ticket = workspace.get("linkedLinearIssue") or find_ticket(names, known)
             number = (workspace.get("linkedPR") or {}).get("number")
-            builders += not (ticket in open_tickets or branch in open_branches
-                             or any(pr["number"] == number for pr in prs))
+            if ticket in open_tickets or branch in open_branches or any(pr["number"] == number for pr in prs):
+                continue
+            builders += 1
+            # Only these live, counted workspaces can give a ticket its place back.
+            # A name by itself or a past start with no running builder cannot.
+            place = workspace.get("worktreeId")
+            links = on_branch(branch)
+            links.update(key for key, start in starts.items()
+                         if place and isinstance(start.get("dispatch"), str) and live.get(start["dispatch"]) == place)
+            if workspace.get("linkedLinearIssue"):
+                links.add(workspace["linkedLinearIssue"])
+            hints = {key for name in names if (key := find_ticket([name], known))}
+            if len(links) == 1 and hints <= links:
+                key = next(iter(links))
+                counted.setdefault(key, []).append(place)
+        for key, places in counted.items():
+            if key in tickets and len(places) == 1 and places[0]:
+                tickets[key]["builder_workspace"] = places[0]
 
     snapshot = {
         "taken_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),

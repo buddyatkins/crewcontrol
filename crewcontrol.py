@@ -586,6 +586,7 @@ class Ticket:
     coded_on_codex: bool = False
     codex_checker: str | None = None
     review_provider: str | None = None
+    builder_workspace: str | None = None  # counted in builders_without_pr (D-103)
     design: str | None = None
 
 
@@ -602,6 +603,7 @@ class PullRequest:
     head_branch: str | None = None
     base_sha: str | None = None         # newest commit on the target branch
     tested_base_sha: str | None = None  # target-branch commit it was last tested with
+    ticket_confirmed: bool = False
     takes_out: bool = False             # takes its design back out of staging
     checks_cover: str | None = None     # "everything", or "part": only the side of the app it changes
 
@@ -723,6 +725,7 @@ def parse_snapshot(data):
             coded_on_codex=bool(_maybe(entry, "coded_on_codex", _switch, f"{where}.coded_on_codex")),
             codex_checker=_maybe(entry, "codex_checker", _choice(CODEX_CHECKERS), f"{where}.codex_checker"),
             review_provider=_maybe(entry, "review_provider", _choice(AGENTS), f"{where}.review_provider"),
+            builder_workspace=_maybe(entry, "builder_workspace", _text, f"{where}.builder_workspace"),
             worker_level=_maybe(entry, "worker_level", _choice(LEVELS), f"{where}.worker_level"),
         )
 
@@ -748,6 +751,7 @@ def parse_snapshot(data):
             head_branch=_maybe(entry, "head_branch", _text, f"{where}.head_branch"),
             base_sha=_maybe(entry, "base_sha", _sha, f"{where}.base_sha"),
             tested_base_sha=_maybe(entry, "tested_base_sha", _sha, f"{where}.tested_base_sha"),
+            ticket_confirmed=bool(_maybe(entry, "ticket_confirmed", _switch, f"{where}.ticket_confirmed")),
             takes_out=bool(_maybe(entry, "takes_out", _switch, f"{where}.takes_out")),
             checks_cover=_maybe(entry, "checks_cover", _choice(CHECKS_COVER), f"{where}.checks_cover"),
         )
@@ -893,17 +897,26 @@ def _plan_reasons(profile, snapshot, agent, now, *, enforce_cap=True):
     return reasons
 
 
-def _capacity_reasons(profile, snapshot, quick_fix):
+def _capacity_reasons(profile, snapshot, ticket, matches):
     """One quick fix may start beyond both limits: the live app can't wait for ordinary work."""
     reasons = []
     builders, prs = snapshot.builders_without_pr, snapshot.open_prs
+    quick_fix = bool(ticket and ticket.quick_fix)
+    if quick_fix and matches:
+        return []  # D-053 keeps its existing emergency exception
+
+    # D-103. Predict the counts after this start. A correction on an open PR
+    # adds no builder without a PR. Reuse at most one place, even for retries.
+    own_pr = bool(prs and len(matches) == 1 and matches[0].ticket_confirmed)
+    own_builder = bool(builders and not matches and ticket and ticket.builder_workspace and not quick_fix)
+    new_place = int(not (own_pr or own_builder))
     if builders is None:
         reasons.append("The number of builders at work is unknown")
-    elif builders >= profile.max_builders + quick_fix:
+    elif builders + new_place > profile.max_builders + quick_fix:
         reasons.append(f"All builder slots are in use ({builders} of {profile.max_builders})")
     if prs is None:
         reasons.append("The number of finished pieces waiting for review or merge is unknown")
-    elif not quick_fix and builders is not None and prs + builders >= profile.max_open_prs:
+    elif not quick_fix and builders is not None and prs + builders + new_place > profile.max_open_prs:
         reasons.append(f"Too much work is waiting for review or merge ({prs} waiting plus "
                        f"{builders} being built, limit {profile.max_open_prs})")
     return reasons
@@ -1048,17 +1061,14 @@ def evaluate_start(profile, snapshot, request, now):
     if role in LEVEL_ROLES and role != WORKER and request.ticket and ticket is None:
         reasons.append(f"There's no record of ticket {request.ticket} in the latest status reading")
     if role == WORKER:
-        # A worker fixing a ticket that already has an open pull request adds
-        # neither a builder without a PR nor a new PR, so capacity doesn't apply.
-        fixing = request.ticket and any(pr.ticket == request.ticket for pr in snapshot.prs.values())
-        if wrapping_up and not fixing:
+        matches = [pr for pr in snapshot.prs.values() if request.ticket and pr.ticket == request.ticket]
+        if wrapping_up and not matches:
             reasons.append("The crew is wrapping up, so only a ticket with an open pull request may continue")
-        if not fixing:
-            reasons += _capacity_reasons(profile, snapshot, bool(ticket and ticket.quick_fix))
         if request.ticket:
             reasons += _round_reasons(profile, snapshot, request.ticket)
         else:       # its rules can't be checked
             reasons.append("Say which ticket this worker is for: add --ticket <KEY>")
+        reasons += _capacity_reasons(profile, snapshot, ticket, matches)
     return Decision(not reasons, tuple(reasons), details)
 
 

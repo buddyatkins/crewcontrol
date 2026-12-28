@@ -2,6 +2,10 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-28 · Corrections at capacity (D-103)
+
+- A follow-up can use the place its ticket already holds. Both limits still apply when the crew is full.
+
 ## 2026-12-27 · Optional Codex review at the Claude limit (D-102)
 
 - [Opt in](docs/codex.md) for independent Codex readers and judge on Codex tickets without Xcode. The Claude Reviewer runs the full check and posts the verdict. Crew view shows who checked each ticket. Off by default.
