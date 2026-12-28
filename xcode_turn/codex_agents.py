@@ -33,20 +33,28 @@ def is_codex(row):
                 and not second.endswith("/xcode_turn/codex"))
 
 
+def seat_denied(process):
+    """The Codex starter adds this denial. An unreadable answer never grants a seat."""
+    result = permission(process, b"/usr/bin/crewcontrol-seat")
+    return bool(result) if result in (0, 1) else None
+
+
 def fenced(process, may_open=False):
     """Whether macOS keeps this process from starting launchctl and open, but not everything. A mark in its
     surroundings could be forgotten or copied, so macOS itself is asked. may_open: a fence that lets `open` through is
     one too."""
+    return (permission(process, b"/bin/launchctl") == 1 and (may_open or permission(process, b"/usr/bin/open") == 1)
+            and permission(process, b"/bin/ls") == 0)
+
+
+def permission(process, program):
     try:
         check = ctypes.CDLL("/usr/lib/libsandbox.1.dylib").sandbox_check
     except (OSError, AttributeError):
-        return False
+        return None
     check.argtypes, check.restype = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int], ctypes.c_int
 
-    def refused(program):
-        return check(process, b"process-exec*", 1, ctypes.c_char_p(program)) == 1      # 1: the next word is a path
-    # One that is gone is refused everything, ls too.
-    return refused(b"/bin/launchctl") and (may_open or refused(b"/usr/bin/open")) and not refused(b"/bin/ls")
+    return check(process, b"process-exec*", 1, ctypes.c_char_p(program))  # 1: the next word is a path
 
 
 def inside(path, folders):

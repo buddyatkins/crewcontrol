@@ -381,9 +381,9 @@ The scripts and these files are read straight from the repository, so a change t
 - **Orca features.**
   - `xcode_turn/workspace.py new` makes the worktree, then `orchestration worker-start --task … --worktree path:… --keep-open --agent … --model … --effort …` (D-084)
   - If the checks run on GitHub, each worker watches its own to the end and reports a failure.
-  - `send --to dispatch:<id>` sends a fix back to the same worker, when the ticket didn't move up. Each follow-up returns a new dispatch ID; all of them are released at clean-up.
+  - `send --to dispatch:<id>` sends a fix back to the same worker, when its level and provider still match. Each follow-up returns a new dispatch ID; all of them are released at clean-up.
 - **Model.** Sonnet, medium effort, as coordinator. Its workers' model follows from the ticket's [level](#levels).
-- **Permission.** Full access, with the block list (see [Policy](#policy)). Its instructions keep edits inside its worktrees.
+- **Permission.** Full access. Claude uses the block list. Codex uses [guarded GitHub commands](codex.md). Worker rules keep edits inside the worktree.
 
 ### Reviewer
 
@@ -479,7 +479,7 @@ The Mac's processor is the limit when several builders work at once, so each tes
   - `local_checks.py` decides from the changed files, never a bot or a ticket. The posted result says what ran. A pass of one side never counts as a pass of everything, and the policy refuses it into `develop` and `main`.
   - The price: a break on the other side shows up on the whole feature, not in the ticket. An app without sides gets everything every time.
 - **Once per version.** A version that goes back for another reason doesn't get one. The same code isn't run twice. For an app whose checks run on this Mac, the next check gives a change that just passed 5 minutes to be merged, and then tests with it.
-- **Failed the full check.** The same worker fixes it. It counts as a failed check (`max_ci_attempts`), not as a failed review.
+- **Failed the full check.** The same worker fixes it if its level and provider still match. It counts as a failed check (`max_ci_attempts`), not as a failed review.
 - **One queue.** Full checks, app builds and simulators all go through `scripts/heavy_run.py`: at most `max_heavy_runs` at once. `--exclusive` keeps two runs of one app off the same simulator or screen. A run that tests in a simulator without it, or in two at once, is stopped. While a simulator starts, until it has settled, no other heavy run begins, and the start waits for those that are going on. Both waits end after 8 to 10 minutes (D-092). A run that hangs is stopped after 60 minutes, or after the time its caller gave it. The steps of `local_checks.py` have their own limit, and a full check that runs as one command gets 180 minutes (D-095). Containers stay on, so whoever started one removes it.
 - **Every test asks for room first,** once the gate is switched on (D-100). A test that takes less than 10 seconds is the only exception, and the queue itself says which one that is. A script answers, from what is running, who waits and the load of the whole computer. A review waits in line and goes first. Only a run that already holds the Xcode seat or the app's lock goes before it, because others wait for that. A builder hears "not now", goes on coding and asks again, for about 15 minutes at most. The Project Manager only says which one ticket is urgent. The bots' rules about it count only while it's on. If the gate breaks, the queue works as it did without it.
 - **An overloaded Mac.** When tests fail while the Mac is overloaded, that is no failure and no pass. The check runs once more, alone, and that result counts. If the Mac is still too busy, there's no verdict, and the Project Manager holds new builders back until the check has run.
@@ -514,6 +514,8 @@ The coding workers, the judge and the readers have no fixed model. It follows fr
 | Reader: security | the ticket moves up instead | Sonnet 5.6 medium | Sonnet 5.6 high | Sonnet 5.6 high |
 
 Without Codex, or while the Xcode lock is on (D-087), correctness runs on Sonnet 5.6 with high effort.
+
+**[Optional Codex coding](codex.md) (D-101).** Only a current Architect mark of no selects Codex. Low uses `gpt-6.2-sol` medium, medium uses `gpt-6.2-sol` xhigh, high and stuck use `gpt-6.3-astra` high. Claude handles other tickets, planning, coordination and checks. Recheck the provider and its plan on fixes. Stop the previous worker before changing provider. Record each provider in the ledger for crew view.
 
 - **The Architect rates each ticket** by how hard it is, not by how long. **Low:** one obvious place, copies a pattern the app already has, easy to check. **Medium:** normal work with a clear plan. **High:** a new pattern, several parts of the app at once, tricky timing or syncing, sign-in, private data or data changes. Not sure: the higher one.
 - **It only goes up.** Each failed review moves a ticket up one level, to high at most. After the Architect's call it is on "stuck". The review moves up with it. A failed retest or full check doesn't move it.
@@ -1015,7 +1017,7 @@ The plugin will also add a plain status bar item, for example "Dark mode · 3 of
 
 They read the project profile and a snapshot of readings, which `scripts/snapshot.py` takes in a few seconds. See [snapshot.md](snapshot.md) and [policy.md](policy.md).
 
-**Block list.** Bots have full access, so `bots/shared/blocked-actions.json` refuses the actions that are hard to undo: deleting a GitHub project or changing who can see it, overwriting or deleting shared work, pushing straight to `main` or `develop`, merging (except the Project Manager and Release bots), and changing GitHub secrets or another bot's settings. `./setup --yes` installs it (D-032). It also refuses other ways to write the same thing: an option between `git` and `push` other than `-C`, a repository option before `gh`'s `merge`, the same change through `gh api`, and starting the programs of Windows from Ubuntu (D-094). It still catches slips only: a plain `git push` while on `main`, or a command inside `bash -c`, gets through. A computer can add rules of its own in `.local/blocked-actions.json`, for example to protect another project's files (D-056). One exception: `new_project.py publish` may push the first version of a new project, to a private GitHub project that is still empty (D-050).
+**Block list.** Claude bots have full access, so `bots/shared/blocked-actions.json` refuses the actions that are hard to undo: deleting a GitHub project or changing who can see it, overwriting or deleting shared work, pushing straight to `main` or `develop`, merging (except the Project Manager and Release bots), and changing GitHub secrets or another bot's settings. `./setup --yes` installs it (D-032). It also refuses other ways to write the same thing: an option between `git` and `push` other than `-C`, a repository option before `gh`'s `merge`, the same change through `gh api`, and starting the programs of Windows from Ubuntu (D-094). It still catches slips only: a plain `git push` while on `main`, or a command inside `bash -c`, gets through. A computer can add rules of its own in `.local/blocked-actions.json`, for example to protect another project's files (D-056). One exception: `new_project.py publish` may push the first version of a new project, to a private GitHub project that is still empty (D-050).
 
 **Incidents.** During an open P0 or P1 incident, the Monitor, its watchers and the Release bot may start even when paused, stopped or past a plan limit, so watching and undoing are never blocked.
 
@@ -1159,7 +1161,7 @@ The order the crew itself is built and proven in. They aren't steps you have to 
 
 How the crew works unless you change it. The reasons are in [decisions.md](decisions.md).
 
-1. **Who writes the code.** Claude workers, Sonnet or Opus by the ticket's level, with Codex for one of the Reviewer's five readers. The planned plugin can only stop Claude agents mid-task, so Claude workers keep the limits enforceable (D-011).
+1. **Who writes the code.** Claude workers by default (D-011). An app can opt into Codex coding without the Xcode seat (D-101). The planned plugin can only stop Claude mid-task. See the [remaining gaps](codex.md).
 2. **How spending is capped.** A percentage-of-plan limit for Claude and Codex is the hard stop. There's no monthly dollar limit (D-012, D-037).
 3. **Where the team runs.** Your Mac, or a Windows PC with WSL (D-094), kept awake, to start. It moves to an always-on server at phase 5 (D-013).
 4. **Who presses Merge.** The Project Manager merges into staging, and the Release bot ships to production right after your 👍 (D-014, D-017).

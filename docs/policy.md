@@ -42,6 +42,7 @@ The v1 form `crewcontrol.py <profile> <crew> --spent ... --builders ... --prs ..
   - Wrapping up refuses new designs, plans, critics and releases. A build worker may start only for a ticket that already has an open pull request. Reviews, merges into a feature branch or staging, and approved quick fixes go on.
   - Unknown refuses, like any other missing reading.
 - **Crew switches.** `design`, `plan`, `manage`, `build`, `review`, `release` and `monitor` can each be turned off. Builds also need review on. To drain a queue, turn build off and keep review on.
+- **[Codex coding](codex.md).** With `codex_without_xcode = true` under `[models]`, only a current Architect mark of no selects Codex. Both providers count as builders. A provider change requires a fresh worker. All checks use Claude.
 - **Plan limits.** A start is refused when plan usage for the agent the role runs on (`claude` or `codex`), is unknown or at its cap. Dollars spent are shown, but never block.
 - **Incidents.** While a P0 or P1 incident is open, the Monitor, its watchers and the Release bot may start even when paused, stopped or past a plan limit, so watching and undoing are never blocked. Their crew switch and fresh readings still apply. `releases_paused` never blocks a start.
 - **Fresh readings.** A snapshot older than `spend.stale_after_seconds`, or with no time, refuses every start and merge. The plan usage in it has a time of its own: over 11 minutes old at the moment of the decision, it refuses the start, whatever the age of the snapshot (D-096).

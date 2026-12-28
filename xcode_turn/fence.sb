@@ -19,6 +19,13 @@
   (begin (deny process-exec* (literal "/usr/bin/open") (literal "/usr/bin/osascript"))
          (deny lsopen) (deny appleevent-send)))
 
+; Codex never takes the seat, even under another ticket number. The door asks
+; macOS about this unused path. Children inherit the denial even with an empty environment.
+(if (equal? (param "CODEX") "1")
+  (begin (deny process-exec* (literal "/usr/bin/crewcontrol-seat"))
+         (deny file-read-data file-write*
+           (regex "/(\\.env(\\.(local|production|development|staging))?|\\.aws/credentials|\\.ssh/id_[^/.]+|[^/]+\\.(p12|p8|key))$"))))
+
 ; The seat, the helper and the fixed copy are only changed from outside, through the door.
 (deny file-write* (subpath (param "XCODE_FOLDER")))
 ; Nor the settings that put Claude's commands in here. Only taking a whole workspace away still works.

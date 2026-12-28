@@ -46,6 +46,7 @@ messages = ["ProductOwner", "Architect", "Builder", "Reviewer", "Release", "Moni
 name = "Builder"
 folder = "builder"
 role = "builder"
+# D-101: the policy chooses Claude or Codex for each of these workers. The Builder stays on Claude.
 job = "Runs the coding workers, one per ticket."
 messages = ["ProductOwner", "ProjectManager", "Architect", "Reviewer"]
 

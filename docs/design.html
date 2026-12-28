@@ -287,7 +287,7 @@
   </div>
   <div class="crew" style="--stage: var(--c-build)">
     <h3>Builder</h3><div class="model muted">Sonnet lead · workers by level</div>
-    <p>One worker and private workspace per ticket. Tests only what the ticket changes. Fixes what the Reviewer finds, then asks for another look. The ticket's level, low, medium or high, picks the worker's model. After a failed review it moves up, and a stronger worker takes over.</p>
+    <p>One worker and private workspace per ticket. Tests only what the ticket changes. Fixes what the Reviewer finds, then asks for another look. The ticket's level, low, medium or high, picks the worker's model. An app can use Codex for tickets explicitly marked as needing no Xcode. Low uses gpt-6.2-sol medium, medium uses gpt-6.2-sol xhigh, high and stuck use gpt-6.3-astra high. Claude plans and checks the work. Fixes recheck the level, provider and plan. A change of level or provider needs a fresh worker. Crew view shows who coded each ticket.</p>
     <div class="never">Never merges or changes the plan</div>
   </div>
   <div class="crew" style="--stage: var(--c-review)">
@@ -730,7 +730,7 @@
 
 <h2>Defaults</h2>
 <div class="decisions">
-  <div class="decision"><b>Who writes the code</b>Claude workers, Sonnet or Opus by the ticket's level, with Codex for one of the Reviewer's five readers. The planned plugin can only stop Claude mid-task.</div>
+  <div class="decision"><b>Who writes the code</b>Claude workers by default. Optional Codex coding without the Xcode seat (D-101). The planned plugin can only stop Claude mid-task.</div>
   <div class="decision"><b>How spending is capped</b>A percentage of your Claude and Codex plans. No monthly dollar limit.</div>
   <div class="decision"><b>Where the team runs</b>Your Mac, or a Windows PC with WSL, kept awake, to start. An always-on server at phase 5.</div>
   <div class="decision"><b>Who presses Merge</b>The crew: Project Manager to staging, Release bot to production after your 👍.</div>

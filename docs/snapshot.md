@@ -74,6 +74,10 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | `review_rounds` | Whole number ≥ 0, or `null` | Versions so far that failed review. One that had passed and fails a retest doesn't count, and nor does one that only failed the full check (`"check_failed": true` in its verdict): that's in `ci_attempts` |
 | `ci_attempts` | Whole number ≥ 0, or `null` | Versions so far whose automated checks failed, in its open and closed pull requests. Running the same version again doesn't count, cancelled checks don't either, and versions replaced by a force-push aren't seen. Unknown for a pull request with more than 100 commits |
 | `rating` | `"low"`, `"medium"`, `"high"`; missing or `null` counts as `"high"` | How hard the Architect says it is (`levels` in `tickets_created`), or what `ticket_raised` made of it. Picks the models |
+| `design` | Slug or `null` | Which tickets belong to a whole feature check with `--feature` |
+| `needs_xcode` | Boolean or `null` | Only false selects Codex in an app with D-101 enabled. The current Architect mark after ticket creation decides. |
+| `worker_provider` | `claude`, `codex` or `null` | Provider on the latest coding dispatch in `ticket_started`. A changed provider needs a fresh worker. |
+| `coded_on_codex` | Boolean | Any Codex coding dispatch for this ticket keeps the checks on Claude even after handoff. |
 | `worker_level` | `"low"`, `"medium"`, `"high"`, `"stuck"`, or `null` | The level its newest worker was started for (`level` in `ticket_started`). If the ticket is on another one now, a fresh worker takes over |
 | `architect_call_recorded` | `true`/`false`; missing or `null` counts as `false` | The Architect has recorded a decision for this ticket |
 | `cancelled` | `true`/`false`; missing or `null` counts as `false` | The ticket or its design was cancelled, or the Architect decided to drop it. It can't start or merge |

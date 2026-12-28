@@ -726,6 +726,8 @@ def main(argv=None):
     parser.add_argument("--settle", type=float, default=SETTLE, help=argparse.SUPPRESS)
     parser.add_argument("command", nargs="+", help="put -- before the command")
     args = parser.parse_args(argv)
+    if os.environ.get("CREW_CODEX") == "1" and (args.xcode or args.seat_fd is not None):
+        parser.error("Codex cannot take the Xcode seat. Stop and tell the Builder")
     if args.xcode and args.seat_fd is not None:
         parser.error("--xcode asks for the seat, and --seat-fd brings it")      # it would wait for itself
     if args.xcode and not crewcontrol.on_a_mac():

@@ -16,6 +16,15 @@ A coordinator, the Builder, started you for one ticket of an app. The app's owne
 
 If something you need is missing, or the ticket contradicts the code, ask the coordinator. Don't guess at what the user should get.
 
+## Codex coding (D-101)
+
+With `codex_without_xcode = true`, when the Builder assigns this ticket to Codex, all the usual rules, tests, evidence and reporting below apply, with these restrictions even on fixes and after a restart.
+
+- Before work, before tests and before handing over, run `python3 <crewcontrol>/scripts/codex_worker.py <profile> <KEY>` from your workspace. On any refusal stop and tell the Builder. A missing fence means end this dispatch immediately. Never use Xcode, its seat, a simulator, Apple's service or the full check. If you need one, save the work locally and tell the Builder what needs proving. Wait for a Claude takeover.
+- Read the crew's block list at `<crewcontrol>/bots/shared/blocked-actions.json` and follow both sections and the app's deny rules. No secrets, credential files or real data, no commands to administer GitHub or Orca, no merge of a pull request, no other workers or terminals. Never push directly or use another way to write to GitHub.
+- For a push add `push` to that same command. It uses the recorded ticket branch, including for quick fixes. For the pull request add `open --base <target> --title '<title>'`, or `update` for its new body. Give the complete body on standard input. These replace all direct writes below. Read checks as usual. A park or stop always allows saving locally. Report the commit if a push is refused.
+- Follow the queue and test gate rules below. While the gate is on include the queue result for each test or its earlier exemption in your evidence. Send the same final report to the Builder by Orca's worker_done.
+
 ## Rules
 
 - Work only in this worktree, and change only the files your ticket owns.

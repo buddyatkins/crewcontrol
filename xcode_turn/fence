@@ -55,4 +55,4 @@ fi
 
 may_open="${CREW_MAY_OPEN:-no}"
 export CREW_FENCED=1
-exec /usr/bin/sandbox-exec -D "MAY_OPEN=$may_open" -D "XCODE_FOLDER=$HOME/.crewcontrol/xcode" -f "$here/fence.sb" "$@"
+exec /usr/bin/sandbox-exec -D "MAY_OPEN=$may_open" -D "CODEX=${CREW_CODEX:-0}" -D "XCODE_FOLDER=$HOME/.crewcontrol/xcode" -f "$here/fence.sb" "$@"

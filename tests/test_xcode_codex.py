@@ -121,6 +121,24 @@ class Starter(WithCodex):
             with self.subTest(words=words):
                 self.assertIn("fenced=no\nlaunchctl=works", self.start(STARTER, self.own, *words).stdout)
 
+    def test_a_codex_child_cannot_claim_a_seat_or_open_a_key_file(self):
+        # A blank stand-in, never an actual key.
+        (self.crew / "sample.key").touch()
+        self.codex(f"""#!/bin/bash
+unset CREW_CODEX
+exec "{sys.executable}" -c '
+import os, sys
+sys.path.insert(0, "{ROOT / "xcode_turn"}")
+import codex_agents
+print(codex_agents.seat_denied(os.getpid()))
+try:
+    open("sample.key").close()
+except PermissionError:
+    print("refused")
+'""")
+        done = self.start(STARTER, self.crew)
+        self.assertEqual(done.stdout.splitlines(), ["True", "refused"], done.stderr)
+
     def test_a_word_in_the_surroundings_doesnt_loosen_the_fence(self):
         self.codex()
         self.assertIn("open=refused", self.start(STARTER, self.crew, CREW_MAY_OPEN="yes").stdout)

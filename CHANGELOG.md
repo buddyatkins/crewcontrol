@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-27 · Optional Codex coding (D-101)
+
+- [Switch one app on](docs/codex.md) to have Codex code tickets marked as needing no Xcode. Claude checks the work and takes over if a ticket needs Xcode after all. Crew view shows who coded each ticket.
+- Off by default. Refresh the Architect, Builder and Reviewer instructions with `./setup --yes`. With the Xcode lock, verify the Codex starter before enabling the profile setting.
+
 ## 2026-12-26 · Every test asks first whether the computer has room (proposed)
 
 - A small program answers, without AI, from what is running and how busy the whole computer is. Reviews go first. A builder is told "not now, keep coding", for about 15 minutes at most. Tests of less than 10 seconds need no answer (D-100).

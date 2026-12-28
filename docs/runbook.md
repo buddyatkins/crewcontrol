@@ -8,6 +8,8 @@ The steps marked **(you)** need you in Orca's app. Everything else can be done b
 
 Follow [SETUP.md](../SETUP.md), or on a Windows PC [windows.md](windows.md) first. Open this repository in Orca, tell an agent "Set up the crew", and do the steps it gives you. It covers the sign-ins, the eight bots, their instructions and Orca's settings. `./setup` shows at any time what's done and what's next, and starts with "The crew is ready" once it is. `python3 -m unittest discover -s tests` checks that the repository itself works.
 
+For [optional Codex coding without the Xcode seat](codex.md), see the switch, the safety limits and how to undo it.
+
 ### The eight bots
 
 `./setup` leads you through this. The bots are listed in [crew.toml](../crew.toml), and [crew.md](crew.md) says who does what.

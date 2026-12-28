@@ -171,7 +171,7 @@ def read_orca(profile, project):
     them, and each bot's chats. A bot works for every project, so its chats can be about another one."""
     project = Path(project).resolve()
     workspaces, workers = snapshot.read_workspaces(), snapshot.running_workers()
-    building = snapshot.builder_workspaces(workspaces, workers, project, profile.model_for(cc.WORKER).agent)
+    building = snapshot.builder_workspaces(workspaces, workers, project, profile.builders())
     main = next(w for w in workspaces if w.get("isMainWorktree") and w.get("path")
                 and Path(w["path"]).resolve() == project)
     ours = [w for w in workspaces if w.get("repoId") == main["repoId"] and not w.get("isMainWorktree")]

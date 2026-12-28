@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol as cc  # noqa: E402
 import projects  # noqa: E402
-from ledger import HOLDS, Board, failed_versions  # noqa: E402
+from ledger import HOLDS, Board, coding_history, failed_versions, seat_needs  # noqa: E402
 
 TIMEOUT = 45                # seconds for one command
 STAGING_CONTEXT = "crewcontrol/staging-live-checks"     # set by templates/ci/deploy-staging.yml
@@ -172,8 +172,9 @@ def running_workers():
     return list(found.values())
 
 
-def builder_workspaces(workspaces, workers, project, agent):
+def builder_workspaces(workspaces, workers, project, agents):
     """The project's workspaces where a builder is at work now, one entry each."""
+    agents = {agents} if isinstance(agents, str) else agents
     main = [w for w in workspaces if w.get("isMainWorktree") and w.get("path")
             and Path(w["path"]).resolve() == project]
     if not main:
@@ -183,7 +184,7 @@ def builder_workspaces(workspaces, workers, project, agent):
     building = {}
     for worker in workers:
         runs_on = ((worker.get("projection") or {}).get("provider") or {}).get("id")
-        if runs_on and runs_on != agent:
+        if runs_on and runs_on not in agents:
             continue        # the critic and some of the Reviewer's readers run on the other one
         place = ((worker.get("projection") or {}).get("workspace") or {}).get("id") \
             or (worker.get("resource") or {}).get("worktreeId")
@@ -837,6 +838,7 @@ def assemble(profile, readings, now):
     quick = {key for e in events or [] if e["event"] == "tickets_created" and e.get("quick_fix") is True
              and isinstance(e.get("tickets"), list) for key in e["tickets"] if isinstance(key, str)}
     rated, started_for = ratings(events or []), worker_levels(events or [])
+    needs, history = seat_needs(events or []), coding_history(events or [])
     for key in known:
         tickets[key] = {
             "review_rounds": None if events is None else len(failed_versions(events, key)),
@@ -848,6 +850,10 @@ def assemble(profile, readings, now):
             "quick_fix": key in quick,
             "rating": rated.get(key),
             "worker_level": started_for.get(key),
+            "design": known[key] or None,
+            "needs_xcode": needs.get(key),
+            "worker_provider": history[key][-1] if key in history else None,
+            "coded_on_codex": "codex" in history.get(key, ()),
             "reopened": key not in quick and bool(designs.get(known[key], NEW_DESIGN)["reopened"]),
         }
 
@@ -968,7 +974,7 @@ def collect(profile, ledger, now=None):
         if readings["workers"] is not None:
             try:
                 readings["building"] = builder_workspaces(readings["workspaces"], readings["workers"], project,
-                                                          profile.model_for(cc.WORKER).agent)
+                                                          profile.builders())
             except SourceError as error:
                 problems.append(str(error))
     snapshot, more = assemble(profile, readings, now)

@@ -141,7 +141,7 @@ Why: every pull request is opened under your account, and GitHub doesn't let aut
 Affects: design.md Branches and merging, policy merge rule.
 
 ### D-011 · Who writes the code
-Accepted · 2026-12-23 · owner
+Superseded in part by D-101 · accepted · 2026-12-23 · owner
 
 Claude workers, with Codex as a read-only second-opinion reviewer. The alternative was Codex workers.
 
@@ -1379,7 +1379,7 @@ Not proven yet: a real owner set up by the live Product Owner, and all of it on 
 Affects: `components/`, `scripts/components.py`, `product-owner/components.md`, the Product Owner's, Architect's and Reviewer's souls, `worker.md`, `new-app.md`, project, ticket and plan templates, `ledger.py`, `xcode_mark.py`, `screens_report.py`, `switch.py`, the takeover's guide, design.md, design.html, crew.md, README, AGENTS.md. Extends D-081 to D-085.
 
 ### D-091 · Each ticket gets a level, and the level picks the models
-Accepted for step 1 · 2026-12-26 · owner's idea. Steps 2 and 3 are still proposals. Not tried on a ticket yet
+Accepted for step 1 · 2026-12-26 · owner's idea. D-101 accepts part of step 2. The rest and step 3 are proposals. Not tried on a ticket yet
 
 The Architect rates every ticket **low**, **medium** or **high** by how hard it is, not by how long. The rating picks the coding worker, the readers and who gives the verdict. A ticket that fails its review moves up. It replaces the ticket size (small, regular, large), which picks only the worker and has the same model on all three today.
 
@@ -1684,6 +1684,17 @@ Rejected:
 Not proven yet: all of it in real use, whether bots keep coding after "not now", and whether 30 and 15 minutes are right (T24).
 
 Affects: `scripts/room.py`, `scripts/room_report.py`, `scripts/heavy_run.py`, `takeover/local_checks.py`, `xcode_turn/seat.py`, `turn.py`, `short_test.py`, `worker.md`, `judge.md`, the Project Manager's and the Builder's soul, `bots/release/set-up.md`, `takeover/crew.md`, `components/browser/rules.md`, AGENTS.md, runbook.md, policy.md, design.md, design.html. Extends D-027, D-077, D-092 and D-095.
+
+### D-101 · Codex codes tickets that need no Xcode
+Accepted · 2026-12-27 · owner
+
+An app can opt into the [Codex coding rules](codex.md). The latest Architect mark on this ticket must say no. Anything else stays on the profile's Claude worker. A change of provider means a fresh worker, including on a fix. Claude plans and checks the work. Every start checks its own plan and both kinds of worker count against the same limits. The ledger records each provider and crew view shows them together.
+
+Why. The owner wants to use the OpenAI plan for coding that can run beside screen work. A guess from a title or a missing mark would let an unproven ticket through. Reaching a cap never changes provider. The crew's planned tool hook cannot stop a Codex command, so the worker checks its mark, fence and plan again and uses a small script for writes to GitHub. Direct commands remain a gap. The Mac's door recognises a separate denial in the Codex fence and serves it only tests without the seat.
+
+Orca 1.4.324 uses a dedicated process for new chats with a custom command. Existing sessions can reattach. Keep the starter and quiet restart of D-083 and verify both kinds of chat. The lock and its check for shared processes stay on. A real rollout remains to be tried.
+
+Affects the profile, policy, snapshot, Builder, Architect, worker rules, ledger, crew view and Xcode fence and queue. From I-058. Extends D-083, D-087 and D-091. Changes D-011 only for apps that opt in.
 
 ## Phase 0 test results
 

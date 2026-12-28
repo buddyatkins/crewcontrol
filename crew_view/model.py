@@ -22,6 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import card  # noqa: E402
+import crewcontrol as cc  # noqa: E402
 import idea  # noqa: E402
 import ledger  # noqa: E402
 import roll_call  # noqa: E402
@@ -684,6 +685,8 @@ def draw(readings, profile, now, midnight, memory):
     designs = snapshot.design_states(events)
     moving = {t["id"] for t in live}
 
+    histories = ledger.coding_history(events)
+
     def ticket(row, slug):
         key, why_held = row["key"], None
         if slug is not None and key not in done and key not in moving:
@@ -695,7 +698,9 @@ def draw(readings, profile, now, midnight, memory):
                 why_held = "Plan not approved yet"
             elif key in by_ticket and by_ticket[key]["hold"]:
                 why_held = f"Paused: {holds[by_ticket[key]['hold']].reason}"
-        return {"id": key, "title": title_of(key), "done": key in done, "at": done.get(key),
+        agents = dict.fromkeys(agent for agent in histories.get(key, ()) if agent)
+        providers = " + ".join(cc.PROVIDER_NAMES[agent] for agent in agents)
+        return {"id": key, "title": title_of(key), "codedBy": providers, "done": key in done, "at": done.get(key),
                 "after": [k for k in row["after"] if k not in gone and k not in mains and k != key],
                 "url": linear.get(key, {}).get("url"), "held": why_held}
 

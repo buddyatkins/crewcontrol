@@ -49,6 +49,9 @@ def marked_ideas(events):
 
 
 def ticket_refusal(ticket, events):
+    history = ledger.coding_history(events).get(ticket, [])
+    if "codex" in history and history[-1] != "claude":
+        return f"{ticket} has a Codex worker. Stop it and have the Builder hand the ticket to Claude before using Xcode"
     mark = ledger.marks(events).get(ticket)
     if mark == "yes":
         return None

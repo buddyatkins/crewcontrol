@@ -322,7 +322,7 @@ OPTIONAL = {
     "hotfix_approved": {"incident": _maybe(_text)}, "architect_call": {"followup": _maybe(_key)},
     "tickets_created": {"parent": _maybe(_key), "setup": _keys, "quick_fix": _switch, "milestone": _maybe(_text),
                         "incident": _maybe(_text), "levels": _ratings},
-    "ticket_started": {"level": _one(*cc.LEVELS)},
+    "ticket_started": {"level": _one(*cc.LEVELS), "provider": _one(*cc.AGENTS)},
     "ticket_marked": {"screen": _one("yes", "no"), "xcode": _one("yes", "no"), "for": _text},     # one of the first two
     "review_requested": {"integration": _switch, "retest": _switch}, "merged": {"merge_back": _switch},
     "verdict": {"integration": _switch, "check_failed": _switch, "level": _one(*cc.LEVELS)},
@@ -537,6 +537,35 @@ def _set_up_state(slug, board, settled, reasons, followups, last, shown, undone)
                 other == followups.get(key) or re.search(rf"(?<![\w-]){re.escape(other)}(?!\w)", reasons.get(key, "")))
             for other, t in tickets.items())
     return "done" if all(replaced(key) for key, t in mine.items() if t["state"] == "cancelled" and not t["setup"]) else "cancelled"
+
+
+def coding_history(events):
+    """Ticket -> providers in dispatch order. A legacy entry has no proven provider."""
+    history = {}
+    for event in events:
+        if event["event"] == "ticket_started" and event.get("kind") != "setup" and isinstance(event.get("ticket"), str):
+            agent = event.get("provider")
+            history.setdefault(event["ticket"], []).append(agent if agent in cc.AGENTS else None)
+    return history
+
+
+def seat_needs(events):
+    """Only an explicit, current Architect mark can send work to Codex (D-101)."""
+    needs, designs = {}, {}
+    for event in events:
+        kind, key = event["event"], event.get("ticket")
+        if kind == "tickets_created" and isinstance(event.get("tickets"), list):
+            for ticket in event["tickets"]:
+                if isinstance(ticket, str):
+                    designs[ticket] = event.get("design")
+                    needs.pop(ticket, None)
+        elif kind == "ticket_marked" and isinstance(key, str):
+            needs.pop(key, None)
+            if (event.get("by") == "architect" and designs.get(key) and event.get("design") == designs[key]
+                    and ("screen" in event) != ("xcode" in event) and mark_of(event) in ("yes", "no")
+                    and (mark_of(event) == "yes") == ("for" in event)):
+                needs[key] = mark_of(event) == "yes"
+    return needs
 
 
 def marks(events):

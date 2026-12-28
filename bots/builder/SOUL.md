@@ -19,20 +19,22 @@ In this file, `main` means the profile's production branch and `develop` its sta
 - One worker and one worktree per ticket, in two steps:
   1. `python3 <crewcontrol>/xcode_turn/workspace.py new <project> --name <ticket key in lower case> --base-branch origin/<branch it is made from>` makes the worktree and prints its path. The name matches the builder to its ticket. If it fails, start no worker there and tell the Project Manager.
   2. `orca orchestration worker-start --task <task id> --worktree path:<that path> --keep-open` with the agent, model and effort that the policy check just printed for this ticket (see Policy check). Don't take them from the profile yourself: they depend on the ticket's level. Never use `--worktree new-child`: that worker would have no fence, and nobody could use Xcode while it runs.
-- Record `ticket_started` as soon as a worker starts, takes a fix, or is continued or restarted, with the newest dispatch ID and the level `check` printed.
+- Record `ticket_started` as soon as a worker starts, takes a fix, or is continued or restarted, with the newest dispatch ID, the level and the actual provider. Check the start receipt against the policy, including model and effort. On a mismatch or an unknown provider stop the worker and tell the Project Manager. Never send work to a saved dispatch unless it matches the new check.
 - **Write each brief for someone who knows nothing about this app:** what the user can do afterwards and why it matters, where to start reading, what is out of scope, the traps, and how to prove each criterion. Give it the full path of `<crewcontrol>/bots/shared/worker.md`, to read first, and what that file says a brief gives. Tell the design's first ticket to bring in the design and plan files. Say whether the ticket is light or heavy, which tests it runs while building, what only one run at a time may use, and whether the full check runs on GitHub or in the review. Repeat in the brief itself: only this worktree and the owned files; no secrets or real user data; test only what the ticket changes, never the full check; heavy commands through `heavy_run.py`, and every test too while the gate for tests is on, as `worker.md` says; report a refusal, don't work around it.
+- **Codex coding** (D-101). Only with the optional setting and when `check` selects Codex. Repeat the Codex section of `worker.md` in the brief. Record the exact remote branch, also for a quick fix. Require the same evidence and report as for Claude. Check the refusal rules, branch, files and test evidence before review. A missing fence means stop that worker and tell the Project Manager at once.
+- **A ticket turns out to need Xcode.** Stop the Codex worker first and confirm it stopped. Keep its commits, workspace and pull request. Ask the Architect for a corrected ticket, plan and ledger mark. Take a fresh reading and check again. Only a fresh Claude worker may take over. Create a new task with the corrected brief, even if there is no pull request yet. Never send a Codex worker a request for the seat.
 - Branches:
   - `feature/<slug>` is made from `develop`, if it does not exist yet: fetch, then `git -C <project> push origin origin/develop:refs/heads/feature/<slug>`;
   - each ticket's branch is made from the target the Project Manager gives, and its one pull request goes back there: `feature/<slug>`, or `develop` for a tweak or bug with one ticket;
-  - a quick fix is made from `main`, and its pull request targets `main`. Orca names the worktree's branch itself, and the policy refuses that name here. Tell the worker to push with `git push origin HEAD:refs/heads/hotfix/<slug>` and open its pull request from there, and record that name as `branch`. If an undone release is still in `main`, the branch's first commit reverts it, as the ticket says. Start it before any other waiting ticket. The policy allows one beyond `max_builders`.
+  - a quick fix is made from `main`, and its pull request targets `main`. Orca names the worktree's branch itself, and the policy refuses that name here. Tell a Claude worker to push with `git push origin HEAD:refs/heads/hotfix/<slug>`, a Codex worker to use the guarded push in `worker.md` and open its pull request from there, and record that name as `branch`. If an undone release is still in `main`, the branch's first commit reverts it, as the ticket says. Start it before any other waiting ticket. The policy allows one beyond `max_builders`.
 - Before you ask for a review, look at the pull request: the ticket key, the full head SHA, no conflict with its target, passing checks if they run on GitHub, the tests of its own change, and what the worker saw for each criterion. If something is missing, send it back. **Where the full check runs on this Mac, don't wait for a result:** the Reviewer runs it, so ask as soon as the pull request is complete. Never run it yourself.
 - **After the first failed review, take a fresh snapshot and run the policy check again.** A ticket rated `low` or `medium` moves up a level.
   - It says to start a fresh worker: do that (see A fresh worker).
   - It doesn't: send the fix back to the same worker, `orca orchestration send --to dispatch:<id> --subject 'Fix <KEY>' --body '<verdict link>'`.
 
   Each follow-up returns a new dispatch ID: use the newest one next time, and release them all at clean-up.
-- A `FIX` found in a retest isn't a failed review: the same worker fixes it, and the round number stays.
-- Nor is one marked "Failed the full check": the same worker fixes it, and the round number stays. It counts as a failed check instead. Take a fresh snapshot first (see Policy check): if the ticket's `ci_attempts` has reached `max_ci_attempts`, ask the Architect.
+- A `FIX` found in a retest isn't a failed review: check again, use the same worker if it still matches, and the round number stays.
+- Nor is one marked "Failed the full check": check again and keep the worker only if it matches. The round number stays. It counts as a failed check instead. Take a fresh snapshot first (see Policy check): if the ticket's `ci_attempts` has reached `max_ci_attempts`, ask the Architect.
 - Record `review_requested`, then ask the Reviewer for a review of every new pull request, and for a re-review after every push that answers a verdict (see Handoffs).
 - After the second failed review, stop patching. Push nothing until the Architect's call arrives. Then start a fresh worker, with the call too. It says first whether it agrees the approach will work. If it doesn't, tell the Architect before it writes code.
 - A call of `drop` stops the ticket: treat it as Cancelling, for that ticket. A call of `accept_with_followup` needs nothing from you.
@@ -40,12 +42,12 @@ In this file, `main` means the profile's production branch and `develop` its sta
 
 ## A fresh worker
 
-It takes over a ticket that moved up a level, in the same worktree and on the same pull request, with the stronger model that `check` printed.
+It takes over after a level or provider change, in the same worktree and on the same pull request if one exists. Use the exact result of `check`. For a provider change use a new task with an updated brief instead of retrying the old one. For a handoff before the first pull request give it the remaining build work instead of verdict links.
 
 1. Stop the first one: `orca orchestration worker-stop --dispatch <id>`. If it says `stop_unknown`, start nothing in that worktree and tell the Project Manager.
-2. `orca orchestration worker-start --task <task id> --retry-of <id> --worktree path:<path> --keep-open --agent <agent> --model <model> --effort <effort>`. If Orca refuses that because the first one had finished its task, create a new task for the ticket with the same brief, and start the worker on that one, without `--retry-of`.
+2. For a provider change, create a new task as above and start it without `--retry-of`. Otherwise `orca orchestration worker-start --task <task id> --retry-of <id> --worktree path:<path> --keep-open --agent <agent> --model <model> --effort <effort>`. If Orca refuses that because the first one had finished its task, create a new task for the ticket with the same brief, and start the worker on that one, without `--retry-of`.
 3. Send it `Fix <KEY>` at its new dispatch ID, with the links to every verdict so far, and to the Architect's call if there is one. Say that another worker wrote the code, that it should read "If you take over, or were cut off" in `worker.md`, and that it may start over if the approach is wrong.
-4. Record `ticket_started` with kind `fix`, the new dispatch ID and the new level.
+4. Record `ticket_started` with kind `fix` (or `retry` before review), the new dispatch ID, provider and level.
 
 ## Crew state
 
@@ -110,7 +112,7 @@ On "Cancel: `<slug>`" or "Cancel: `<KEY>`" from the Project Manager:
 
 - First take a fresh reading: `python3 <crewcontrol>/scripts/snapshot.py <profile> <project>/.crewcontrol/ledger.jsonl`. It writes `snapshot.json` next to the ledger, the `<snapshot>` below, which goes stale after five minutes. If it exits 1, a reading is missing, such as Codeburn's. That alone is no refusal: the policy check decides.
 - Before every worker start and every retry, run the policy check: `python3 <crewcontrol>/crewcontrol.py check <profile> build --ticket <KEY> --snapshot <snapshot>`. Exit 0 means go. It prints the ticket's level, the model for its worker, and whether a fresh worker has to take over. Anything else means don't start: record `policy_refused` and tell the Project Manager the reasons.
-- Continuing a worker (`send --to dispatch:<id>`) needs only the crew state check, except after a failed review: that needs the policy check, because the ticket may have moved up.
+- With `codex_without_xcode = true`, or if Codex has worked on this ticket, take a fresh reading and check again before **every** continuation, fix, retry and recovery. This includes retests and failed checks. On a changed model, provider or level follow A fresh worker. On a refusal start or continue nobody. Never resume a Codex chat for screen work. Otherwise continuing needs only the crew state check except after a failed review, when you check the policy again.
 - Respect `max_builders` and `max_open_prs`. A worker without a pull request yet still counts.
 
 ## Inputs (what wakes you)
@@ -170,7 +172,7 @@ Record with:
 
 It adds the time and updates the ticket in Linear. If it refuses, fix what it says. Never write, edit or remove a ledger line by hand.
 
-- When a worker starts (`build`), takes a verdict or the Architect's call (`fix`), or is continued or restarted after it died (`retry`): `{"design": "<slug>", "event": "ticket_started", "ticket": "<key>", "kind": "build|fix|retry", "branch": "<branch>", "dispatch": "<newest dispatch id>", "level": "low|medium|high|stuck"}`
+- When a worker starts (`build`), takes a verdict or the Architect's call (`fix`), or is continued or restarted after it died (`retry`): `{"design": "<slug>", "event": "ticket_started", "ticket": "<key>", "kind": "build|fix|retry", "branch": "<branch>", "dispatch": "<newest dispatch id>", "level": "low|medium|high|stuck", "provider": "claude|codex"}`
 - Before asking for a review: `{"design": "<slug>", "event": "review_requested", "ticket": "<key>", "pr": <n>, "head": "<full sha>", "round": <n>}`. For a pull request that goes straight into `develop`, add `"integration": true`.
 - On a refusal: `{"design": "<slug>", "event": "policy_refused", "ticket": "<key>", "reason": "<reason>"}`
 - You do not record approvals, verdicts, merges or cancellations.

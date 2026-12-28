@@ -190,6 +190,13 @@ def serve(line):
                 raise ValueError("whoever asks isn't inside the crew's fence. A worker's workspace gets it from "
                                  "xcode_turn/workspace.py. Tell the Project Manager")
             variables = strictly(command, variables)
+            import codex_agents
+            if codex_agents.seat_denied(asking) is not False:
+                if Path(command[1]).name != "heavy_run.py":
+                    raise ValueError("Codex can only run tests without the Xcode seat. Tell the Builder")
+                # The caller can't supply CREW_ variables. The queue checks the parsed options
+                # and puts this same restriction around the test and all its children.
+                variables["CREW_CODEX"] = "1"
     except ValueError as error:
         tell(to=2, text=f"error: the door refused this: {error}\n")
         tell(code=2)

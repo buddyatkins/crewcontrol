@@ -62,6 +62,13 @@ DEFAULT_MODELS = {
     "monitor_watcher": "claude sonnet low",
 }
 WORKER = "builder_worker"
+CODEX_WORKERS = {
+    "low": "codex gpt-6.2-sol medium",
+    "medium": "codex gpt-6.2-sol xhigh",
+    "high": "codex gpt-6.3-astra high",
+    "stuck": "codex gpt-6.3-astra high",
+}
+CLAUDE_READER = "claude claude-sonnet-5-6 high"
 # The Reviewer's own workers: the judge gives the verdict (bots/reviewer/judge.md), and the read-only specialists each
 # have a guide in bots/reviewer/readers/.
 JUDGE = "judge"
@@ -158,7 +165,7 @@ PROFILE_KEYS = {
     "spend": {"plan_usage_cap_percent", "stale_after_seconds"},
     "limits": {"max_builders", "max_open_prs", "max_review_rounds", "max_ci_attempts",
                "max_heavy_runs", "stall_minutes"},
-    "models": set(DEFAULT_MODELS) | {*LEVELS, "with_xcode_lock"},
+    "models": set(DEFAULT_MODELS) | {*LEVELS, "with_xcode_lock", "codex_without_xcode"},
     "models.with_xcode_lock": set(READERS),
     **{f"models.{level}": set(LEVEL_ROLES) for level in LEVELS},
     "merge": {"who_merges"},
@@ -258,6 +265,10 @@ class Profile:
     stall_minutes: int = DEFAULT_STALL_MINUTES  # used by scripts/roll_call.py, not by a decision here
     quality: Quality = field(default_factory=Quality)
     linear: Linear | None = None  # None: tickets aren't shown in Linear
+    codex_without_xcode: bool = False
+
+    def builders(self):
+        return {self.levels[level][WORKER].agent for level in LEVELS} | ({"codex"} if self.codex_without_xcode else set())
 
     def model_for(self, role, level="high"):
         return self.levels[level][role] if role in LEVEL_ROLES else self.models[role]
@@ -265,6 +276,8 @@ class Profile:
     def model_table(self):
         table = dict(self.models)
         table |= {f"{level}.{role}": model for level, models in self.levels.items() for role, model in models.items()}
+        if self.codex_without_xcode:
+            table |= {f"{level}.without_xcode": parse_model(value, WORKER) for level, value in CODEX_WORKERS.items()}
         return table
 
 
@@ -361,6 +374,14 @@ def parse_model(value, where):
     return Model(agent, name, effort)
 
 
+def claude_check(role, level, stand_in=None):
+    """Independent checks for Codex work, including after a change of provider."""
+    if stand_in and stand_in.agent == "claude":
+        return stand_in
+    default = DEFAULT_LEVELS[level][role]
+    return parse_model(default if default.startswith("claude ") else CLAUDE_READER, role)
+
+
 def parse_profile(data, xcode_lock=False):
     """Validate a profile dict (from TOML) and return a Profile. Raises PolicyError.
     xcode_lock: the readers in [models.with_xcode_lock] stand in for those that run on Codex."""
@@ -395,6 +416,20 @@ def parse_profile(data, xcode_lock=False):
 
     stand_ins = {role: parse_model(value, f"models.with_xcode_lock.{role}") for role, value in
                  _table(models_in.get("with_xcode_lock", {}), "models.with_xcode_lock").items()}
+    split = _switch(models_in.get("codex_without_xcode", False), "models.codex_without_xcode")
+    if split:
+        if models["architect_critic"].agent == "codex":
+            models["architect_critic"] = parse_model(CLAUDE_READER, "architect_critic")
+        for role, model in models.items():
+            if model.agent != "claude":
+                raise PolicyError(f"models.{role} must use Claude with codex_without_xcode")
+        for level, roles in levels.items():
+            if roles[WORKER].agent != "claude":
+                raise PolicyError(f"models.{level}.{WORKER} must use Claude for tickets that may need Xcode")
+            for role in (*READERS, JUDGE):
+                if roles[role].agent == "codex":
+                    roles[role] = claude_check(role, level, stand_ins.get(role))
+
     if xcode_lock:      # it's only Codex that the lock keeps out
         levels = {level: {role: stand_ins.get(role, model) if model.agent == "codex" else model
                           for role, model in of_level.items()} for level, of_level in levels.items()}
@@ -419,6 +454,8 @@ def parse_profile(data, xcode_lock=False):
             raise PolicyError(f"spend.plan_usage_cap_percent needs a {model.agent} limit "
                               f"(models.{role} uses {model.agent})")
 
+    if split and ("codex" not in caps or caps["codex"] > 80):
+        raise PolicyError("codex_without_xcode needs a Codex plan limit of 80 percent or less")
     limits = _table(data["limits"], "limits")
     for key in ("max_builders", "max_open_prs"):
         if key not in limits:
@@ -502,6 +539,7 @@ def parse_profile(data, xcode_lock=False):
         linear=linear,
         models=models,
         levels=levels,
+        codex_without_xcode=split,
         who_merges=who,
         branches=branches,
         environments=environments,
@@ -537,6 +575,10 @@ class Ticket:
     reopened: bool = False   # its idea is changing, and the new plan isn't approved yet
     rating: str | None = None        # the Architect's, or what a review raised it to; None = not rated
     worker_level: str | None = None  # the level its newest worker was started for
+    needs_xcode: bool | None = None
+    worker_provider: str | None = None
+    coded_on_codex: bool = False
+    design: str | None = None
 
 
 @dataclass(frozen=True)
@@ -667,6 +709,10 @@ def parse_snapshot(data):
             quick_fix=bool(_maybe(entry, "quick_fix", _switch, f"{where}.quick_fix")),
             reopened=bool(_maybe(entry, "reopened", _switch, f"{where}.reopened")),
             rating=_maybe(entry, "rating", _choice(RATINGS), f"{where}.rating"),
+            design=_maybe(entry, "design", _text, f"{where}.design"),
+            needs_xcode=_maybe(entry, "needs_xcode", _switch, f"{where}.needs_xcode"),
+            worker_provider=_maybe(entry, "worker_provider", _choice(AGENTS), f"{where}.worker_provider"),
+            coded_on_codex=bool(_maybe(entry, "coded_on_codex", _switch, f"{where}.coded_on_codex")),
             worker_level=_maybe(entry, "worker_level", _choice(LEVELS), f"{where}.worker_level"),
         )
 
@@ -751,6 +797,7 @@ class StartRequest:
     crew: str
     role: str | None = None  # defaults to the crew's main role
     ticket: str | None = None
+    feature: str | None = None
 
 
 @dataclass(frozen=True)
@@ -914,12 +961,28 @@ def evaluate_start(profile, snapshot, request, now):
     ticket = snapshot.tickets.get(request.ticket)
     level = level_of(ticket)
     model = profile.model_for(role, level)
+    if role == WORKER and profile.codex_without_xcode and ticket and ticket.needs_xcode is False:
+        model = parse_model(CODEX_WORKERS[level], WORKER)
+    if role in (*READERS, JUDGE) and model.agent == "codex":
+        # A whole feature can contain earlier Codex work even after the switch is undone.
+        reviewed = (ticket,) if ticket else snapshot.tickets.values()
+        if not request.ticket and request.feature:
+            # Missing or unrecognised feature: keep the conservative answer.
+            group = [t for t in reviewed if t.design == request.feature]
+            if group:
+                reviewed = group + [t for t in reviewed if t.design is None]
+        if any(t.coded_on_codex or t.worker_provider == "codex" for t in reviewed):
+            model = claude_check(role, level)
     details = {"project": profile.project, "crew": request.crew, "role": role, "model": str(model)}
     if role in LEVEL_ROLES:
         details["level"] = level
     if role == WORKER and ticket and level != (ticket.worker_level or _rating(ticket)):
         details["fresh_worker"] = True
         details["note"] = f"It moved up to {level}: start a fresh worker, not the one that had it"
+    if role == WORKER and ticket and model.agent != (ticket.worker_provider or "claude") and (
+            ticket.worker_provider or profile.codex_without_xcode and ticket.worker_level):
+        details["fresh_worker"] = True
+        details["note"] = f"The provider changed. Stop the old worker and start a fresh {PROVIDER_NAMES[model.agent]} worker"
     if request.ticket:
         details["ticket"] = request.ticket
 
@@ -1225,7 +1288,9 @@ def build_parser():
     check.add_argument("profile")
     check.add_argument("crew", choices=CREWS)
     check.add_argument("--role", help="role to start (default: the crew's main role)")
-    check.add_argument("--ticket", help="ticket key; it gives the level. A build worker needs one, and so does the "
+    scope = check.add_mutually_exclusive_group()
+    scope.add_argument("--feature", help="slug for a whole feature review, to include its coding history")
+    scope.add_argument("--ticket", help="ticket key; it gives the level. A build worker needs one, and so does the "
                                         "judge or a reader on a ticket")
 
     merge = sub.add_parser("merge", parents=[reading, output], help="may this pull request merge?")
@@ -1300,7 +1365,7 @@ def _run(args):
     now = parse_time(args.now, "--now") if args.now else datetime.now(timezone.utc)
     snapshot = load_snapshot(args.snapshot)
     if args.command == "check":
-        request = StartRequest(args.crew, args.role, args.ticket)
+        request = StartRequest(args.crew, args.role, args.ticket, args.feature)
         decision = evaluate(profile, snapshot, request, now)
         d = decision.details
         level = f", {d['level']}" if "level" in d else ""

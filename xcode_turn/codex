@@ -66,6 +66,7 @@ for _crew_at in "${_crew_places[@]}"; do
 done
 [ -n "$_crew_is" ] || exec "$_crew_real" "$@"
 
+export CREW_CODEX=1
 unset CREW_MAY_OPEN     # it opens a gap in the fence, and no Codex needs that
 # macOS refuses a fence inside a fence, and one is enough. Only a real one counts, not its mark alone.
 if [ -n "$CREW_FENCED" ] && ! /bin/launchctl version >/dev/null 2>&1; then
