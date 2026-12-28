@@ -27,6 +27,7 @@ BOTS = {"ProductOwner": "owner", "Designer": "design", "Architect": "plan", "Pro
         "Reviewer": "review", "Release": "release", "Monitor": "watch"}
 ONE = ("design", "ticket", "card", "pr", "head", "sha", "from", "incident", "branch", "dispatch", "kind", "step", "by")
 HEADING = re.compile(r"^#\s+(?:Plan:\s*)?([^<\n]+?)\s*$", re.MULTILINE)
+RULE = re.compile(r"\s*\|[\s|:-]*-[\s|:-]*")         # the line under a table's header
 
 
 def heading(text):
@@ -35,19 +36,19 @@ def heading(text):
 
 
 def ticket_table(text):
-    """The rows of a plan's "## Tickets" table, in order."""
-    rows, columns, inside = [], None, False
-    for line in text.splitlines():
+    """The rows of a plan's "## Tickets" table, in order. Another table in that part, without titles, only tells about them."""
+    rows, columns, inside, lines = [], None, False, text.splitlines()
+    for line, below in zip(lines, [*lines[1:], ""]):
         if line.startswith("## "):
             inside = line.strip().lower() == "## tickets"
         elif inside and line.lstrip().startswith("|"):
             cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
-            if columns is None:
+            if columns is None or RULE.fullmatch(below):
                 columns = [cell.lower() for cell in cells]
                 continue
             row = dict(zip(columns, cells))
             key = KEY.search(cells[0])
-            if key:
+            if key and "title" in columns and not any(known["key"] == key.group() for known in rows):
                 title = row.get("title", "").replace("`", "").strip("* ")
                 rows.append({"key": key.group(), "title": "" if title.startswith("<") else title,
                              "after": KEY.findall(row.get("depends on", ""))})

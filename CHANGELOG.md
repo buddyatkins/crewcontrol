@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-28 · Crew view shows each ticket once
+
+- When two plans list the same ticket, it appears under the plan that created it if possible. Crew view skips comparison tables without a Title column.
+- **Do this:** run `./crew-view` again if the page is open.
+
 ## 2026-12-28 · Crew view shows what each robot runs on
 
 - A robot's shoulder shows the mark of Claude or ChatGPT. Its tool gets better with the level: a hammer on low, a rocket hammer on high. Point at a robot to read it in words (D-104).

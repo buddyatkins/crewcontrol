@@ -281,6 +281,15 @@ class Releases(ModelCase):
         self.draw(event("staged"), event("merged", ticket="T-9", pr=9, design="look"), designs=[DESIGN, other])
         self.assertEqual((self.picture["release"]["feature"], self.picture["queue"]), ("Dark mode", ["Look"]))
 
+    def test_a_ticket_in_two_plans_is_drawn_once_where_it_was_created(self):
+        cut = {"slug": "a-new-cut", "name": "A new cut", "changed": 1, "tickets": [
+            {"key": key, "title": "Told again", "after": []} for key in ("T-2", "T-8")]}
+        for lines, home in (((event("tickets_created", tickets=["T-2"]),), "Dark mode"), ((), "A new cut")):
+            with self.subTest(home=home):
+                drawn = self.draw(*lines, designs=[cut, DESIGN])["features"]
+                self.assertEqual([f["name"] for f in drawn for t in f["tickets"] if t["id"] == "T-2"], [home])
+                self.assertIn("T-8", [t["id"] for f in drawn if f["name"] == "A new cut" for t in f["tickets"]])
+
     def test_dropped(self):
         self.assertIsNone(self.step(event("staged"), event("dropped", pr=1)))
 
@@ -602,6 +611,14 @@ class Sources(unittest.TestCase):
             found = {d["slug"]: d for d in sources.read_designs(folder)}
         self.assertEqual((sorted(found), found["look"]["name"], found["dark"]["name"]), (["dark", "look"], "The look", "Dark mode"))
         self.assertEqual([(t["key"], t["after"]) for t in found["dark"]["tickets"]], [("T-1", []), ("T-2", ["T-1", "T-9"])])
+
+    def test_only_the_table_with_titles_lists_tickets(self):
+        rows = sources.ticket_table(
+            "## Tickets\n\n| Key | Title | Depends on |\n|---|---|---|\n| T-1 | Colors | — |\n| T-2 | Icons | T-1 |\n\n"
+            "| Now | Then |\n|---|---|\n| T-2: all at once | Cut in two |\n| T-3 waits for T-2 | T-2 waits |\n\n"
+            "| Key | Level | Title | Depends on |\n| :-- | --- | --- | --: |\n| T-4 | low | Words | T-2 |\n")
+        self.assertEqual([(t["key"], t["title"], t["after"]) for t in rows],
+                         [("T-1", "Colors", []), ("T-2", "Icons", ["T-1"]), ("T-4", "Words", ["T-2"])])
 
     def linear(self, answer, teams=("T",), **settings):
         profile, asked = mock.Mock(linear=mock.Mock(spec=["team", *settings], team="T", **settings)), []

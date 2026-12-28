@@ -83,6 +83,16 @@ def features_of(designs, events):
     mains = getattr(ledger.Board(e for e in events if e["event"] == "tickets_created"), "mains", {})
     found = {d["slug"]: {**d, "tickets": [t for t in d["tickets"] if t["key"] not in mains], "documented": True}
              for d in designs}
+    # Two plans can list one ticket, when one only says how the other's work is cut. It's drawn once: where it was created.
+    created = {key: event.get("design") for event in events if event["event"] == "tickets_created"
+               for key in (event.get("tickets") if isinstance(event.get("tickets"), list) else []) if text(key)}
+    listed = {}
+    for slug, feature in found.items():
+        for t in feature["tickets"]:
+            listed.setdefault(t["key"], []).append(slug)
+    home = {key: created[key] if created.get(key) in slugs else slugs[0] for key, slugs in listed.items()}
+    for slug, feature in found.items():
+        feature["tickets"] = [t for t in feature["tickets"] if home[t["key"]] == slug]
     order = {}
     for event in events:
         for slug in event.get("designs") if isinstance(event.get("designs"), list) else []:
