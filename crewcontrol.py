@@ -879,7 +879,7 @@ def _plan_usage_late(read_at, now):
     return None
 
 
-def _plan_reasons(profile, snapshot, agent, now):
+def _plan_reasons(profile, snapshot, agent, now, *, enforce_cap=True):
     reasons = []
     used, limit = snapshot.plan_usage_percent.get(agent), profile.plan_usage_cap_percent[agent]
     name = PROVIDER_NAMES[agent]
@@ -887,7 +887,7 @@ def _plan_reasons(profile, snapshot, agent, now):
         reasons.append(f"{name} plan usage is unknown")
     elif late := _plan_usage_late(snapshot.plan_usage_read_at.get(agent), now):
         reasons.append(f"{name} plan usage {late}")
-    elif used >= limit:
+    elif enforce_cap and used >= limit:
         reasons.append(f"{name} plan usage ({_percent_text(used)}) has reached its limit "
                        f"({_percent_text(limit)})")
     return reasons

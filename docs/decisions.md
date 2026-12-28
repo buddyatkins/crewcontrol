@@ -1699,7 +1699,7 @@ Affects the profile, policy, snapshot, Builder, Architect, worker rules, ledger,
 ### D-102 · Independent Codex reviews at the Claude limit
 Accepted · 2026-12-27 · owner
 
-With D-101 an app may opt into [Codex review at the Claude limit](codex.md). The first start fixes the provider for the round. Only an up-to-date reading at the limit allows a new Codex round. Every reader and judge starts fresh on a different model from the writers. The Claude Reviewer handles GitHub and the queued full check. The judge alone decides. Claude checks whole features, mixed work and anything that might need the seat.
+With D-101 an app may opt into [Codex review at the Claude limit](codex.md). The first start fixes the provider for the round. Only an up-to-date reading at the limit allows a new Codex round. Every reader and judge starts fresh on a different model from the writers. The Claude Builder may publish a Codex handoff at the limit with a fresh reading, since this starts no worker. The Claude Reviewer handles GitHub and the queued full check. The judge alone decides. Claude checks whole features, mixed work and anything that might need the seat.
 
 Why. The owner wants reviews to continue when Claude reaches its plan limit. Switching providers between readers could split a review. Guessing from missing readings or using the writer's own model would weaken the checks.
 

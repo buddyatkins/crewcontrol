@@ -73,7 +73,9 @@ def check(profile, events, ticket, agent="codex"):
     now = datetime.now(timezone.utc)
     usage, times, _ = snapshot.plan_usage(limits, now, (agent,))
     reading = cc.parse_snapshot({"plan_usage_percent": usage, "plan_usage_read_at": times})
-    reasons = cc._plan_reasons(profile, reading, agent, now)
+    # D-102. Publishing a Codex handoff starts no Claude worker. Still require a fresh reading.
+    publishing_at_cap = agent == "claude" and profile.codex_review_at_cap
+    reasons = cc._plan_reasons(profile, reading, agent, now, enforce_cap=not publishing_at_cap)
     if reasons:
         raise cc.PolicyError(reasons[0])
 

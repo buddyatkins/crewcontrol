@@ -204,6 +204,24 @@ class Publication(unittest.TestCase):
             with self.assertRaisesRegex(cc.PolicyError, "unknown"):
                 self.guard.check(self.profile, self.events, KEY)
 
+    def test_publication_needs_a_fresh_claude_reading_even_with_review_fallback(self):
+        import time
+        from dataclasses import replace
+        enabled = replace(self.profile, codex_review_at_cap=True)
+        now = time.time()
+        plan = {"status": "ok", "session": {"usedPercent": 100}, "updatedAt": now * 1000}
+        with mock.patch.object(reader, "orca") as orca:
+            for reading in ({}, plan | {"updatedAt": (now - 1000) * 1000}, plan | {"updatedAt": (now + 1000) * 1000}):
+                orca.return_value = {"rateLimits": {"claude": reading}}
+                with self.assertRaisesRegex(cc.PolicyError, "Claude plan usage"):
+                    self.guard.check(enabled, self.events, KEY, "claude")
+            orca.return_value = {"rateLimits": dict.fromkeys(cc.AGENTS, plan)}
+            with self.assertRaisesRegex(cc.PolicyError, "limit"):
+                self.guard.check(self.profile, self.events, KEY, "claude")
+            with self.assertRaisesRegex(cc.PolicyError, "limit"):
+                self.guard.check(enabled, self.events, KEY)
+            self.guard.check(enabled, self.events, KEY, "claude")
+
     def test_worker_rejects_an_ordinary_fence_under_the_lock(self):
         with mock.patch.object(cc, "XCODE_LOCK") as lock, mock.patch.object(cc, "on_a_mac", return_value=True), \
                 mock.patch.dict(os.environ, CREW_FENCED="1", clear=True), mock.patch.object(self.guard.codex_agents, "fenced", return_value=True), \

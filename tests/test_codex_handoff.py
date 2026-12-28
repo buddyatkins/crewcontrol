@@ -11,7 +11,7 @@ from pathlib import Path
 from tests.test_codex_workers import CREATED, NO, START
 from tests.test_xcode_codex import STARTER, ROOT
 from tests.test_xcode_fence import WithDoor
-from tests.test_snapshot import reader, readings, NOW, cc, github, pr
+from tests.test_snapshot import reader, readings, NOW, cc, github, pr, verdict
 
 FENCE = ROOT / "xcode_turn/fence"
 GUARD = ROOT / "scripts/codex_worker.py"
@@ -110,11 +110,15 @@ sys.exit(1)""", self.app / ".git" / name)
         (self.meta / "ledger.jsonl").write_text("".join(json.dumps(e) + "\n" for e in [*events, START]))
         for flag in ("on", "marks"):
             (self.folder / flag).touch()
+        self.plans(claude=1)
+        return [sys.executable, GUARD, profile, "T-1"]
+
+    def plans(self, claude):
         plan = {"status": "ok", "session": {"usedPercent": 1}, "updatedAt": time.time() * 1000}
-        reply = {"ok": True, "result": {"rateLimits": dict.fromkeys(("codex", "claude"), plan)}}
+        limits = {"codex": plan, "claude": plan | {"session": {"usedPercent": claude}}}
+        reply = {"ok": True, "result": {"rateLimits": limits}}
         (self.bin / "orca").write_text(f"#!/bin/sh\necho '{json.dumps(reply)}'\n")
         (self.bin / "orca").chmod(0o755)
-        return [sys.executable, GUARD, profile, "T-1"]
 
     def test_from_worker_through_claude_publication(self):
         guard = self.ticket()
@@ -149,6 +153,15 @@ chmod +x hooks/pre-push""")
         self.invoke(self.git, "config", "core.fsmonitor", "forbidden")
         self.variables.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.hooksPath", GIT_CONFIG_VALUE_0=str(self.work / "hooks"),
                               GIT_SSH_COMMAND="forbidden", GIT_ASKPASS="forbidden")
+        self.local_publication()
+        self.invoke(FENCE, *guard, "push", "--head", head, cwd=self.work)
+        self.assertEqual(self.invoke(FENCE, *guard, "open", "--head", head, "--base", "develop",
+                                   "--title", "Double", cwd=self.work), "create")
+        self.assertEqual(self.invoke(FENCE, *guard, "update", "--head", head, cwd=self.work), "edit")
+        self.assertEqual(self.invoke(self.git, "rev-parse", "refs/heads/t-1", cwd=self.remote), head)
+        self.assertFalse((self.home / "hook-ran").exists())
+
+    def local_publication(self):
         # Only the final transport is replaced. Never contact a remote during this test.
         wrapper = self.bin / "git"
         wrapper.write_text(f"""#!{sys.executable}
@@ -176,12 +189,28 @@ test "$(git remote get-url origin)" = https://github.com/acme/example-app.git
 echo "$2"
 """)
         gh.chmod(0o755)
-        self.invoke(FENCE, *guard, "push", "--head", head, cwd=self.work)
-        self.assertEqual(self.invoke(FENCE, *guard, "open", "--head", head, "--base", "develop",
-                                   "--title", "Double", cwd=self.work), "create")
-        self.assertEqual(self.invoke(FENCE, *guard, "update", "--head", head, cwd=self.work), "edit")
-        self.assertEqual(self.invoke(self.git, "rev-parse", "refs/heads/t-1", cwd=self.remote), head)
-        self.assertFalse((self.home / "hook-ran").exists())
+
+    def test_builder_publishes_first_commit_and_fix_at_the_claude_cap(self):
+        guard = self.ticket()
+        profile = guard[2]
+        profile.write_text(profile.read_text().replace("# codex_review_at_cap", "codex_review_at_cap"))
+        self.plans(claude=int(cc.load_profile(profile, xcode_lock=True).plan_usage_cap_percent["claude"]))
+        self.local_publication()
+        for version in ("initial", "fixed"):
+            self.worker(sys.executable, "-c", f"open('answer.txt', 'w').write('{version}')")
+            self.worker(self.git, "add", "answer.txt")
+            self.worker(self.git, "commit", "-qm", version)
+            head = self.worker(self.git, "rev-parse", "HEAD")
+            self.invoke(FENCE, *guard, "push", "--head", head, cwd=self.work)
+            self.assertEqual(self.invoke(self.git, "rev-parse", "refs/heads/t-1", cwd=self.remote), head)
+            if version == "initial":
+                self.assertEqual(self.invoke(FENCE, *guard, "open", "--head", head, "--base", "develop",
+                                             "--title", "Answer", cwd=self.work), "create")
+                with (self.meta / "ledger.jsonl").open("a") as log:
+                    log.write(json.dumps(verdict("FIX", head=head, round=1, provider="codex")) + "\n")
+                    log.write(json.dumps(START | {"kind": "fix", "level": "medium", "dispatch": "fix"}) + "\n")
+            else:
+                self.assertEqual(self.invoke(FENCE, *guard, "update", "--head", head, cwd=self.work), "edit")
 
     def test_independent_review_through_the_queue_and_claude_comment(self):
         profile = self.ticket()[2]
