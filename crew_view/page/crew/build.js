@@ -1,7 +1,13 @@
 /* BUILDERS: hard hat, hammer, green. All eight poses; the example for MOTION.md. */
 (()=>{
 /* grip at 0,0, head up */
-const hammer=(k,x,y,a,z=1)=>k.at(x,y,a,k.scale(z,k.rod('M0 14V-64',5,'lit')+k.part(k.box(-22,-92,40,28,1),0,k.pale)+k.part('M18-92H22L29-85V-71L22-64H18z',-99,k.pale)+k.part(k.box(-34,-96,13,36,2),99,k.c)+k.fine(k.cut('M-14-85H-4'))));
+/* by level: a hammer, a big one with two faces, a rocket. The right side strikes, so the rocket burns on the left: burn 0 = out (on the back), 1 = lit, 2 = also flares up with the blow. x of the striking face stays where it was while it strikes: only upright is the handle longer */
+const rocket=(k,a,burn)=>{const g=((a+180)%360+360)%360-180,push=Math.max(0,Math.min(1,(g-8)/30))*Math.max(0,Math.min(1,(150-g)/30)),z=(.62+.5*push*Math.max(0,burn-1))*Math.min(1,burn)*(1+.09*k.wave(k.t.phase,22));
+ return (z<.05||Math.abs(g)>(burn>1?150:60)?'':k.at(-30,-78,0,k.scale(+z.toFixed(3),k.lit('M2-14C-12-22-30-21-44-13C-40-9-37-7-33-6C-46-5-58-2-70 3C-56 6-45 8-34 8C-37 11-40 13-43 16C-28 22-12 21 2 14z',k.tint)+k.lit('M2-7C-12-11-24-7-36 1C-24 7-12 10 2 7z',k.paper))))
+  +k.part('M-20-90L-33-98V-58L-20-66z',99,k.c)+k.part(k.box(-22,-94,44,32,6),2,k.pale)+k.cut('M-11-93V-63',k.line,3)+k.lit(k.disc(3,-78,7),k.tint)+k.part(k.box(17,-98,13,40,2),-99,k.c)};
+const hammer=(k,x,y,a,z=1,burn=1)=>{const v=k.lv,f=[1,1.42,1.6][v],w=k.aimed(a),low=Math.max(0,Math.min(1,(Math.abs(a)%360-110)/50)),up=[0,16,32][v]*(1-w);
+ const face=q=>k.part(k.box(q,-96,13,36,2),q<0?99:-99,k.c),head=v===2?rocket(k,a,burn):v?k.part(k.box(-24,-92,48,28,1),0,k.pale)+k.lit(k.box(-7,-92,14,28,0),k.tint)+face(-35)+face(22):k.part(k.box(-22,-92,40,28,1),0,k.pale)+k.part('M18-92H22L29-85V-71L22-64H18z',-99,k.pale)+k.part(k.box(-34,-96,13,36,2),99,k.c)+k.fine(k.cut('M-14-85H-4'));
+ return k.at(x,y,a,k.scale(z,k.rod(`M0 14V${v?(-64-up).toFixed(1):-64}`,[5,6,7][v],'lit')+(v?k.at([0,-12,-19][v]*w,-70-up+[0,10,15][v]*low,0,k.scale(f,k.at(0,70,0,head))):head)))};
 
 /* t.plain = a portrait: nothing beside the robot. The work: a length of girder with a bolt in it, standing on the line. up 0..1 = rises from the line, hit = the bolt gives a little */
 const girder=(k,x,up,hit=0)=>up<.02||k.t.plain?'':k.clip(`M${x-40}-90H${x+40}V0H${x-40}z`,k.at(x,(1-up)*66,0,k.rod(`M0 ${-48+hit}V-36`,6,'lit')+k.lit(k.box(-8.5,-51+hit,17,7,1.5),k.c)+k.part('M-17-36H17V-27.500H6V-12H17V-3.600H-17V-12H-6V-27.500H-17z',1,k.pale)));
@@ -42,7 +48,7 @@ const dozer=(pose,t)=>{const k=kit(t,'build'),{c,pale,paper,box,line}=k,E=[10,-1
   +k.hazard(-43,-59,86,13)+k.rivets(E,[-39,-64],[39,-64]);
  const hat=k.part('M-45-134C-46-163-28-178 0-178S46-163 45-134z',[12,-178,-134])+k.cut('M-15-175V-136',line,4)+k.cut('M25-172V-136',c,3)
   +k.part(box(-56,-139,112,10,3),10,pale)+k.fine(k.cut('M-48-134H-16'));
- return girder(k,88,m.job,m.peg)+k.figure(m,tab,{under:k.track(0,134,40,{run:m.run}),body:body+k.at(0,m.hat,0,hat),prop:(x,y,a)=>hammer(k,x,y,a,.9)})};
+ return girder(k,88,m.job,m.peg)+k.figure(m,tab,{under:k.track(0,134,40,{run:m.run}),body:body+k.at(0,m.hat,0,hat),prop:(x,y,a)=>hammer(k,x,y,a,.9,(pose==='work'||pose==='job'?2:1)*(1-(m.stowed||0)))})};
 
 /* 1: broad shoulders on two short legs, easy smile */
 const rivet=(pose,t)=>{const k=kit(t,'build'),{c,pale,tint,box,line}=k,E=[13,-138,-58],UP=[67,-135,2],HIT=[21,-79,88];
@@ -66,7 +72,7 @@ const rivet=(pose,t)=>{const k=kit(t,'build'),{c,pale,tint,box,line}=k,E=[13,-13
   +k.plate('M-38-75H38L35-58H-35z',c)+k.lit(box(-8,-72,16,11,2),pale)+k.rivets(E,[-28,-82],[-14,-82],[28,-82]);
  const head=k.part(box(-23,-174,46,38,5),9,pale)+k.eye(-10,-158,7.500,{...look,lid:m.lid+(1-m.lid)*m.wink})+k.eye(12,-158,7.500,look)+k.both(9,x=>k.smile(3,-145,20,x),pale);
  const hat=k.part('M-31-172C-32-198-18-208 1-208S33-198 32-172z',[14,-208,-172])+k.lit('M-6-210H6V-174H-6z',tint)+k.part(box(-37,-174,80,9,4),12,pale)+k.fine(k.cut('M-24-184Q-22-194-15-199',line,2.6));
- return girder(k,88,m.job,m.peg)+k.figure(m,tab,{under:k.legs(-62,m,tab.legs),body:torso+m.nodAt(0,-140,head+hat),prop:(x,y,a)=>hammer(k,x,y,a,.86)})};
+ return girder(k,88,m.job,m.peg)+k.figure(m,tab,{under:k.legs(-62,m,tab.legs),body:torso+m.nodAt(0,-140,head+hat),prop:(x,y,a)=>hammer(k,x,y,a,.86,(pose==='work'||pose==='job'?2:1)*(1-(m.stowed||0)))})};
 
 /* 2: tall and slim, a pressure cylinder with a peaked helmet, on a three-cornered track */
 const piston=(pose,t)=>{const k=kit(t,'build'),{c,pale,tint,box,line}=k,E=[7,-148,-80],UP=[64,-138,2],HIT=[20,-81,88];
@@ -90,7 +96,7 @@ const piston=(pose,t)=>{const k=kit(t,'build'),{c,pale,tint,box,line}=k,E=[7,-14
  const torso=k.part(box(-26,-148,52,68,9),E)+k.teeth(0,-123,38,18,4)+k.fine(k.both(E,x=>k.cut('M-17-101H17M-17-93H17',x)));
  const head=k.part(box(-7,-158,14,14,1),2,pale)+k.part(box(-18,-190,36,34,3),0,pale)+k.slot(-8,-171,10,15,look)+k.slot(9,-171,10,15,look);
  const cap=k.part('M-23-187V-198C-23-210-13-216 0-216S23-210 23-198V-187z',[7,-216,-187])+k.cut('M-10-213V-189',line,3.4)+k.part('M-25-190H32L41-181H-25z',7,pale)+k.fine(k.cut('M-19-185.500H-3'));
- return girder(k,88,m.job,m.peg)+k.figure(m,tab,{under:tube+m.body(waist)+hiss+k.at(m.shift,0,0,k.triTrack(114,58,{run:m.run})),body:torso+m.nodAt(0,-152,head+k.at(0,m.hat,0,cap)),prop:(x,y,a)=>hammer(k,x,y,a,.88)})};
+ return girder(k,88,m.job,m.peg)+k.figure(m,tab,{under:tube+m.body(waist)+hiss+k.at(m.shift,0,0,k.triTrack(114,58,{run:m.run})),body:torso+m.nodAt(0,-152,head+k.at(0,m.hat,0,cap)),prop:(x,y,a)=>hammer(k,x,y,a,.88,(pose==='work'||pose==='job'?2:1)*(1-(m.stowed||0)))})};
 
 /* 3, rare: the first model, the wind-up tin robot of the toy shop. The hammer hangs over the far shoulder, so the key at the back of the head stays free */
 const tinker=(pose,t)=>{const k=kit(t,'build'),{c,pale,tint,paper,box,line,S}=k,E=[12,-132,-60],UP=[67,-133,2],HIT=[21,-79,88];
@@ -116,7 +122,7 @@ const tinker=(pose,t)=>{const k=kit(t,'build'),{c,pale,tint,paper,box,line,S}=k,
  const head=k.key(-26,-160,(m.run||0)/184*360+m.wind,1.12)+k.dark(box(24,-169,12,18,2),c)+k.part(box(-9,-142,18,14,1),2,pale)+k.part(box(-29,-184,58,44,3),8,pale)
   +[-12,13].map(x=>k.eye(x,-166,10,{pie:1,iris:0,pupil:.62,look:m.look,lid:m.lid,lidCol:c})).join('')+k.both(8,x=>k.smile(2,-149,26,x,3.5),pale);
  const hat=k.part('M-24-184V-193Q-24-208-9-208H9Q24-208 24-193V-184z',9)+k.lit('M-6-212H6V-186H-6z',tint)+k.part(box(-31,-187,70,8,2),10,pale);
- return girder(k,88,m.job,m.peg)+k.figure(m,tab,{under:k.legs(-62,m,tab.legs),body:m.nodAt(0,-134,spring(k,-182,-184+m.hat[0])+head+k.at(0,m.hat[0],0,k.rot(m.hat[1],0,-184,hat)))+torso,prop:(x,y,a)=>hammer(k,x,y,a,.86)})};
+ return girder(k,88,m.job,m.peg)+k.figure(m,tab,{under:k.legs(-62,m,tab.legs),body:m.nodAt(0,-134,spring(k,-182,-184+m.hat[0])+head+k.at(0,m.hat[0],0,k.rot(m.hat[1],0,-184,hat)))+torso,prop:(x,y,a)=>hammer(k,x,y,a,.86,(pose==='work'||pose==='job'?2:1)*(1-(m.stowed||0)))})};
 
 CREW.build=[{name:'Dozer',say:'Low, wide and on tracks',draw:dozer,rig:1,antic:'Drops the hammer on its own hat',loop:{antic:6000}},{name:'Rivet',say:'Big shoulders, walks to work',draw:rivet,rig:1,walks:['big',32],antic:'Spins the hammer, catches it and winks'},{name:'Piston',say:'Tall and slim on a climbing track',draw:piston,rig:1,antic:'Pumps itself up and lets the air out',loop:{antic:6000}},{name:'Tinker',say:'The first builder, wound up and ready',draw:tinker,rig:1,walks:['big',25],antic:'Overwound: the hat goes up on a spring',loop:{antic:6000}}];
 })();

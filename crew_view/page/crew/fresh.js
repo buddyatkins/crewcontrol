@@ -3,8 +3,13 @@
 const Z=.92; /* size of the torch, the same in the hand and on the back */
 /* flame: base at 0,0. z = its size, 0 = out */
 const flame=(k,x,y,a,z=1)=>z<.05?'':k.at(x,y,a,k.scale(+z.toFixed(3),k.lit('M-7 0C-19-10-17-24-6-33C-4-38-2-43 1-50C15-37 21-10 7 0z',k.tint)+P('M-3-2C-9-9-5-16 1-23C8-15 9-7 4-2z',k.paper)));
+/* by level: a flame, a big one, a blaze with sparks. Pointed at the work it's a short jet, so it reaches just as far as the small one */
+const fire=(k,a,z)=>{const v=k.lv;if(!v||z<.05)return flame(k,12,-43,10,z);const q=Math.max(0,Math.min(1,(Math.abs(((a+180)%360+360)%360-180)-12)/40)),w=q*q*(3-2*q);z*=1-[0,.32,.52][v]*w;
+ return k.at(12,-41,(v>1?4:8)+2*w,k.scale(+z.toFixed(3),v>1
+  ?k.lit('M-12 2C-34-6-44-26-38-48C-35-42-31-39-27-38C-31-62-20-78-14-94C-9-84-6-78-3-74C-3-96 6-112 16-126C17-108 24-96 27-82C31-86 33-91 34-97C46-78 47-60 42-44C46-46 49-50 51-54C54-28 38-6 12 2z',k.c)+P('M-8-2C-25-12-28-28-21-44C-18-38-15-35-11-34C-12-56 1-72 10-90C13-72 28-58 27-38C30-40 32-43 33-46C36-24 26-8 9-2z',k.tint)+P('M-4-4C-14-13-14-26-5-36C0-42 4-48 6-56C16-42 24-18 7-4z',k.paper)+(w>.5?'':k.fine(k.lit('M-30-84C-37-90-35-97-30-104C-25-97-23-90-30-84z',k.tint)+k.lit('M44-108C38-113 39-119 44-126C49-119 50-113 44-108z',k.tint)))
+  :k.lit('M-9 1C-28-8-31-26-22-42C-19-37-16-34-13-33C-14-52-3-66 6-82C10-66 26-52 25-32C25-14 17-4 9 1z',k.c)+P('M-6-2C-17-10-17-22-10-32C-3-40 2-46 5-56C12-42 19-32 17-20C15-10 11-5 7-2z',k.tint)+P('M-3-3C-9-10-7-18 0-26C2-28 3-31 4-34C11-22 12-10 5-3z',k.paper)))};
 /* torch: grip at 0,0 */
-const torch=(k,x,y,a,fire=1)=>k.at(x,y,a,k.scale(Z,flame(k,12,-43,10,fire)+k.rod('M0 15V-20L8-33',6,'lit')+k.at(9,-35,31,k.lit(k.box(-7,-8,14,11,1.5),k.c))));
+const torch=(k,x,y,a,z=1)=>k.at(x,y,a,k.scale(Z,fire(k,a,z)+k.rod('M0 15V-20L8-33',6,'lit')+k.at(9,-35,31,k.lit(k.box(-7,-8,14,11,1.5),k.c))));
 /* the hose hangs from the torch, wherever that is, to the body; with the torch on the back it is out of sight behind the body */
 const hose=(k,m,port,out=26)=>{const [x,y,a]=m.prop,q=k.turn([0,15*Z],a,[0,0]),d=k.turn([0,1],a,[0,0]),b=m.J(port),u=1-m.stowed,n=v=>v.toFixed(2),s=36*u;return k.rod(`M${n(x+q[0])} ${n(y+q[1])}C${n(x+q[0]+d[0]*s)} ${n(y+q[1]+d[1]*s)} ${n(b[0]+out*u)} ${n(b[1])} ${n(b[0])} ${n(b[1])}`,4,'dark')};
 /* gas bottle: x centre, foot at y. The torch hangs behind it when stowed, so it needs no strap */

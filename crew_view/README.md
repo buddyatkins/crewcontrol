@@ -41,6 +41,26 @@ Only this computer can open the page, unless you switch on watching from your iP
 - **Keep the link to yourself.** Whoever has it and can reach your Mac can watch. At home the page isn't encrypted, so use it on Wi-Fi you trust.
 - **To end it,** type `./crew-view phone off`. The old link never works again.
 
+## What a robot runs on
+
+**The mark on its shoulder** is Claude's or ChatGPT's: whose model does the work.
+
+**Its tool** shows how strong that model is set. Low is the plain tool, medium a better one, high the best.
+
+| Robot | Low | Medium | High |
+|---|---|---|---|
+| Product Owner | A paddle | In a frame | With a rosette |
+| Designer | A fine brush | A wide one | A huge one with three colours |
+| Architect | A plan of a house | Of offices | Of a castle |
+| Project Manager | A sign | With an arrow | With two arrows |
+| Builder | A hammer | A big one with two faces | A rocket hammer. It flares up with every blow |
+| Builder with fresh eyes | A flame | A big one | A blaze with sparks |
+| Reviewer | No pile | A pile of paper beside it | A tower of paper |
+| Release | A flag | A bigger one | A giant one |
+| Monitor | A lamp, or a small telescope | With rays, or a bigger telescope | A full beam, or the biggest telescope |
+
+A Builder and a Reviewer go by the level of their ticket, so two Builders can hold different hammers. The others go by their own setting. The Reviewer's pile only shows while it works. Point at a robot to read exactly what it runs on.
+
 ## The Originals
 
 Once in a while a ticket meets a wind-up robot with a key in its back. That's one of the Originals, the rare fourth robot of each job. It does the same work as the others. To see them, add `?rare` to the page's address: `http://127.0.0.1:8379/?rare`, with your own page's number.

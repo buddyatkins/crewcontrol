@@ -1,10 +1,14 @@
 /* PRODUCT OWNERS: the hotel's front of house. Pillbox hat with chin strap, bow tie, brass buttons, round "?" paddle, wine. */
 (()=>{
 /* the paddle: grip at 0,0, disc up. Always all lit. face 1 = the question, 0 = its plain back with a bell; in between it turns on its pole. What is on it stays upright */
-const paddle=(k,x,y,a,face,h=66)=>{const f=Math.cos(Math.PI*(1-face)),w=Math.max(.1,Math.abs(f)),r=27;
- const front=k.lit(k.disc(0,0,r),k.c)+C(0,0,r-4.5,k.paper)+QM(0,-3.6,k.S?1.34:1.18,k.line);
- const back=k.lit(k.disc(0,0,r),k.c)+P('M-13 6A13 13 0 0 1 13 6z',k.pale)+B(-16,8.5,32,4.5,k.pale,1)+B(-2.5,-13,5,5,k.pale,1);
- return k.at(x,y,a,k.rod(`M0 13V${-h+r}`,5.5,'lit')+k.at(0,-h,-a,`<g transform="scale(${w.toFixed(3)} 1)">${f>0?front:back}</g>`))};
+const paddle=(k,x,y,a,face,h=66)=>{const f=Math.cos(Math.PI*(1-face)),w=Math.max(.1,Math.abs(f)),r=27,v=k.lv,R=[27,33,37][v];
+ if(v&&Math.abs(a)>120)h-=[0,14,24][v]; /* head down it stays above the line */
+ /* by level: plain, framed, a rosette with ribbons */
+ const petals=(e,f)=>[...Array(12)].map((_,i)=>C(((R-1)*Math.cos(i*Math.PI/6)).toFixed(2),((R-1)*Math.sin(i*Math.PI/6)).toFixed(2),e,f)).join('');
+ const frame=!v?'':(v>1?petals(14,k.line)+petals(9.5,k.tint):'')+k.lit(k.disc(0,0,R),v>1?k.pale:k.tint),tails=v<2?'':k.lit('M-16 26L-26 66-14 60-6 68-2 30z',k.c)+k.lit('M16 26L26 66 14 60 6 68 2 30z',k.c);
+ const front=frame+k.lit(k.disc(0,0,r),k.c)+C(0,0,r-4.5,k.paper)+QM(0,-3.6,k.S?1.34:1.18,k.line);
+ const back=frame+k.lit(k.disc(0,0,r),k.c)+P('M-13 6A13 13 0 0 1 13 6z',k.pale)+B(-16,8.5,32,4.5,k.pale,1)+B(-2.5,-13,5,5,k.pale,1);
+ return k.at(x,y,a,k.rod(`M0 13V${-h+r}`,5.5,'lit')+k.at(0,-h-(v?5:0),-a,tails+`<g transform="scale(${w.toFixed(3)} 1)">${f>0?front:back}</g>`))};
 /* pillbox hat: x,y = middle of its lower edge, w = half width */
 const pillbox=(k,x,y,w,h,e,a=0)=>k.at(x,y,a,k.part(`M${-w} 0L${-w-3} ${-h+3}Q${-w-3} ${-h} ${-w} ${-h}H${w}Q${w+3} ${-h} ${w+3} ${-h+3}L${w} 0z`,[e,-h,0])+k.clip(`M${-w-4} ${-8.5}H${w+4}V1H${-w-4}z`,k.part(`M${-w} 0V-7H${w}V0z`,e,k.tint))+k.cut(`M${-w-1}-8.5H${w+1}`,k.line,2.6));
 const bow=(k,x,y,z=1)=>k.at(x,y,0,k.scale(z,k.lit('M0-3L-18-10V10L0 3L18 10V-10z',k.paper)+k.lit(k.box(-5,-5.5,10,11,2),k.tint)));

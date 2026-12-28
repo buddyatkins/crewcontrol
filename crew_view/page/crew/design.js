@@ -1,7 +1,12 @@
 /* DESIGNERS: beret, brush, palette, dusty rose. All eight poses, see MOTION.md. */
 (()=>{
 /* grip at 0,0, bristles up */
-const brush=(k,x,y,a,z=1)=>k.at(x,y,a,k.scale(z,k.rod('M0 22V-26',4.5,'lit')+k.part(k.box(-6,-42,12,16,1.5),1,k.pale)+k.fine(k.cut('M-6-36H0'))+k.part('M-7-43C-11-56-3-62 1-76 8-65 11-54 7-43z',2,k.c)));
+/* by level: a fine brush, a wide one, a huge one in three colours. On the paper the hand holds it higher up, so the tip stays where it was */
+const brush=(k,x,y,a,z=1)=>{const v=k.lv,wide='M-23-47L-25-86Q-14-80-8-92 0-82 8-91 14-80 25-86L23-47z';
+ const tip=v===0?k.part(k.box(-6,-42,12,16,1.5),1,k.pale)+k.fine(k.cut('M-6-36H0'))+k.part('M-7-43C-11-56-3-62 1-76 8-65 11-54 7-43z',2,k.c)
+  :v===1?k.part(k.box(-13,-43,26,17,2),1,k.pale)+k.part('M-14-44L-15-74Q-8-70-5-78 0-70 5-77 9-70 15-74L14-44z',2,k.c)
+  :k.part(k.box(-22,-46,44,20,2),1,k.pale)+k.lit(wide,k.c)+k.clip(wide,B(-8,-95,16,50,k.paper)+B(8,-95,20,50,k.tint)+k.cut('M-8-47V-95M8-47V-95',k.line,2.6));
+ const whole=k.rod('M0 22V-26',v?5.5:4.5,'lit')+tip;return k.at(x,y,a,k.scale(z,v?k.at(0,[0,2,14][v]*k.aimed(a),0,whole):whole))};
 /* thumb hole at the lower right, where the fist sits */
 const palette=(k,x,y,a,z=1)=>k.at(x,y,a,k.scale(z,k.lit('M-23-4C-23-20-5-24 9-21 23-18 28-6 22 2 18 7 10 3 8 8 6 14 6 20-4 19-16 18-23 8-23-4z',k.pale)+C(-13,-6,4.6,k.c)+C(-1,-13,4.6,k.line)+C(12,-10,4.6,k.tint)+C(-10,7,4.2,k.line)));
 /* x,y = middle of the brim, d = outline, s = stem */

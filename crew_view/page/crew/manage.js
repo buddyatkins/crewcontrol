@@ -3,8 +3,10 @@
 /* the sign: grip at 0,0, board up. h = how far the board is above the hand; the pole keeps its length, so a smaller h means the hand holds it higher up. Always all lit.
    below 0 = turned the other way, where the front has the answer (!) on it, only in the antic. ask 1 = the question, only in work: a readable ? means the owner is being asked. 0 = the plain back with a handset on it; in between the board turns on its pole */
 const board=(k,f,aha)=>`<g transform="scale(${Math.max(.1,Math.abs(f)).toFixed(3)} 1)">${k.lit(k.box(-26,-25,52,50,3),k.c)+(f>0?B(-22,-21,44,42,k.paper,1.5)+(aha?L('M0-14V1',k.line,8)+C(0,12.5,4.6,k.line):QM(0,-1.6,k.S?1.3:1.16,k.line)):P('M-17 8V-1Q-17-10-8-10H8Q17-10 17-1V8Q17 9.500 15.500 9.500H8.500Q7 9.500 7 8V1H-7V8Q-7 9.500-8.500 9.500H-15.500Q-17 9.500-17 8z',k.pale))}</g>`;
+/* by level: the sign, one arrow under it, two arrows */
+const arrows=(k,h)=>!k.lv?'':k.at(0,-h+41,0,k.lit('M-22-10H17L29 0 17 10H-22z',k.tint)+k.cut('M-12 0H11',k.line,3))+(k.lv<2?'':k.at(0,-h+66,0,k.lit('M22-10H-17L-29 0-17 10H22z',k.pale)+k.cut('M12 0H-11',k.line,3)));
 /* standing beside the robot, the pole ends on the line and never goes through it */
-const POLE=124,sign=(k,x,y,a,q,ask,h=Math.max(q,POLE+(y+6)/Math.max(.5,Math.cos(a*Math.PI/180))))=>k.at(x,y,a,k.rod(`M0 ${(POLE-h).toFixed(2)}V${(-h+22).toFixed(2)}`,5,'lit')+k.at(0,-h,0,board(k,Math.cos(Math.PI*(1-ask)),ask<0)));
+const POLE=124,sign=(k,x,y,a,q,ask,h=Math.max(q,POLE+(y+6)/Math.max(.5,Math.cos(a*Math.PI/180))))=>k.at(x,y,a,k.rod(`M0 ${(POLE-h).toFixed(2)}V${(-h+22).toFixed(2)}`,5,'lit')+arrows(k,h)+k.at(0,-h,0,board(k,Math.cos(Math.PI*(1-ask)),ask<0)));
 /* ear cup; side decides light */
 const cup=(k,x,y,w,h,side)=>side==='lit'?k.lit(k.box(x-w/2,y-h/2,w,h,4),k.tint):k.dark(k.box(x-w/2,y-h/2,w,h,4),k.c);
 const mic=(k,d,x,y)=>k.rod(d,3.4,'lit')+k.lit(k.box(x-6,y-4.5,12,9,4),k.c);

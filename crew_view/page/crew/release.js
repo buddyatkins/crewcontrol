@@ -6,10 +6,11 @@
 const REST={fh:0,fa:0,fs:0,fw:1,fb:0,fd:0},HELD={fh:1};
 const ramp=(v,a,b)=>{v=Math.max(0,Math.min(1,(v-a)/(b-a)));return v*v*(3-2*v)},mix=(a,b,v)=>a+(b-a)*v;
 /* grip at 0,0. f 0..1 = from rolled to flying */
-const flag=(k,x,y,a,h,f,m)=>{const T=-h+4,q=(X,Y,x,y)=>[3+mix(X*m.fw,x,m.fd)*f,T+mix(Y,y,m.fd)],b=m.fb;
- const cloth=f<.03?'':k.dark(k.poly([q(25,8+5*b,10,24),q(48,2+15*b,21,44),q(40,19+14*b,15,52),q(48,36+15*b,19,70),q(25,38+5*b,9,54)])+'z',k.c)
-   +k.lit(k.poly([q(0,0,0,0),q(27,6+6*b,14,20),q(27,42+6*b,12,58),q(0,36,0,38)])+'z',k.c)+k.at(...q(13,21+3*b,7,30),0,`<g transform="scale(${+Math.max(.05,f*mix(m.fw,.55,m.fd)).toFixed(3)} 1)">${k.lit(k.disc(0,0,6.5),k.paper)}</g>`);
- const u=1-f,roll=f>.97?'':k.part(k.poly([[-4*u,-h+8],[4*u,-h+8],[11*u,-h+20],[6*u,-h+66],[-6*u,-h+66],[-11*u,-h+20]])+'z',3*u,k.c)+(f>.5?'':k.cut(`M${-10*u}${-h+30}L${9*u} ${-h+22}M${-8*u}${-h+50}L${7*u} ${-h+42}`,k.pale,3.4)),pole=k.rod(`M0 24V${-h}`,5,'lit');
+/* by level: a flag, a bigger one, a giant one with stripes; the pole grows with it, so that it flies above the cap */
+const flag=(k,x,y,a,h,f,m)=>{const v=k.lv,G=[1,1.5,2.05][v];h+=[0,22,46][v]*f;const T=-h+4,big=s=>v?k.at(3,T,0,k.scale(G,k.at(-3,-T,0,s))):s,q=(X,Y,x,y)=>[3+mix(X*m.fw,x,m.fd)*f,T+mix(Y,y,m.fd)],b=m.fb;
+ const cloth=f<.03?'':big(k.dark(k.poly([q(25,8+5*b,10,24),q(48,2+15*b,21,44),q(40,19+14*b,15,52),q(48,36+15*b,19,70),q(25,38+5*b,9,54)])+'z',k.c)
+   +k.lit(k.poly([q(0,0,0,0),q(27,6+6*b,14,20),q(27,42+6*b,12,58),q(0,36,0,38)])+'z',k.c)+k.at(...q(13,21+3*b,7,30),0,`<g transform="scale(${+Math.max(.05,f*mix(m.fw,.55,m.fd)).toFixed(3)} 1)">${k.lit(k.disc(0,0,6.5),k.paper)}</g>`)+(v>1?k.cut(k.poly([q(1,5,1,5),q(26,11,14,24)])+k.poly([q(1,31,1,33),q(26,37,12,53)]),k.paper,2.6):''));
+ const u=(1-f)*[1,1.25,1.6][v],roll=f>.97?'':k.part(k.poly([[-4*u,-h+8],[4*u,-h+8],[11*u,-h+20],[6*u,-h+66],[-6*u,-h+66],[-11*u,-h+20]])+'z',3*u,k.c)+(f>.5?'':k.cut(`M${-10*u}${-h+30}L${9*u} ${-h+22}M${-8*u}${-h+50}L${7*u} ${-h+42}`,k.pale,3.4)),pole=k.rod(`M0 24V${-h}`,5,'lit');
  return k.at(x,y,a,k.at(0,m.fs,0,(f>.5?cloth+roll+pole:pole+cloth+roll)+k.lit(k.disc(0,-h-2,5),k.pale)))};
 /* where the flag is now: on its way it follows the hand, and lets go halfway */
 const colours=(k,m,tab,h)=>{const e=ramp(m.fh,.3,.8),s=m.J(tab.stow),r=k.turn([5,0],m.la,[0,0]),A=tab.stow[2]+m.lean,g=26*ramp(m.fh,0,.6);

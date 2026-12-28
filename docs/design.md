@@ -1049,7 +1049,7 @@ The person's version, with what a new Orca starts with, is in [SETUP.md](../SETU
 ### Oversight
 
 - **One view.** The CrewControl panel (planned) and the Activity Center (experimental).
-- **Crew view.** A live page with the crew, the tickets and the feature on its way to live. `./crew-view` starts it, only when you ask (D-060). It draws from the same roll call as the Project Manager (D-043). It only reads, and nothing here depends on it. When you ask, your iPhone can watch too, through a private link (D-080). Three small dials show how busy the Mac is (D-093).
+- **Crew view.** A live page with the crew, the tickets and the feature on its way to live. `./crew-view` starts it, only when you ask (D-060). It draws from the same roll call as the Project Manager (D-043). It only reads, and nothing here depends on it. When you ask, your iPhone can watch too, through a private link (D-080). Three small dials show how busy the Mac is (D-093). Each robot wears the mark of Claude or ChatGPT on its shoulder, and holds a better tool the stronger its model is set (D-104).
 - **Status updates.** Ask the Product Owner. It takes a fresh reading each time.
 - **Roll call.** Every idea and ticket, its last save point and who has it. See [Save points](#save-points).
 - **Linear.** The same tickets on a board you can open any time. It's a copy, so it can lag behind.

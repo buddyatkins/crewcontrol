@@ -1,19 +1,24 @@
 /* ARCHITECTS: twin round lenses, blueprint, drafting tools, blue. All eight poses, see MOTION.md. */
 (()=>{
 /* the sheet, centre at 0,0 */
-const print=(k,x,y,a,z=1)=>k.at(x,y,a,k.scale(z,k.lit(k.box(-31,-24,62,48,2),k.c)+L('M-7 14V-3L9-17 25-3V14zM5 14V3H13V14',k.paper,k.S?4:3)+k.fine(L('M-19-1V14M-21-1H-17M-21 14H-17',k.paper,2.4))));
+/* by level: the plan of a house, of offices, of a castle, on a bigger sheet each time. x, y, width, height */
+const SIZE=[[-31,-24,62,48],[-32,-38,70,62],[-25,-58,82,82]];
+const drawing=k=>k.lv===0?L('M-7 14V-3L9-17 25-3V14zM5 14V3H13V14',k.paper,k.S?4:3)
+ :k.lv===1?L(k.S?'M-14 15V-27H8V15M8-12H26V15M-20 15H31':'M-14 15V-27H8V15M8-12H26V15M-20 15H31M-8-19H-4M-1-19H3M-8-9H-4M-1-9H3M-6 15V4H1V15M14-4H20M14 4H20',k.paper,k.S?4:3)
+ :k.at(13,0,0,L('M-28 15H33M-24 15V-34H-19V-29H-14V-34H-9V15M14 15V-34H19V-29H24V-34H29V15M-9-12H-4V-17H1V-12H5V-17H9V-12H14M-3 15V4Q2.500-4 8 4V15M2.500-17V-46L15-40 2.500-35'+(k.S?'':'M-18-18V-12M23-18V-12'),k.paper,k.S?4:3));
+const print=(k,x,y,a,z=1)=>k.at(x,y,a,k.scale(z,k.lit(k.box(...SIZE[k.lv],2),k.c)+drawing(k)+(k.lv?'':k.fine(L('M-19-1V14M-21-1H-17M-21 14H-17',k.paper,2.4)))));
 /* the same sheet rolled up, for travelling */
-const roll=(k,x,y,a,z=1)=>k.at(x,y,a,k.scale(z,k.part(k.box(-10,-46,20,92,3),2)+k.part(k.box(-12,-49,24,11,2),3,k.pale)+k.part(k.box(-12,38,24,11,2),3,k.pale)));
+const THICK=[1,1.25,1.55],roll=(k,x,y,a,z=1)=>k.at(x,y,a,k.scale(k.lv?z*THICK[k.lv]+' '+z:z,k.part(k.box(-10,-46,20,92,3),2)+k.part(k.box(-12,-49,24,11,2),3,k.pale)+k.part(k.box(-12,38,24,11,2),3,k.pale)));
 /* from open (0) to rolled (1): the sheet winds itself in from both sides, then the roll gets its full length */
 const sheet=(k,x,y,a,s,z=1)=>{if(s<.02)return print(k,x,y,a,z);if(s>.98)return roll(k,x,y,a,.95);
- const e=v=>v*v*(3-2*v),u=e(Math.min(1,s/.6)),v=e(Math.max(0,(s-.45)/.55)),w=62-46*u,h=48+44*v,q=20*Math.min(1,u*1.6),b=k.box(-w/2,-24,w,48,2);
- return k.at(x,y,a,k.scale(+(z+(.95-z)*s).toFixed(3),k.lit(b,k.c)+k.clip(b,L('M-7 14V-3L9-17 25-3V14zM5 14V3H13V14',k.paper,k.S?4:3))+(u>.02?k.part(k.box(-w/2-q*.2*(1-v)-q*.5*v+(w/2)*v,-h/2,Math.max(5,q),h,2),k.F?99:99):'')+(v>.02?k.part(k.box(-10-2*v,-h/2-3*v,20+4*v,4+7*v,2),3,k.pale)+k.part(k.box(-10-2*v,h/2-4-4*v,20+4*v,4+7*v,2),3,k.pale):'')))};
+ const e=v=>v*v*(3-2*v),u=e(Math.min(1,s/.6)),v=e(Math.max(0,(s-.45)/.55)),[X,Y,W,H]=SIZE[k.lv],T=20*THICK[k.lv],w=W-(W-16)*u,h=H+(92-H)*v,q=T*Math.min(1,u*1.6),mid=(X+W/2)*(1-u),cy=(Y+H/2)*(1-v),b=k.box(mid-w/2,cy-H/2,w,H,2);
+ return k.at(x,y,a,k.scale(+(z+(.95-z)*s).toFixed(3),k.lit(b,k.c)+k.clip(b,drawing(k))+(u>.02?k.part(k.box(mid-w/2-q*.2*(1-v)-q*.5*v+(w/2)*v,cy-h/2,Math.max(5,q),h,2),k.F?99:99):'')+(v>.02?k.part(k.box(-T/2-2*v,cy-h/2-3*v,T+4*v,4+7*v,2),3,k.pale)+k.part(k.box(-T/2-2*v,cy+h/2-4-4*v,T+4*v,4+7*v,2),3,k.pale):'')))};
 /* dividers: two needles on a joint, held at the joint, points down. gap = half the opening in degrees */
 const dividers=(k,x,y,a,gap)=>k.at(x,y,a,k.rod('M0-4V-15',5.5,'lit',k.c)+[1,-1].map(s=>k.at(0,0,-s*gap,(s>0?k.dark:k.lit)('M-3.500 0H3.500V26L.8 44H-.8L-3.500 26z')+k.cut('M-3.500 25H3.500',s>0?k.rim:k.line,2.4))).join('')+k.joint([0,0],5.5));
 /* the same sheet folded, for the antics: f 0 = open, 1 = done. PLANE has its nose to the right, HAT its brim down */
-const FLAT=[[31,0],[31,24],[-31,24],[-31,0],[-31,-24],[31,-24]],PLANE=[[34,1],[4,8],[-14,17],[-15,3],[-31,-13],[8,-7]],HAT=[[33,12],[31,20],[-31,20],[-33,12],[-1.5,-22],[1.5,-22]];
-const folded=(k,x,y,a,f,to)=>{if(f<.02)return print(k,x,y,a);const q=FLAT.map((p,i)=>p.map((v,j)=>v+(to[i][j]-v)*f)),d=k.poly(q)+'z',z=Math.max(0,1-1.5*f),g=Math.max(0,f*2-1);
- return k.at(x,y,a,k.lit(d,k.c)+k.clip(d,(z>.02?k.scale(+z.toFixed(3),L('M-7 14V-3L9-17 25-3V14zM5 14V3H13V14',k.paper,k.S?4:3)):'')+(g>.02?to===HAT?P(`M-40 ${24-13*g}H40V30H-40z`,k.tint)+k.cut(`M-40 ${24-13*g}H40`,k.line,2.8):P(k.poly([q[0],q[4],[-15,-13+16*g]])+'z',k.tint)+k.cut(k.poly([q[0],[-15,-13+16*g]]),k.line,2.8):'')))};
+const flat=k=>{const [x,y,w,h]=SIZE[k.lv],X=x+w,Y=y+h,m=y+h/2;return [[X,m],[X,Y],[x,Y],[x,m],[x,y],[X,y]]},PLANE=[[34,1],[4,8],[-14,17],[-15,3],[-31,-13],[8,-7]],HAT=[[33,12],[31,20],[-31,20],[-33,12],[-1.5,-22],[1.5,-22]];
+const folded=(k,x,y,a,f,to)=>{if(f<.02)return print(k,x,y,a);const q=flat(k).map((p,i)=>p.map((v,j)=>v+(to[i][j]-v)*f)),d=k.poly(q)+'z',z=Math.max(0,1-1.5*f),g=Math.max(0,f*2-1);
+ return k.at(x,y,a,k.lit(d,k.c)+k.clip(d,(z>.02?k.scale(+z.toFixed(3),drawing(k)):'')+(g>.02?to===HAT?P(`M-40 ${24-13*g}H40V30H-40z`,k.tint)+k.cut(`M-40 ${24-13*g}H40`,k.line,2.8):P(k.poly([q[0],q[4],[-15,-13+16*g]])+'z',k.tint)+k.cut(k.poly([q[0],[-15,-13+16*g]]),k.line,2.8):'')))};
 /* called away in the middle of it: first unfold, then roll up */
 const unfold=m=>Math.max(0,m.fold-1.5*m.stowed),reroll=m=>m.fold>0?Math.max(0,m.stowed-m.fold/1.5):m.stowed;
 /* one of the twin lenses */

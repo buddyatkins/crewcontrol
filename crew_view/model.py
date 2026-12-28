@@ -254,6 +254,51 @@ def read_before(workspace, memory, now):
     return name, memory[name]
 
 
+# ---------------------------------------------------------------- what each robot runs on
+
+ROLES = {"owner": "product_owner", "design": "designer", "plan": "architect", "manage": "project_manager", "build": "builder",
+         "review": "reviewer", "release": "release", "watch": "monitor"}
+STRENGTH = {"low": 0, "medium": 1}      # every other effort and level is 2: the robot holds its best tool
+VERSION = re.compile(r"-(\d+)-(\d+)$")
+
+
+def in_words(model):
+    """Claude Opus 5.6, medium effort"""
+    name = VERSION.sub(r" \1.\2", model.name).removeprefix("claude-").replace("-", " ")
+    name = f"Claude {name[:1].upper()}{name[1:]}" if model.agent == "claude" else f"ChatGPT ({model.name})"
+    return f"{name}, {model.effort} effort"
+
+
+def runs(model, level=None):
+    """What the page shows of a model: how good the robot's tool is, whose mark it wears, and the words. A bot goes by
+    its effort. A ticket's builder and Reviewer go by the ticket's level (D-091), because that also picks the model."""
+    return {"level": STRENGTH.get(level or model.effort, 2), "ai": model.agent,
+            "says": in_words(model) + (f". Level: {'highest' if level == 'stuck' else level}" if level else "")}
+
+
+def builds_with(profile, events, key, level, needs):
+    """The model of a ticket's builder. A ticket without Xcode can be Codex's (D-101). Once it started, the ledger decides."""
+    model = profile.model_for(cc.WORKER, level)
+    said = next((agent for agent in list(ledger.coding_history(events).get(key, ()))[-1:] if agent), None)
+    agent = said or ("codex" if profile.codex_without_xcode and needs is False else model.agent)
+    if agent == model.agent:
+        return model
+    return cc.parse_model(cc.CODEX_WORKERS[level] if agent == "codex" else cc.DEFAULT_LEVELS[level][cc.WORKER], cc.WORKER)
+
+
+def reviews_with(profile, events, key, level, pr):
+    """The model of a ticket's judge. Claude checks what Codex wrote, unless this round began with Codex (D-102)."""
+    model = profile.model_for(cc.JUDGE, level)
+    split = any(e["event"] == "ticket_started" and e.get("ticket") == key and e.get("provider") == "codex"
+                and e.get("codex_without_xcode") is True for e in events)
+    if not split:
+        return model
+    checker = ledger.codex_checker(events, key)
+    if pr and checker and ledger.round_provider(events, pr["number"], pr["head_sha"]) == "codex":
+        return cc.Model("codex", checker, "high")
+    return cc.claude_check(cc.JUDGE, level) if model.agent == "codex" else model
+
+
 # ---------------------------------------------------------------- the whole picture
 
 
@@ -610,6 +655,7 @@ def draw(readings, profile, now, midnight, memory):
 
     # Tickets under way
     live = []
+    rated, started_for, needs = snapshot.ratings(events), snapshot.worker_levels(events), ledger.seat_needs(events)
 
     def under_way(key, row):
         """Where an open ticket stands on the line. The step is the roll call's."""
@@ -669,6 +715,11 @@ def draw(readings, profile, now, midnight, memory):
                                 if subject in here_now and (here_now[subject].get("createdAt") or now) > judged_at]
         url = f"https://github.com/{profile.repository}/pull/{number}" if number and profile.repository else None
         marks = board.tickets[key]
+        level = cc.level_of(cc.Ticket(review_rounds=len(failures), ci_attempts=cf, architect_call_recorded=bool(called),
+                                      quick_fix=bool(marks["quick_fix"]), rating=rated.get(key)))
+        building = started_for.get(key, level)      # what its builder was started with, also when the ticket has moved up since
+        entry["runs"] = {"build": runs(builds_with(profile, events, key, building, needs.get(key)), building),
+                         "review": runs(reviews_with(profile, events, key, level, pr), level)}
         return entry | {"id": key, "pr": url, "place": key in places,
                         "kind": "quick" if marks["quick_fix"] else "setup" if marks["setup"] else "ticket"}
 
@@ -913,6 +964,7 @@ def draw(readings, profile, now, midnight, memory):
         "rounds": profile.max_review_rounds, "checks": profile.max_ci_attempts, "watch": profile.watch_minutes,
         "state": state or "unknown", "hosted": hosted, "bots": {name: bot(name) for name in BOTS},
         "crews": {name: switch(name) for name in BOTS},
+        "runs": {name: runs(profile.model_for(role)) for name, role in ROLES.items()},
         "design": max(drafts)[1] if drafts else None,
         "plan": planning[0] if planning else None,
         "paused": everything_held and {"why": everything_held.reason, "since": ms(everything_held.start),

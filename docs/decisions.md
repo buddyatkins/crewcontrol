@@ -1718,6 +1718,22 @@ Why. An emergency quick fix can put the crew over capacity. A correction adds no
 
 From I-060. Affects the snapshot and the policy for starting build workers.
 
+### D-104 · Crew view shows what each robot runs on
+Accepted · 2026-12-28 · owner
+
+The mark of Claude or ChatGPT is the robot's shoulder. Its own tool gets better with the level: plain on low, better on medium, the best on high. On high a Builder swings a rocket hammer, and Release has a giant flag. Pointing at a robot says it in words.
+
+- **A ticket's Builder and Reviewer go by the ticket's level** (D-091), because that picks their model too. "Stuck" looks like high. The Builder shows the level its worker was started with, also when the ticket has moved up since.
+- **The other bots go by their effort.** Everything above medium counts as high.
+- **Single tickets can move to Codex** (D-101, D-102). The mark follows what the ledger says who builds or checks that ticket. Before the start it shows what the settings would pick.
+- It comes from the app's settings and the ledger, not from the running chat. After a change of the settings, work that is still going on shows the new model.
+
+Why: the level decides quality and cost, and nothing on the page showed it.
+
+Rejected: a glow, stripes, rings, words, capes and other extras on every robot. They looked stuck on, or drew more attention than the work.
+
+Affects: `crew_view/`, its README, design.md, design.html. Extends D-060, D-091, D-101 and D-102.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

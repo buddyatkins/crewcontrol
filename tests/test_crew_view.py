@@ -185,6 +185,70 @@ class Tickets(ModelCase):
         self.assertEqual(picture["plan"], "Dark mode")
 
 
+class RunsOn(ModelCase):
+    """What each robot runs on (D-104)."""
+    profile = dataclasses.replace(PROFILE, levels=PROFILE.levels | {
+        "low": PROFILE.levels["low"] | {cc.WORKER: cc.Model("codex", "gpt-6.3-astra", "low")}})
+
+    def ticket(self, *events, **readings):
+        picture, _ = model.build({"ledger": [G2, *events], "designs": [DESIGN], "github": github(pr()), "orca": orca(),
+                                  "linear": [], "spend": "10", "health": {}} | readings, self.profile, NOW, MIDNIGHT)
+        return picture["live"][0]["runs"]
+
+    def rated(self, level):
+        return event("tickets_created", design="dark-mode", tickets=["T-1", "T-2", "T-3"], levels={"T-1": level})
+
+    def test_a_bot_goes_by_its_effort(self):
+        for name, runs in self.draw()["runs"].items():
+            used = PROFILE.model_for(model.ROLES[name])
+            self.assertEqual((runs["ai"], runs["level"]), (used.agent, {"low": 0, "medium": 1}.get(used.effort, 2)), name)
+        self.assertEqual(set(self.picture["runs"]), set(model.BOTS))
+
+    def test_a_ticket_goes_by_its_level(self):
+        for level, tool in (("low", 0), ("medium", 1), ("high", 2)):
+            self.assertEqual({kind: runs["level"] for kind, runs in self.ticket(self.rated(level)).items()},
+                             {"build": tool, "review": tool}, level)
+        self.assertEqual(self.ticket()["build"]["level"], 2)        # without a rating it's high
+
+    def test_whose_mark(self):
+        easy, hard = self.ticket(self.rated("low"))["build"], self.ticket(self.rated("high"))["build"]
+        self.assertEqual((easy["ai"], hard["ai"]), ("codex", "claude"))
+        self.assertEqual(easy["says"], "ChatGPT (gpt-6.3-astra), low effort. Level: low")
+
+    def test_the_builder_shows_what_it_was_started_with(self):
+        runs = self.ticket(self.rated("high"), event("ticket_started", ticket="T-1", kind="build", branch="t-1",
+                                                     dispatch="w-t-1", level="low"))
+        self.assertEqual((runs["build"]["level"], runs["review"]["level"]), (0, 2))
+
+    def split(self, *events, mark="no"):
+        """A crew that lets Codex build what needs no Xcode (D-101)."""
+        self.profile = dataclasses.replace(PROFILE, codex_without_xcode=True)
+        return self.ticket(self.rated("low"), event("ticket_marked", ticket="T-1", xcode=mark, by="architect",
+                                                    **({"for": "tests"} if mark == "yes" else {})), *events)
+
+    def start(self, provider):
+        return event("ticket_started", ticket="T-1", kind="build", branch="t-1", dispatch="w-t-1", level="low",
+                     provider=provider, codex_without_xcode=provider == "codex")
+
+    def test_codex_builds_what_needs_no_xcode(self):
+        self.assertEqual(self.split()["build"]["ai"], "codex")
+        self.assertEqual(self.split(mark="yes")["build"]["ai"], "claude")
+        started = self.split(self.start("codex"))
+        self.assertEqual((started["build"]["ai"], started["review"]["ai"]), ("codex", "claude"))
+        self.assertIn(cc.CODEX_WORKERS["low"].split()[1], started["build"]["says"])
+
+    def test_the_ledger_goes_before_the_settings(self):
+        self.assertEqual(self.split(self.start("claude"))["build"]["ai"], "claude")
+        self.assertEqual(self.split(self.start("codex"), self.start("claude"))["build"]["ai"], "claude")
+
+    def test_a_review_that_codex_began(self):
+        began = event("review_started", ticket="T-1", pr=7, head=A, round=1, provider="codex")
+        self.assertEqual(self.split(self.start("codex"), began)["review"]["ai"], "codex")
+
+    def test_in_words(self):
+        self.assertEqual(model.in_words(cc.Model("claude", "claude-opus-5-6", "medium")), "Claude Opus 5.6, medium effort")
+
+
 class Releases(ModelCase):
     def step(self, *events, **fields):
         release = self.draw(*events, **fields)["release"]

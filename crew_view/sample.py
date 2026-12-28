@@ -21,6 +21,8 @@ PROFILE = {
     "spend": {"stale_after_seconds": 300, "plan_usage_cap_percent": {"claude": 80, "codex": 80}},
     "limits": {"max_builders": 3, "max_open_prs": 6, "max_review_rounds": 2, "max_ci_attempts": 3, "max_heavy_runs": 2},
     "merge": {"who_merges": "crew"},
+    # Codex builds the easy ones here, so that the demo shows both marks
+    "models": {"low": {"builder_worker": "codex gpt-6.3-astra low"}},
     "environments": {"staging": {"url": "https://staging.harbor.example"}, "production": {"url": "https://harbor.example"}},
 }
 
@@ -42,6 +44,8 @@ PLANS = {
         ("Export a report", []), ("Draw report charts", []), ("Pick a date range", [1]), ("Print a report", [0]),
         ("Email a report", [0])]),
 }
+# How hard the Architect rated them. The others are high
+LEVELS = {"Rank search results": "medium", "Draw report charts": "medium", "Export a report": "low", "Read shared links": "low"}
 # merged this morning: title -> slug
 LATELY = {"Welcome email": "accounts", "App frame": "look", "Report page": "reports", "Clear filters": "search",
           "Password rules": "accounts"}
@@ -81,7 +85,8 @@ class Day:
             self.log(8 * DAY, "g1_approved", slug)
             self.log(8 * DAY, "g2_approved", slug)
         for d in self.designs[:len(PLANS)]:
-            self.log(8 * DAY, "tickets_created", d["slug"], tickets=[row["key"] for row in d["tickets"]], by="architect")
+            self.log(8 * DAY, "tickets_created", d["slug"], tickets=[row["key"] for row in d["tickets"]], by="architect",
+                     levels={row["key"]: LEVELS[row["title"]] for row in d["tickets"] if row["title"] in LEVELS})
             for row in d["tickets"]:
                 if row["title"] in PLANS[d["slug"]][1] and row["title"] not in LATELY:
                     self.log(7 * DAY, "merged", d["slug"], ticket=row["key"], pr=int(row["key"][4:]), head=sha(row["title"]),

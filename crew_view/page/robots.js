@@ -7,7 +7,7 @@
    Between those and work, rest or stuck it goes behind the back. For the sharpest picture put `el` on whole pixels.
    Two extras: wait() = ms until something will move (0 now, Infinity never), so the page may sleep; stats() for measuring. */
 const Robots=(()=>{
-const BOX={x:-95,y:-265,w:200,h:285},FR={x:-150,y:-282,w:300,h:300};
+const BOX={x:-95,y:-265,w:200,h:285},FR={x:-180,y:-350,w:360,h:368};
 let mode='light';
 const RARE=3,asked=new URLSearchParams(location.search),every=asked.has('rare'),often=asked.has('antics');
 const still=window.matchMedia?matchMedia('(prefers-reduced-motion: reduce)'):{matches:false};
@@ -46,14 +46,14 @@ const lengths={},stride=(kind,v)=>lengths[kind+v]??=(w=>w?kit(theme(false),kind)
 const loopOf=o=>((robot(o.kind,o.v).loop||{})[o.pose]??LOOP[o.pose]??0)+(o.pose==='work'?PAUSE:0);
 const RATE=60;
 /* `r` = where wheels stopped, in 24ths of a loop */
-const look=(o,x)=>theme(small(o.h),{pause:PAUSE,mark:o.mark,flip:o.flip,...x});
+const look=(o,x)=>theme(small(o.h),{pause:PAUSE,mark:o.mark,flip:o.flip,level:o.level,ai:o.ai,...x});
 const draw=(g,s,o,ox,oy,z)=>{g.setTransform(o.flip?-z:z,0,0,z,ox,oy);paint(g,s)};
 /* edges on whole CSS pixels, so a loop and a drawing made on the spot land on exactly the same dots */
 const boxed=(x,y,x1,y1,d)=>{const l=Math.floor(x),t=Math.floor(y);return {l:l*d,t:t*d,w:Math.round((Math.ceil(x1)-l)*d),h:Math.round((Math.ceil(y1)-t)*d)}};
 const size=o=>{const d=dpr(),z=o.h/200;return {d,z:z*d,...boxed(FR.x*z,FR.y*z,(FR.x+FR.w)*z,(FR.y+FR.h)*z,d)}};
 /* ---- plans: which picture belongs to which moment of a loop. Made once, a little at a time, without keeping any picture.
    Moments that look the same share one: all stillness, all blinks, and steps too small to see. Slow movement gets 30 pictures a second, fast 60 */
-const plans=new Map(),planKey=o=>[o.kind,o.v,o.pose,Math.ceil(o.h/20)*20,o.pose==='walk'?dpr():''].join(),TINY=.3;
+const plans=new Map(),planKey=o=>[o.kind,o.v,o.level,o.pose,Math.ceil(o.h/20)*20,o.pose==='walk'?dpr():''].join(),TINY=.3;
 /* how far apart two moments are, in units: joints as they are, angles by the length of what they turn */
 const TURN={lean:2.5,head:1.2,la:.4,ra:.4,lid:18,tilt:.3,lb:12,rb:12,face:12},moved=({state,joints})=>{const q={};for(const k in state){const v=state[k];if(typeof v==='number')q[k]=[v*(TURN[k]||1)];else if(Array.isArray(v))q[k]=[v[0],v[1],(v[2]||0)*1.4]}for(const k in joints)q[k+'!']=[...joints[k]];return q},
  apart=(a,b)=>{let d=0;for(const k in a){const x=a[k],y=b[k];if(!y)return 99;for(let i=0;i<x.length;i++)d=Math.max(d,Math.abs(x[i]-(y[i]||0)))}return d};
@@ -80,7 +80,7 @@ const planOn=(q,end)=>{const {o,n}=q,walk=o.pose==='walk',css=o.h/200;
 
 /* ---- reels: the pictures of a plan on sheets of eight. Begun only when all of it fits, so nothing is ever thrown away half made */
 const parked=new Map();let bytes=0;const MOST=112e6,COLS=4,ROWS=2,PER=COLS*ROWS;
-const reelKey=o=>[mode,o.mark,o.kind,o.v,o.pose,o.h,o.flip,dpr(),o.pose==='walk'?0:o.r].join();
+const reelKey=o=>[mode,o.mark,o.kind,o.v,o.level,o.ai,o.pose,o.h,o.flip,dpr(),o.pose==='walk'?0:o.r].join();
 const rowsOf=(count,p)=>Math.min(ROWS,Math.ceil((count-p*PER)/COLS)),boxOf=(q,o)=>{const [x,y,X,Y]=q.box,z=o.h/200;return boxed((o.flip?-X:x)*z,y*z,(o.flip?-x:X)*z,Y*z,dpr())},need=(q,b)=>Math.ceil(q.rep.length/COLS)*COLS*b.w*b.h*4;
 const newReel=(o,q,key)=>{const b=boxOf(q,o),{l,t,w,h}=b,d=dpr(),size=need(q,b);
  if(bytes+size>MOST){let sum=0;for(const x of parked.values())sum+=x.bytes;if(o.pose==='walk'||bytes-sum+size>MOST)return null;trim(Math.max(0,MOST-size-(bytes-sum)))}
@@ -149,10 +149,10 @@ const antics=ms=>{const who=[...all.values()];if(who.some(m=>m.o.pose==='antic')
 const mount=(el,o)=>{let m=all.get(el);const fresh=!m;
  if(!m){const cv=document.createElement('canvas');cv.style.cssText='position:absolute;pointer-events:none';if(getComputedStyle(el).position==='static')el.style.position='relative';el.append(cv);
   const luck=(all.size*.382+Math.random()*.2)%1;all.set(el,m={el,cv,g:cv.getContext('2d'),o:{},age:0,far:0,p0:0,luck,pace:.94+.12*luck,slot:-1,quiet:'',from:null,no:count++,round:0,turn:true})}
- const was=m.o,n={kind:'build',v:0,pose:'stand',h:100,mark:'',flip:false,still:false,r:0,travel:undefined,...was,...o};n.mark=n.mark||'';n.flip=!!n.flip;n.still=!!n.still;
+ const was=m.o,n={kind:'build',v:0,level:0,ai:'',pose:'stand',h:100,mark:'',flip:false,still:false,r:0,travel:undefined,...was,...o};n.mark=n.mark||'';n.flip=!!n.flip;n.still=!!n.still;
  if(was.pose==='antic'&&o.pose===m.home&&n.fun&&n.kind===was.kind&&n.v===was.v)n.pose='antic'; /* told again what it was doing: the scene goes on */
  else if(was.pose==='antic'&&o.pose!==undefined)m.show=false;
- const other=fresh||n.kind!==was.kind||n.v!==was.v,turned=n.pose!==was.pose;m.bad=m.bad&&!other&&!turned;let changed=other||['h','mark','flip','still'].some(k=>n[k]!==was[k]);
+ const other=fresh||n.kind!==was.kind||n.v!==was.v,turned=n.pose!==was.pose;m.bad=m.bad&&!other&&!turned;let changed=other||['h','mark','flip','still','level','ai'].some(k=>n[k]!==was[k]);
  if(o.travel!==undefined){if(was.travel!==undefined&&n.pose==='walk'&&was.pose==='walk')m.far+=Math.abs(o.travel-was.travel);if(o.travel!==was.travel&&n.pose==='walk')changed=true}
  if(turned||other){changed=true;if(!other&&!n.still&&!sleeping()){m.from=null;safely(m,()=>{m.from=state(m)});m.t=0;m.last=lasts(was.pose,n.pose)}else m.from=null;
   const at=other?0:was.pose==='walk'?phase(m):(was.r||0)/24;

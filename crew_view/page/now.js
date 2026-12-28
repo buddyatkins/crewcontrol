@@ -83,6 +83,10 @@ function doing(t,decisions=M.decisions){
   return [who,'work'];
 }
 const markOf=t=>t.fix?'red':t.stage===3?'ok':'';
+/* what a robot runs on: level 0 1 2 = how strong (it holds a better tool), ai = whose mark is on its shoulder, says = in words.
+   A ticket's own builder and Reviewer go by the ticket, everyone else by their job */
+const runsOn=(id,kind)=>{const k=kind==='fresh'?'build':kind,t=M.live.find(t=>t.id===id);return t?.runs?.[k]||M.runs?.[k]||{}};
+const runOf=(id,kind)=>{const {level=0,ai=''}=runsOn(id,kind);return {level,ai}};
 /* there are three robots for each job, and a rare fourth (D-069). A ticket keeps the ones it met, and tickets on screen together get different ones */
 const met=new Map();
 function sibling(id,kind){
@@ -144,14 +148,14 @@ const traps=[], hatch=(x,y,h,deep,open)=>{if(open>0)traps.push([x,y,h,deep,soft(
 function stand(e,{x,y,h,pose,mark='',flip=false,travel,sink=0,deep=0,o=1,k=1,busy,fun=false}){
   const w=h*.9; if(!busy){const d=Math.min(2,devicePixelRatio||1);x=Math.round((x-w*k/2)*d)/d+w*k/2;y=Math.round((y-h*k)*d)/d+h*k}   // at rest on whole pixels, so it's sharp
   if(e._w!==w){e._w=w;size(e,w,h)} place(e,x-w*k/2,y-h*k,k);
-  e.style.opacity=sink>=1?0:o; e.style.clipPath=sink>0?`inset(-60% -60% ${-deep/k}px -60%)`:'';
-  e._in.style.transform=sink>0?`translateY(${(sink*(h*1.36+deep/k)).toFixed(2)}px)`:''; e._flip=flip; e._x=x; e._y=y; e._sink=sink; e._k=k;
-  mount(e._in,{kind:e._kind,v:e._v,pose,h,mark,flip,travel,still:page!=='now'&&!moving,fun:fun&&page==='now'});
+  e.style.opacity=sink>=1?0:o; e.style.clipPath=sink>0?`inset(-80% -60% ${-deep/k}px -60%)`:'';
+  e._in.style.transform=sink>0?`translateY(${(sink*(h*(e._run?.level?1.7:1.36)+deep/k)).toFixed(2)}px)`:''; e._flip=flip; e._x=x; e._y=y; e._sink=sink; e._k=k;
+  mount(e._in,{kind:e._kind,v:e._v,...e._run,pose,h,mark,flip,travel,still:page!=='now'&&!moving,fun:fun&&page==='now'});
 }
 /* its place in the page. Kept as long as the job is this robot's, so it never starts over */
 function robotNode(id,kind,title,click){
   const e=node('bot:'+id+':'+kind,'div','bot','',click); if(!e._in){e._in=document.createElement('div');e._in.className='robot';e.append(e._in);e._kind=kind;e._v=sibling(id,kind)}
-  e.title=title||''; return e;
+  const runs=runsOn(id,kind).says; e._run=runOf(id,kind); e.title=[title,runs&&'Runs on '+runs].filter(Boolean).join('. '); return e;
 }
 const relayNodes=r=>{for(const w of [r.a,r.b]) if(w) robotNode(r.id,w).style.pointerEvents='none';for(const k of r.notes||[])node('run:'+r.id+':'+k,'div','ins');if(r.a&&r.b)node('clip:'+r.id,'div','clip','')};
 /* a robot that sits in a piece of markup: the piece may be written again, the robot stays */
@@ -161,13 +165,13 @@ function seat(key,slot,o){let e=seats.get(key);if(!e){e=document.createElement('
 /* how much room a robot takes, with everything it holds, through a whole loop: for every ten units of height from the feet up,
    how far it reaches to each side. Found once for each robot and pose, on a small picture */
 const mount=(el,o)=>{el._o=o;Robots.mount(el,o)};
-const outlines=new Map(), sheet=document.createElement('canvas'); sheet.width=100; sheet.height=90;
-function outline(kind,v,pose,flip=false,PHASES=16){
-  const key=kind+v+pose+PHASES; let b=outlines.get(key);
+const outlines=new Map(), sheet=document.createElement('canvas'); sheet.width=100; sheet.height=112;
+function outline(kind,v,pose,flip=false,level=0,PHASES=16){
+  const key=kind+v+pose+level+'.'+PHASES; let b=outlines.get(key);
   if(!b){
     const z=.3, g=sheet.getContext('2d',{willReadFrequently:true}), mode=choice==='auto'?nightfall.matches?'dark':'light':choice; b=[];
-    for(let i=0;i<PHASES;i++){CREW_UID=0;const a=Robots.sketch(CREW[kind][v].draw(pose,{...THEMES[mode],mode,small:true,mark:'',phase:(i+.3)/PHASES,ms:7000,run:0}),g,100,90,z);
-      for(let y=0;y<90;y++)for(let x=0;x<100;x++)if(a[(y*100+x)*4+3]>50){const r=Math.max(0,Math.floor((84-y)/z/10)),q=b[r]??=[99,-99];q[0]=Math.min(q[0],(x-50)/z);q[1]=Math.max(q[1],(x-49)/z)}}
+    for(let i=0;i<PHASES;i++){CREW_UID=0;const a=Robots.sketch(CREW[kind][v].draw(pose,{...THEMES[mode],mode,small:true,mark:'',level,phase:(i+.3)/PHASES,ms:7000,run:0}),g,100,112,z);
+      for(let y=0;y<112;y++)for(let x=0;x<100;x++)if(a[(y*100+x)*4+3]>50){const r=Math.max(0,Math.floor((106-y)/z/10)),q=b[r]??=[99,-99];q[0]=Math.min(q[0],(x-50)/z);q[1]=Math.max(q[1],(x-49)/z)}}
     outlines.set(key,b);
   }
   return flip?b.map(q=>[-q[1],-q[0]]):b;
@@ -197,11 +201,11 @@ function rows(fl,{room,h,floor,lh}){
   if(busy) h=floor=geo.robot;                       // no change of size while someone walks
   const beside=(t,tx)=>(standing(t)[2]===3?sx(3)-geo.pad:geo.fx-14*s-sx(standing(t)[2]))-tx;       // from its robot to the features
   const look=(t,i)=>{
-    const [kind,does,st]=standing(t), b=outline(kind,sibling(t.id,kind),does), left=st===3, side=left?-1:1, up=(ta+tg/2)*k;
+    const [kind,does,st]=standing(t), lv=runOf(t.id,kind).level, b=outline(kind,sibling(t.id,kind),does,false,lv), left=st===3, side=left?-1:1, up=(ta+tg/2)*k;
     let X=sx(st), S=k; const tx0=Math.max(h*.56,reachOut(b,h,side,up)+2*s)+6*s*k, o={b,X0:X,boxes:[]};
     if(t.stuck&&!left){const f=fit(t,X,h,tx0);S=f.S;X-=f.dx}
     const crew=watched(t); let more=0;
-    if(crew){const mh=Inspectors.tall(h), l=Math.max(h*.42,reachOut(b,h,-1,mh)+2*s), r=Math.max(h*.42,reachOut(Inspectors.found(crew)?outline(kind,sibling(t.id,kind),'check'):b,h,1,mh)+2*s), low=Math.max(mh+5*s,(ta+tg/2)*k+2*s); more=Math.max(0,r+Inspectors.room(crew.length,h)+8*s-tx0);
+    if(crew){const mh=Inspectors.tall(h), at=Inspectors.found(crew)?outline(kind,sibling(t.id,kind),'check',false,lv):b, l=Math.max(h*.42,reachOut(b,h,-1,mh)+2*s,reachOut(at,h,-1,mh)+2*s), r=Math.max(h*.42,reachOut(at,h,1,mh)+2*s), low=Math.max(mh+5*s,(ta+tg/2)*k+2*s); more=Math.max(0,r+Inspectors.room(crew.length,h)+8*s-tx0);
       o.ins={left:l,right:r,low}; o.boxes.push({x0:X-l-Inspectors.room(Math.max(3,crew.length),h),x1:X-h*.4,y0:-h*.98,y1:0});
       if(!flat&&crew.some(x=>x.state==='problem'))o.boxes.push({x0:X+r,x1:X+r+320*s,y0:-low-Math.max(22,24*s),y1:-low})}
     const tx=tx0+more; o.tx=tx;
@@ -263,6 +267,7 @@ function clearOfLines(fl,ys){
     const a=room(-ta-tg/2,-tg/2); if(title.offsetWidth>a) e.style.setProperty('--tw',Math.floor(Math.max(60*s,a-title.offsetWidth+nm.offsetWidth))+'px');
     const b=room(tg/2,tg/2+tb), over=()=>e._m.offsetWidth-10-b, drop=c=>{if(over()>0&&!e.classList.contains(c)){e.classList.add(c);e._c+=' '+c}};
     if(over()>0&&e.querySelector('.now')) drop('brief');
+    if(over()>0&&e.querySelector('.rd')){const f=e.querySelector('.fnn');if(f)f.style.maxWidth=Math.floor(Math.max(30*s,f.offsetWidth-over()))+'px';drop('brief')}      // first a shorter name, then no round: never half a word
     if(over()>0){const cut=e.querySelector('.pause .cut')||e.querySelector('.mm'), left=cut.offsetWidth-over(); if(left<80*s&&cut.className==='mm')drop('bare'); else cut.style.maxWidth=Math.floor(Math.max(34*s,left))+'px'}
     t.tw=e._t.offsetWidth; t.tt=title.offsetWidth; t.mw=e._m.offsetWidth-10;
   });
@@ -379,9 +384,9 @@ function render(){
   geo.seg=[...vs.querySelectorAll('.seg button')].map(b=>[b.offsetLeft,b.offsetWidth]); geo.segBar=vs.querySelector('.seg i');
   const stw=phone?230:(off?276:228)*s+(s<.95?20:0)+(dials?Math.max(94,90*s):0), crewW=phone?W-2*pad:W-2*pad-stw-6*s-pw-152*s-(s<.95?20:0); let cr;
   for(let mute=0;mute<17;mute++){cr=node('crews','div','','<div id="crews">'+crews(Math.min(mute,8),mute-8).map(c=>{const said=c.text&&!c.muted, on=c.pose!=='rest';
-      return `<button class="crew${said?'':on?' idle on':' idle'}" data-k="${c.k}" title="${CHAT[c.k]}. ${esc(c.tip?c.tip+'. ':said||on?'':'Has nothing to do. ')}${c.red?'Open its chat about this':'Open '+CHAT[c.k]} in Orca"><span class="face"></span>${said||phone?`<span><b>${c.name}${c.time?`<i class="for">${c.time}</i>`:''}${DOOR}</b><span class="sub${c.red?' bad':''}">${c.paused?HELD:''}${esc(c.text||(resting()?'Resting':'Idle'))}${c.bad?`, <span class="bad">${c.bad}</span>`:''}</span></span>`:''}</button>`}).join('')+'</div>');
+      return `<button class="crew${said?'':on?' idle on':' idle'}" data-k="${c.k}" title="${CHAT[c.k]}. ${esc(runsOn('',c.k).says?'Runs on '+runsOn('',c.k).says+'. ':'')}${esc(c.tip?c.tip+'. ':said||on?'':'Has nothing to do. ')}${c.red?'Open its chat about this':'Open '+CHAT[c.k]} in Orca"><span class="face"></span>${said||phone?`<span><b>${c.name}${c.time?`<i class="for">${c.time}</i>`:''}${DOOR}</b><span class="sub${c.red?' bad':''}">${c.paused?HELD:''}${esc(c.text||(resting()?'Resting':'Idle'))}${c.bad?`, <span class="bad">${c.bad}</span>`:''}</span></span>`:''}</button>`}).join('')+'</div>');
     size(cr,crewW,phone?180:42*s); const bar=cr.firstChild; if(phone||bar.lastChild.offsetLeft+bar.lastChild.offsetWidth-bar.firstChild.offsetLeft<=crewW) break}
-  cr.querySelectorAll('.crew').forEach(b=>{const c=crews.now.find(c=>c.k===b.dataset.k);seat('crew:'+c.k,b.firstChild,{kind:c.k,v:Robots.bar(c.k),pose:c.pose,fun:c.busy,h:Math.round(phone?44:Math.max(32,39*s)),still:true})});
+  cr.querySelectorAll('.crew').forEach(b=>{const c=crews.now.find(c=>c.k===b.dataset.k);seat('crew:'+c.k,b.firstChild,{kind:c.k,v:Robots.bar(c.k),...runOf('',c.k),...(c.pose==='stuck'?{level:0}:{}),pose:c.pose,fun:c.busy,h:Math.round(phone?44:Math.max(32,39*s)),still:true})});
   cr.onclick=e=>{const b=e.target.closest('.crew'), k=b?.dataset.k, s=k&&crews.now.find(c=>c.k===k).red&&M.stale.find(s=>(s.holder||s.crew)===k);if(s)openStale(s);else if(k)openCrew(k)};
   size(h1,phone?110:pw,42*s); place(h1,pad,phone?10:12*s);
   size(vs,phone?W-2*pad:560*s); place(vs,phone?pad:pad+pw+2*s,phone?50:12*s);
@@ -406,7 +411,7 @@ function render(){
       :`<button class="who" title="Open ${who} in Orca" aria-label="Open ${who} in Orca"></button><div class="main"><span class="kind"><em>${esc(d.kind)}</em><span class="by">${esc(d.note||who+' asks')}</span>${d.suggest?`<span>Recommends <b>${esc(d.suggest)}</b></span>`:''}</span><h2>${esc(d.title)}</h2></div>
       <div class="wait">${w?`<b>${w}</b>`:''}<span>${esc(d.what)}${d.what?'<br>':''} ${span(d.since)==='now'?'just now':span(d.since)}</span></div>${afar?'<span class="act">Answer on your Mac</span>':`<button class="act">${ACT[d.kind]||'Open'}</button>`}`);
     if(!small&&!phone){const h=e.querySelector('h2');h.style.fontSize='';const has=h.clientWidth,wants=h.scrollWidth;if(wants>has+1)h.style.fontSize=Math.max(.5,has/wants*.99)*parseFloat(getComputedStyle(h).fontSize)+'px'}      // a long question in smaller letters
-    if(small) e.onclick=()=>openCard(d); else {seat(key,e.querySelector('.who'),{kind:d.by,v:sibling(d.at==='rel'&&M.release?M.release.feature:d.ticket||d.id,d.by),pose:d.kind==='Incident'&&d.note?'stand':'work',h:Math.round(phone?82:(cs>1?74:92)*s)});e.querySelector('.who').onclick=()=>openCrew(d.by);e.querySelector('.act').onclick=()=>openCard(d)}
+    if(small) e.onclick=()=>openCard(d); else {seat(key,e.querySelector('.who'),{kind:d.by,...runOf(d.ticket,d.by),v:sibling(d.at==='rel'&&M.release?M.release.feature:d.ticket||d.id,d.by),pose:d.kind==='Incident'&&d.note?'stand':'work',h:Math.round(phone?82:(cs>1?74:92)*s)});e.querySelector('.who').onclick=()=>openCrew(d.by);e.querySelector('.act').onclick=()=>openCard(d)}
     const col=Math.floor((i-1)/rs), x=phone||!small?pad:pad+mw+dg+col*(qw+dg), y=phone?(small?head+bandH+6+(i-1)*rowH:head):small?head+q0+((i-1)%rs)*qh:head;
     if(!V.has(key+'.y')&&!snap){to(key+'.y',y,1100,y-(small?20:14*s));to(key+'.line',1,1900,0);ring()} else {to(key+'.y',y);if(!V.has(key+'.line'))set(key+'.line',1)}
     if(phone&&!small){size(e,mw);bandH=Math.max(bandH,e.offsetHeight)}   // a long question takes two rows
@@ -446,7 +451,7 @@ function render(){
     const late=t.health==='stale', say2=t.odd||t.note, about=calm?`<b class="pause">${HELD}<span class="cut">${esc(paused(t))}</span></b>`:asking(t)?`<b>${span(t.since)}</b>`:resting()||shut()&&t.health==='waiting'?`<b class="hold">${HELD}Stopped</b>`:t.held?`<b class="hold cut">${HELD}${esc(t.held)}</b>`:t.why?`<span class="hold cut">${esc(cap(t.why))}</span><b>${span(t.since)}</b>`:t.health==='working'&&fl.length<5&&watched(t)?`<b class="working">${span(t.healthSince).replace('now','')}</b>`:t.health==='working'||t.health==='quiet'?`<b class="${t.health}">${fare(t.health,t.healthSince)}</b>`:`<b>${span(t.since)}</b>`;
     const e=node(key,'button','tok'+(t.stuck?' stuck':'')+(helped?' helped':'')+(t.held||calm?' held':'')+(calm?' calm':'')+(stale?' stale':'')+(!phone&&lh<66*s?' tight':'')+(found===t.id?' found':'')+(t.flip?' left':''),
       `<span class="plate"></span><span class="txt"><span class="t"><span class="nm">${esc(t.title)}</span>${CHIP[t.kind]?`<i class="chip">${CHIP[t.kind]}</i>`:''}${calm?`<span class="for">${pausedFor(t.healthSince,t.late&&'overdue')}</span>`:''}${!t.stuck&&fresh.get(t.id)?'<i class="new">New</i>':''}</span><span class="m"><span class="mm">${meta}</span>${t.stuck?'':about}${t.stuck&&fresh.get(t.id)?'<i class="new">New</i>':''}</span><span class="flag"><b>${late?fare('stale',t.healthSince):span(t.since)==='now'?'Just stuck':'Stuck '+span(t.since)}</b><small>${esc(t.stuck||'')}${late?'':', '+esc((gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase())}</small>${late&&!phone?'<span class="go chat">Open chat</span>':''}</span>${t.tag?`<span class="tag ${t.tag[1]||''}">${esc(t.tag[0])}</span>`:''}</span>`,
-      ev=>{fresh.delete(t.id); detail(ev,t.title,[t.codedBy?'Code by '+t.codedBy:'',t.checkedBy?'Review by '+t.checkedBy:'',(CHIP[t.kind]?CHIP[t.kind]+' for ':'')+t.f.name+', '+(t.odd?t.odd.toLowerCase():t.fix?'fixing':t.architect?'the Architect is deciding':M.stages[t.stage]+(t.stage===2?', '+roundOf(t):'')),(t.back?'Sent back '+t.back+'×, ':'')+(late?fare('stale',t.healthSince).toLowerCase():(t.stuck?'stuck ':'here ')+span(t.since)),t.stuck?t.stuck+(late?'':', '+(gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase()):t.held||t.note||'',watched(t)&&t.readers.map(Inspectors.about).join('. ')||'',t.health==='paused'?pausedAll(t):cap(t.why)||(t.health==='working'||t.health==='quiet'?fare(t.health,t.healthSince):'')].filter(Boolean),[[asking(t)?'Open question':late?'Open chat':(k=>k==='build'||k==='fresh'?'Open builder':'Open '+CHAT[k])(doing(t)[0]),()=>openFor(t)],t.stage>1&&t.kind!=='setup'&&['Open builder',()=>openBuilder(t)],t.pr&&['Open PR',t.pr],t.url&&['Open ticket',t.url],!t.f.upkeep&&['In project',()=>go('project',t.f.name)]].filter(Boolean),{kind:doing(t)[0],v:sibling(t.id,doing(t)[0]),pose:doing(t)[1],mark:markOf(t)})});
+      ev=>{fresh.delete(t.id); detail(ev,t.title,[t.codedBy?'Code by '+t.codedBy:'',t.checkedBy?'Review by '+t.checkedBy:'',(CHIP[t.kind]?CHIP[t.kind]+' for ':'')+t.f.name+', '+(t.odd?t.odd.toLowerCase():t.fix?'fixing':t.architect?'the Architect is deciding':M.stages[t.stage]+(t.stage===2?', '+roundOf(t):'')),(t.back?'Sent back '+t.back+'×, ':'')+(late?fare('stale',t.healthSince).toLowerCase():(t.stuck?'stuck ':'here ')+span(t.since)),t.stuck?t.stuck+(late?'':', '+(gone('Orca')?'help unknown':t.helper||'no one on it').toLowerCase()):t.held||t.note||'',watched(t)&&t.readers.map(Inspectors.about).join('. ')||'',t.health==='paused'?pausedAll(t):cap(t.why)||(t.health==='working'||t.health==='quiet'?fare(t.health,t.healthSince):''),runsOn(t.id,doing(t)[0]).says?'Runs on '+runsOn(t.id,doing(t)[0]).says:''].filter(Boolean),[[asking(t)?'Open question':late?'Open chat':(k=>k==='build'||k==='fresh'?'Open builder':'Open '+CHAT[k])(doing(t)[0]),()=>openFor(t)],t.stage>1&&t.kind!=='setup'&&['Open builder',()=>openBuilder(t)],t.pr&&['Open PR',t.pr],t.url&&['Open ticket',t.url],!t.f.upkeep&&['In project',()=>go('project',t.f.name)]].filter(Boolean),{kind:doing(t)[0],v:sibling(t.id,doing(t)[0]),...runOf(t.id,doing(t)[0]),pose:doing(t)[1],mark:markOf(t)})});
     /* a very long title ends in dots before it reaches the features */
     t.space=phone?W-2*pad:((t.stage===3?sx(3)-pad:fx-24*s-sx(t.stage))-84*s-(watched(t)?Inspectors.room(t.readers.length+(Inspectors.found(t.readers)?1:0),rh*k)-50*s:0))/k; e.style.setProperty('--tw',Math.round(phone?t.space-14-(CHIP[t.kind]?84:0)-(calm?(t.late?180:90):0):t.stuck?Math.max(230*s,Math.min(t.space-330*s,400*s)):t.space-(CHIP[t.kind]?86*s:0)-(calm?(t.late?185:90)*s:0))+'px');
     e._t=e.querySelector('.txt'); e._p=e.querySelector('.plate'); e._m=e.querySelector('.m'); t.node=e;
@@ -514,7 +519,8 @@ function render(){
     names.forEach((n,i)=>{const e=node('rs:'+i,'div','station rs'+(i===u?' on':'')+(i===end4?' end':''),phone&&i!==u&&i!==end4?'':`<span>${n}</span>`);place(e,X(i)-(phone?16:9*s),y0+(phone?36:0))});
     if(R){
       const [said,tone]=releaseWords(R);
-      const fh=Math.round(phone?48:48*s); geo.relH=fh; if(M.relay) relayNodes(M.relay); if(!M.relay||M.relay.done){const [kind]=releaser(R);geo.relBot=robotNode(R.feature,kind,'Open '+CHAT[kind]+' in Orca',()=>openCrew(kind));geo.relBot.style.pointerEvents=''}
+      const fh=Math.round((phone?48:48*s)*[1,.92,.8][M.runs?.release?.level||0]);     // a big flag stays below the names of the steps
+      geo.relH=fh; if(M.relay) relayNodes(M.relay); if(!M.relay||M.relay.done){const [kind]=releaser(R);geo.relBot=robotNode(R.feature,kind,'Open '+CHAT[kind]+' in Orca',()=>openCrew(kind));geo.relBot.style.pointerEvents=''}
       const e=node('reltx','div',(bad?'bad':'')+(phone?' ph':''),`<div class="rt"${phone?'':` style="--w:${Math.round((u<end4?X(u+1)-X(u):150*s)-fh*.56-26*s)}px"`}><b title="${esc(R.feature)}">${esc(R.feature)}${R.quick?'<i class="chip">Quick fix</i>':''}</b><span class="sub ${tone}">${tone==='rest'||tone==='pause'?HELD:''}${esc(said)}${R.id&&tone==='red'?`<button class="chat">${DOOR}Open chat</button>`:''}</span></div>`); if(phone)place(e,pad,ly+16);
       const go2=e.querySelector('button'); if(go2)go2.onclick=()=>openStale({id:R.id}); e._w2=e.offsetWidth;
     }
@@ -579,7 +585,7 @@ function makeWay(l,next){
   if(next){
     const P=pose(t), w=t.back?lapWords(t):null, tx=val(key+'.tx'), mw=(e._m.offsetWidth-10)*P.s, mx=t.flip?P.x-tx-mw:P.x+tx, r=next.t.relay, on=r&&!r.done, shifts=k=>{const v=V.get(k);return v&&now()<v.t0+v.d}, near=on||t.relay&&!t.relay.done?30*s:[key+'.y',key+'.lx',next.key+'.y'].some(shifts)?22*s:0;
     const bots=on?[r.a,r.b].filter(Boolean).map(k=>N.get('bot:'+next.t.id+':'+k)):[next.t.bot];
-    for(const o of bots){const m=o?._in._o; if(!m||o._sink>=1)continue; const h=m.h*o._k, b=outline(m.kind,m.v,m.pose,m.flip), hit=(x0,x1,y1)=>{const up=reachUp(b,h,x0-near-o._x,x1+near-o._x);return up>0&&o._y-up<y1+2*s};
+    for(const o of bots){const m=o?._in._o; if(!m||o._sink>=1)continue; const h=m.h*o._k, b=outline(m.kind,m.v,m.pose,m.flip,m.level), hit=(x0,x1,y1)=>{const up=reachUp(b,h,x0-near-o._x,x1+near-o._x);return up>0&&o._y-up<y1+2*s};
       hitM||=!t.stuck&&!geo.flat&&hit(mx,mx+mw,l.y+(tg/2+tb)*P.s); if(w){const x=val(key+'.lx');hitL||=hit(x,x+w.w,l.y+val(key+'.ro')+w.fs*.6)}}
   }
   to(key+'.mm',hitM?0:1,hitM?140:260); to(key+'.ml',hitL?0:1,hitL?140:260); e._m.style.opacity=val(key+'.mm',1); return val(key+'.ml',1);

@@ -10,6 +10,12 @@ const lens=(k,x,y,r,o={})=>{const {c,pale,paper,line,S}=k,g=r-(o.band||9),[px,py
   +C(0,0,R,'none',`stroke="${line}" stroke-width="2"`)+k.fine(k.cut(`M${n(-(r-6.500))} 2A${n(r-6.500)} ${n(r-6.500)} 0 0 1 ${n(-(r-6.500)*.55)} ${n(-(r-6.500)*.835)}`,pale,2.4)))};
 const brow=(k,x,y,r,a)=>k.at(x,y,a,k.part(`M${-r*.93} ${-r*.62}Q0 ${-r*1.62} ${r*.93} ${-r*.62}L${r*.76} ${-r*.42}Q0 ${-r*1.22} ${-r*.76} ${-r*.42}z`,r*.3,k.tint));
 
+/* by level: nothing, a pile of paperwork beside it, a tower. It stands on the line and comes up out of it, to the right at work and to the left at the desk; hr, hl 0..1 = how far */
+const piled=tab=>{const add=(name,own)=>{const was=tab[name];tab[name]=typeof was==='function'?p=>({...was(p),...own}):{...was,...own}};add('base',{hr:0,hl:0});for(const name of ['work','rest','stuck','antic'])add(name,{hr:1});add('check',{hl:1});return tab};
+const heap=(k,m)=>{if(!k.lv||k.t.plain)return '';const N=k.lv>1?(k.S?8:11):k.S?3:4,z=k.S?1.38:1;let y=0,s='';
+ for(let i=0;i<N;i++){const h=[9,7,10,8][i%4]*z,w=[42,38,40,36][i%4],dx=[0,3,-3,2,-1][i%5]*(k.lv>1?1.4:1);y-=h;s+=k.lit(k.box(dx-w/2,y,w,h,1),[k.c,k.paper,k.tint,k.paper][i%4]);y-=.6}
+ const one=(x,up)=>up<.02?'':k.clip(`M${x-40}-140H${x+40}V0H${x-40}z`,k.at(x,(1-up)*(6-y),0,s));return one(110,m.hr)+one(-72,m.hl)};
+
 /* "check", the same for all four: a reader hands over its paper, it goes on the desk, a magnifying glass goes over it line by line, a look at
    whoever brought it, once more over the paper, and it's handed back. Goes with the queue in inspectors.js, which has the same times (CHECK).
    ck = the desk is there, pp = the paper: 0 on the desk, 1 in the hand; pv = the Reviewer has it, gl = the glass: 0 on the desk, 1 in the hand */
@@ -49,7 +55,7 @@ const ledger=(pose,t)=>{const k=kit(t,'review'),{c,pale,tint,paper,box,line}=k,E
    look:K([.06,[4,1]],[.14,[-10,8]],[.3,[-9,9]],[.38,[0,0]],[.84,[0,0]],[.9,[4,1]]),lid:K([.352,0],[.37,1,'in'],[.42,1],[.49,0],[.56,0],[.575,1],[.585,1],[.61,0],[.71,0],[.75,1],[.78,1],[.84,0])}},
   check:p=>checking(k,tab,{x:8,y:6,lean:9,lid:.16,also:{st:0,job:0,ex:8,nx:-6,br:-8}})(p),
   cheer:p=>({st:1,lid:0,la:180,lb:-1,L:[-62,-122+3*k.wave(p,1,.1)],R:[62,-122+3*k.wave(p,1)],ra:-70,rh:'open',rb:1,lean:-2,br:-9,look:[4,-3]})};
- const m=k.play(pose,tab),b=1-k.keys(m.st,[0,1],[1,0]),home=m.J([m.hx,-131]);
+ const m=k.play(pose,piled(tab)),b=1-k.keys(m.st,[0,1],[1,0]),home=m.J([m.hx,-131]);
  const gear=[-28,28].map(x=>k.part(box(x-7,-36,14,16,1),x<0?99:-99,pale)+k.wheel(x,15,{side:x<0?'lit':'dark',spokes:2,turn:k.spin(m.run,15,2)})).join('');
  const desk=k.part(box(-39,-98,78,68,3),E)+k.part(box(-30,-86,60,17,2),14,tint)+C(0,-77.500,3.4,line)
   +k.plate(box(-30,-63,48,7,2),c)+P('M-25-60H13V-37L6.700-33 .300-37-6-33-12.300-37-18.700-33-25-37z',paper)+k.checks(-21,-50,k.S?1:2,k.S?1.15:.9)+k.rivets(E,[-33,-37],[33,-37])
@@ -58,7 +64,7 @@ const ledger=(pose,t)=>{const k=kit(t,'review'),{c,pale,tint,paper,box,line}=k,E
  const head=k.rot(m.head,m.ex,y,lens(k,m.ex,y-38,44,{look:m.look,iris:20,lid:m.lid,mark:m.mk})+brow(k,m.ex,y-38,44,m.br));
  /* the stamp is behind the desk, so it slides out of sight without a change of layer; only the antic brings it in front */
  const g=m.sr?k.turn([-7,-4],m.sr,[0,0]):[-7,-4],sx=home[0]+(m.L[0]+g[0]-home[0])*b,sy=home[1]+(m.L[1]+g[1]-home[1])*b,st=()=>k.rot(m.sr,sx,sy,stamp(sx,sy,6+10*b)),front=m.sf>.5;
- return pile(m.job)+k.figure(m,tab,{under:(front?'':st())+k.at(m.shift,0,0,gear),body:desk+neck+head+(front?k.rot(-m.lean,...tab.hip,k.at(-m.shift,-m.bob,0,st())):''),prop:()=>'',front:()=>table(k,tab,m)})};
+ return heap(k,m)+pile(m.job)+k.figure(m,tab,{under:(front?'':st())+k.at(m.shift,0,0,gear),body:desk+neck+head+(front?k.rot(-m.lean,...tab.hip,k.at(-m.shift,-m.bob,0,st())):''),prop:()=>'',front:()=>table(k,tab,m)})};
 
 /* 1: tall and upright, level lid, not easily impressed: reads the sheet line by line */
 const proof=(pose,t)=>{const k=kit(t,'review'),{c,pale,tint,paper,box,line}=k,E=[11,-136,-70],SH=[72,-114,7],UP=[72,-133,2];
@@ -76,11 +82,11 @@ const proof=(pose,t)=>{const k=kit(t,'review'),{c,pale,tint,paper,box,line}=k,E=
    look:K([.08,[5,1]],[.13,[5,1]],[.18,[0,0]],[.66,[0,0]],[.7,[-9,-2]],[.76,[-9,-2]],[.84,[5,1]]),lid:K([.12,.28],[.18,0],[.44,0],[.49,1],[.53,1],[.59,.5],[.76,.5],[.88,.28]),zoom:K([.22,0],[.38,1,'soft'],[.68,1],[.82,0]),head:K([.22,0],[.38,-4],[.68,-4],[.82,0]),ex:K([.2,4],[.36,0],[.7,0],[.84,4])}},
   check:p=>checking(k,tab,{x:8,y:7,lean:12,lid:.28,also:{ex:10}})(p),
   cheer:p=>({prop:[76,-172+3*k.wave(p,1),6+4*k.wave(p,1,.2)],rb:1,L:[-62,-166+3*k.wave(p,1,.1)],la:-105,lb:-1,lean:-2,head:-4,lid:.12,look:[5,-3],bob:-1})};
- const m=k.play(pose,tab);
+ const m=k.play(pose,piled(tab));
  const torso=k.part(box(-31,-136,62,66,4),E)+k.lit(box(-21,-128,31,13,2),tint)+k.cut('M-12-121.500H1',line,3.4)+k.lit(box(-21,-106,36,26,2),paper)+L('M-12-93l6 7 12-14',line,4)+k.rivets(E,[-25,-75],[25,-75],[25,-129]);
  const ex=m.ex,head=k.rod(k.poly([[0,-134],[ex*.6,-146]]),12,'lit')+m.nodAt(ex*.6,-142,(s=>m.zoom>.001?k.at(ex,-146,0,k.scale(+(1+.52*m.zoom).toFixed(3),k.at(-ex,146,0,s))):s)(k.lit(box(ex-11,-220,22,9,2),c)+lens(k,ex,-176,40,{look:m.look,iris:16+3*m.zoom,lid:m.lid})));
  const sheet=(x,y,r)=>k.at(x,y,r,k.lit(box(-17,-23,34,46,2),paper)+k.checks(-12,-9,k.S?2:3,.95));
- return k.figure(m,tab,{under:k.legs(-72,m,tab.legs),body:torso+head,prop:sheet,front:()=>table(k,tab,m)})};
+ return heap(k,m)+k.figure(m,tab,{under:k.legs(-72,m,tab.legs),body:torso+head,prop:sheet,front:()=>table(k,tab,m)})};
 
 /* 2: the glass itself: a huge lens whose handle is the body. It bends over the strip and pulls it past */
 const loupe=(pose,t)=>{const k=kit(t,'review'),{c,pale,tint,paper,box,line}=k,E=[5,-99,-47],LO=[62,-79,-4],HI=[66,-90,-4];
@@ -98,11 +104,11 @@ const loupe=(pose,t)=>{const k=kit(t,'review'),{c,pale,tint,paper,box,line}=k,E=
    return {prop:LO,ra:80,rb:-.8,L:K([.1,[-22,-61]],[.24,[-38,-70]],[.76,[-38,-70]],[.88,[-22,-61]]),la:K([.1,25],[.24,120],[.76,120],[.88,25]),look:[K([.08,5],[.18,0],[.8,0],[.87,5])+x,y],lean:w*x*.38,head:w*x*.5,lid:K([.08,.3],[.15,.02],[.77,.02],[.8,1],[.83,1],[.89,.3])}},
   check:p=>checking(k,tab,{x:9,y:8,lean:12,lid:.3,also:{}})(p),
   cheer:p=>({prop:[74,-108+3*k.wave(p,1),-4+4*k.wave(p,1,.2)],ra:-30,rb:1,L:[-60,-106+3*k.wave(p,1,.1)],la:-125,lb:-1,lean:-2,head:-5,lid:.12,look:[4,-4],bob:-1})};
- const m=k.play(pose,tab);
+ const m=k.play(pose,piled(tab));
  const body=k.at(0,-7,0,k.part('M-15-94H15L24-58V-48L16-40H-16L-24-48V-58z',[5,-92,-40])+k.fine(k.both(E,x=>k.cut('M-17-60H17M-17-52H17',x)))+k.part(box(-18,-104,36,12,3),4,pale)+k.fine(k.cut('M-13-98H-3')));
  const head=lens(k,0,-155,47,{band:10,look:m.look,iris:17,lid:m.lid,hood:.3});
  const strip=(x,y,r)=>k.at(x,y,r,k.lit('M-15-30H15V28L10 23 5 28 0 23-5 28-10 23-15 28z',paper)+k.checks(-10,-14,k.S?2:3,.86));
- return k.figure(m,tab,{under:k.legs(-50,m,tab.legs),body:body+m.nodAt(0,-105,head),prop:strip,front:()=>table(k,tab,m)})};
+ return heap(k,m)+k.figure(m,tab,{under:k.legs(-50,m,tab.legs),body:body+m.nodAt(0,-105,head),prop:strip,front:()=>table(k,tab,m)})};
 
 /* 3, rare: the original, a wind-up tin box camera on slim legs. It holds the sheet up, takes its picture, and the key winds the film on */
 const camera=(pose,t)=>{const k=kit(t,'review'),{c,pale,tint,paper,box,line}=k,E=[19,-186,-82],SH=[81,-112,7],UP=[81,-130,3];
@@ -121,7 +127,7 @@ const camera=(pose,t)=>{const k=kit(t,'review'),{c,pale,tint,paper,box,line}=k,E
    look:K([.1,[5,0]],[.18,[-9,0]],[.34,[-9,0]],[.4,[0,0]],[.54,[0,0]],[.61,[2,11]],[.78,[2,11]],[.88,[5,0]]),ex:K([.54,3],[.62,4],[.78,4],[.88,3])}},
   check:p=>checking(k,tab,{x:7,y:5,lean:8,lid:.16,also:{ex:5}})(p),
   cheer:p=>({prop:[79,-150+3*k.wave(p,1),6+4*k.wave(p,1,.2)],rb:1,L:[-79,-98+3*k.wave(p,1,.1)],la:176,lb:-1,lean:-1,lid:.06,look:[4,-4],bob:-1,wind:p===undefined?0:360*p})};
- const m=k.play(pose,tab),ex=m.ex;
+ const m=k.play(pose,piled(tab)),ex=m.ex;
  const body=k.key(-40,-160,(m.run||0)/184*360+m.wind,1.05)
   +k.lit(k.disc(-22,-194,6),c)+k.part(box(-8,-205,34,20,3),12,pale)+k.plate(box(-1,-199,14,8,1),k.rim)
   +k.part(box(-42,-186,84,104,5),E)+k.part(box(-46,-188,92,10,3),19,pale)
@@ -130,7 +136,7 @@ const camera=(pose,t)=>{const k=kit(t,'review'),{c,pale,tint,paper,box,line}=k,E
   +k.eye(ex*1.2,-137,24.5,{pie:1,iris:0,pupil:.62,look:m.look,lid:m.lid,lidCol:tint,ring:3.6});
  const sheet=(x,y,r)=>k.at(x,y,r,k.lit(box(-17,-23,34,46,2),paper)+k.checks(-12,-9,k.S?2:3,.95));
  const pic=m.pic>.01?k.clip('M-40-91H40V0H-40z',k.at(0,-91-44*(1-m.pic),0,k.lit(box(-19,-6,38,46,1.5),paper)+k.lit(k.disc(0,18,11.5),c)+C(0,18,6.5,line)+P('M0 18L3 5 12 12z',c))):'';
- return k.figure(m,tab,{under:k.legs(-84,m,tab.legs),body:body+pic+lens,prop:sheet,front:()=>table(k,tab,m)})};
+ return heap(k,m)+k.figure(m,tab,{under:k.legs(-84,m,tab.legs),body:body+pic+lens,prop:sheet,front:()=>table(k,tab,m)})};
 
 CREW.review=[{name:'Ledger',say:'A rolling desk with a rubber stamp',draw:ledger,rig:1,loop:{antic:5500},antic:'Stamps its own eye by mistake'},{name:'Proof',say:'Tall, patient, hard to impress',draw:proof,rig:1,walks:['boot',34],loop:{antic:5500},antic:'Takes a very close look at you'},{name:'Loupe',say:'All lens, on two short legs',draw:loupe,rig:1,walks:['boot',25],loop:{antic:5500},antic:'Its pupil rolls round the glass'},{name:'Shutter',say:'The first reviewer, an old box camera',draw:camera,rig:1,walks:['slim',35],loop:{antic:5500},antic:'Overwound, it snaps a picture of itself'}];
 })();

@@ -4,11 +4,13 @@ const cos=a=>Math.cos(a*Math.PI/180),sin=a=>Math.sin(a*Math.PI/180);
 /* an upright oval; a very thin one is a line */
 const oval=(x,y,rx,ry)=>{rx=Math.max(.3,rx).toFixed(2);return `M${(x-rx).toFixed(2)} ${y}a${rx} ${ry} 0 1 0 ${2*rx} 0a${rx} ${ry} 0 1 0 ${-2*rx} 0z`};
 /* searchlight on a pivot at 0,0. yaw 0 = shines right, 90 = at you, 180 = left: it really turns, the light stays on the left */
-const lamp=(k,x,y,a,z=1,yaw=0,stem=false)=>{const u=cos(yaw),v=Math.max(0,sin(yaw)),Y=-19,X=q=>(q*u).toFixed(2),s=u<0?-1:1,
+const lamp=(k,x,y,a,z=1,yaw=0,stem=false,on=1)=>{const u=cos(yaw),v=Math.max(0,sin(yaw)),Y=-19,X=q=>(q*u).toFixed(2),s=u<0?-1:1,
   /* drum: back at -23, neck at 5, both round; rim from 15 to 21 */
   drum=`M${X(-23)} ${Y-16}L${X(6)} ${Y-16}${v>.02?`A${(16*v).toFixed(2)} 16 0 0 ${s>0?1:0} ${X(6)} ${Y+16}`:`V${Y+16}`}L${X(-23)} ${Y+16}${v>.02?`A${(16*v).toFixed(2)} 16 0 0 ${s>0?1:0} ${X(-23)} ${Y-16}`:''}z`,
   R=22,w=3+(R-3)*v,e=14*u+8*v,rim=`M${X(4)} ${Y-13}L${X(15)} ${Y-R}H${X(21)}V${Y+R}H${X(15)}L${X(4)} ${Y+13}z`;
- return k.at(x,y,a,k.scale(z,(stem?k.rod('M0 26V-4',7,'lit'):'')+k.lit(drum,k.c)+(Math.abs(u)>.55?k.cut(`M${X(-15)} ${Y-9}V${Y+9}M${X(-7)} ${Y-9}V${Y+9}`,k.line,3.4):'')
+ /* by level: off, on, full beam. The rays are gone while it shines at you, and on its back */
+ const glow=k.lv?on*Math.max(0,Math.min(1,(Math.abs(u)-.3)/.4)):0,rays=glow<.05?'':(k.lv>1?[-34,-17,0,17,34]:[-20,0,20]).map((q,i)=>{const l=37+(k.lv>1?(i%2?15:25):11)*glow,p=d=>(s*d*cos(q)*Math.abs(u)).toFixed(1)+' '+(Y+d*sin(q)).toFixed(1);return k.rod('M'+p(37)+'L'+p(l),4,'lit',k.paper)}).join('');
+ return k.at(x,y,a,k.scale(z*[1,1.1,1.25][k.lv],rays+(stem?k.rod('M0 26V-4',7,'lit'):'')+k.lit(drum,k.c)+(Math.abs(u)>.55?k.cut(`M${X(-15)} ${Y-9}V${Y+9}M${X(-7)} ${Y-9}V${Y+9}`,k.line,3.4):'')
   +(Math.abs(u)>.05?k.lit(oval(19*u,Y,12.5*Math.abs(u)+R*.42*v,16.5),k.paper)+k.part(rim,e,k.pale):'')
   +(v>.02?k.part(oval(18*u,Y,w,R),e,k.pale)+k.plate(oval(18*u+u*w*.2,Y,R*.76*v,R*.76))+P(oval(18*u+u*w*.2,Y,R*.64*v,R*.64),k.paper):'')))};
 /* lattice: dark behind, girders in front, a bolt where they cross */
@@ -38,7 +40,7 @@ const tower=(pose,t)=>{const k=kit(t,'watch'),{c,pale,tint,paper,box,line}=k,E=[
  const hut=k.part(box(-40,-138,80,50,2),10)+k.plate(box(-31,-128,62,25,12),pale)+k.clip(box(-29,-126,58,21,10),B(-29,-126,58,21,paper)+C(ex,-115+ey,11,c)+C(ex+1,-115+ey,6,line)+C(ex-1,-118+ey,2,paper)+B(-29,-127,58,(H+1).toFixed(2),line))
   +k.part(box(-48,-92,96,10,2),8,pale);
  const roof=k.part('M-34-158H34L52-138H-52z',[8,-158,-138],c)+k.rot(m.ae,-37,-154,aerial(k,-37,-154,50));
- const top=lamp(k,8,-166,m.tip,1.1,m.yaw)+k.lit(box(-6,-168,28,10,1),pale);
+ const top=lamp(k,8,-166,m.tip,1.1,m.yaw,false,pose==='rest'||pose==='stuck'?0:1)+k.lit(box(-6,-168,28,10,1),pale);
  return k.figure(m,tab,{under:k.at(m.shift,0,0,k.wheel(-34,18,{side:'lit',turn:k.spin(m.run,18)})+k.wheel(34,18,{side:'dark',turn:k.spin(m.run,18)})),body:legs+hut+top+roof,prop:()=>''})};
 
 /* 1: a pylon out for a walk: lamp in the hand, a dish on its hat */
@@ -63,13 +65,14 @@ const pylon=(pose,t)=>{const k=kit(t,'watch'),{c,pale,tint,paper,box,line}=k,E=6
  const lids=m.lid>.26?B(-19,-164,40,((m.lid-.25)/.75*12).toFixed(2),line):'';
  const head=k.part(box(-6,-146,12,12,1),2,pale)+k.part(box(-27,-172,54,30,3),9,pale)+k.plate(box(-21,-165,44,15,6))+eyes+lids+k.at(0,-m.dh,0,k.part(box(-34,-180,68,9,2),6,c));
  const dish=k.rod('M8-182V-192',6,'lit')+k.at(9,-196,28,k.rod('M0-2V-23',3.6,'lit')+k.lit(k.disc(0,-24,4),k.pale)+k.part('M-29-12H29C25 7 11 10 0 10S-25 7-29-12z',5,c)+k.fine(k.cut('M-17-2Q-11 4-3 4.500',line)));
- return k.figure(m,tab,{under:k.legs(-74,m,tab.legs),body:torso+m.nodAt(0,-140,k.at(0,-m.dh,0,aerial(k,-27,-180,38)+dish)+head),prop:(x,y,a)=>k.at(x,y,a,lamp(k,0,-14,0,.95,m.yaw,true))})};
+ return k.figure(m,tab,{under:k.legs(-74,m,tab.legs),body:torso+m.nodAt(0,-140,k.at(0,-m.dh,0,aerial(k,-27,-180,38)+dish)+head),prop:(x,y,a)=>k.at(x,y,a,lamp(k,0,-14,0,.95,m.yaw,true,pose==='stuck'?0:1-m.stowed))})};
 
 /* a telescope in three drawers, thick end in front. grip at 0,0; eye end at -26, ext 1 = pulled out. yaw as in lamp; lens = you see the glass */
 const scope=(k,x,y,a,ext,yaw)=>{const u=cos(yaw),v=sin(yaw),p=(ext-1)*19,q=2*p,tube=(x0,x1,r,f,e)=>{const A=(x0*u).toFixed(2),Z=x1*u,w=r*v;return k.part(`M${A}${-r}H${Z.toFixed(2)}${w>.3?`A${w.toFixed(2)} ${r} 0 0 1 ${Z.toFixed(2)} ${r}`:`V${r}`}H${A}z`,e,f)},
-  end=57+q,g=16*v;
- return k.at(x,y,a,tube(-26,2,5,k.pale,99)+tube(-28,-22,8,k.pale,99)+tube(-3+p*.2,28+p,8.5,k.pale,99)+tube(22+p,end-8,12.5,k.c,99)+tube(end-9,end,16,k.pale,99)
-  +k.lit(oval(end*u,0,g+2.5,16),k.pale)+(g>1.5?P(oval(end*u,0,g*.72,11.5),k.line)+P(oval(end*u,0,g*.58,9.3),k.paper):''))};
+  end=57+q,g=16*v,f=1+[0,.25,.5][k.lv]*(1-(a>0?k.aimed(a):0)),eye=s=>k.lv?k.at(-26*u*(1-f),0,0,k.scale(f,s)):s; /* by level: bigger, and with a small finder on top; the eye end stays where it is */
+ const finder=k.lv<2||u<.4?'':k.at(6*u,-19,0,k.scale(.5,tube(-20,24,8.5,k.tint,99)+tube(20,44,13,k.pale,99)))+k.rod(`M${(16*u).toFixed(1)}-8V-17`,4,'lit');
+ return k.at(x,y,a,eye(finder+tube(-26,2,5,k.pale,99)+tube(-28,-22,8,k.pale,99)+tube(-3+p*.2,28+p,8.5,k.pale,99)+tube(22+p,end-8,12.5,k.c,99)+tube(end-9,end,16,k.pale,99)
+  +k.lit(oval(end*u,0,g+2.5,16),k.pale)+(g>1.5?P(oval(end*u,0,g*.72,11.5),k.line)+P(oval(end*u,0,g*.58,9.3),k.paper):'')))};
 
 /* 2: a stout lighthouse that never puts its telescope down for long */
 const light=(pose,t)=>{const k=kit(t,'watch'),{c,pale,tint,paper,box,line}=k,E=[11,-126,-42],EYE=[20,-153];
@@ -120,7 +123,7 @@ const wick=(pose,t)=>{const k=kit(t,'watch'),{c,pale,tint,paper,box,line}=k,E=[8
  const room=k.key(-23,-169,(m.run||0)/184*360+m.wind,1.05)+k.part(box(-27,-192,54,46,2),12,pale)+k.eye(-10,-170,10.5,look)+k.eye(15,-170,10.5,look)
   +k.part(box(-33,-149,66,10,2),10,pale)+k.part('M-34-190Q-11-199-5-228H5Q11-199 34-190z',[6,-228,-190])+aerial(k,0,-228,12);
  const spring=m.up>.5?k.rod(k.poly([...Array(7)].map((_,i)=>[i%2?11:-11,-136-(m.up+4)*i/6])),5,'lit'):'';
- return k.figure(m,tab,{under:k.at(m.shift,-m.hop,0,k.track(0,112,38,{run:m.run})),body:k.rot(m.sw,0,-138,spring)+tower+k.rot(m.sw,0,-138,m.nodAt(0,-142,k.at(0,-m.up,0,room))),prop:(x,y,a)=>k.at(x,y,a,lamp(k,0,-14,0,.95,m.yaw,true))})};
+ return k.figure(m,tab,{under:k.at(m.shift,-m.hop,0,k.track(0,112,38,{run:m.run})),body:k.rot(m.sw,0,-138,spring)+tower+k.rot(m.sw,0,-138,m.nodAt(0,-142,k.at(0,-m.up,0,room))),prop:(x,y,a)=>k.at(x,y,a,lamp(k,0,-14,0,.95,m.yaw,true,pose==='stuck'?0:1-m.stowed))})};
 
 CREW.watch=[{name:'Tower',say:'A lookout hut that rolls into place',draw:tower,rig:1,loop:{work:9000,antic:6200},antic:'The lamp runs wild; one tug and it stops'},{name:'Pylon',say:'Long legs, lamp in hand, dish on top',draw:pylon,rig:1,walks:['slim',33],loop:{work:8200,antic:6000},antic:'Frightened by its own light, then waves'},{name:'Beacon',say:'A stout lighthouse with a telescope',draw:light,rig:1,walks:['big',27],loop:{work:8600,antic:6200},antic:'Looks at you with an enormous eye'},{name:'Wick',say:'The first lookout, a tin lighthouse',draw:wick,rig:1,loop:{work:8600,antic:5600},antic:'Overwound: its head pops up on a spring'}];
 })();
