@@ -603,7 +603,7 @@ class PullRequest:
     head_branch: str | None = None
     base_sha: str | None = None         # newest commit on the target branch
     tested_base_sha: str | None = None  # target-branch commit it was last tested with
-    ticket_confirmed: bool = False
+    capacity_ticket: str | None = None  # ledger proof for capacity only (D-103)
     takes_out: bool = False             # takes its design back out of staging
     checks_cover: str | None = None     # "everything", or "part": only the side of the app it changes
 
@@ -751,7 +751,7 @@ def parse_snapshot(data):
             head_branch=_maybe(entry, "head_branch", _text, f"{where}.head_branch"),
             base_sha=_maybe(entry, "base_sha", _sha, f"{where}.base_sha"),
             tested_base_sha=_maybe(entry, "tested_base_sha", _sha, f"{where}.tested_base_sha"),
-            ticket_confirmed=bool(_maybe(entry, "ticket_confirmed", _switch, f"{where}.ticket_confirmed")),
+            capacity_ticket=_maybe(entry, "capacity_ticket", _text, f"{where}.capacity_ticket"),
             takes_out=bool(_maybe(entry, "takes_out", _switch, f"{where}.takes_out")),
             checks_cover=_maybe(entry, "checks_cover", _choice(CHECKS_COVER), f"{where}.checks_cover"),
         )
@@ -897,19 +897,20 @@ def _plan_reasons(profile, snapshot, agent, now, *, enforce_cap=True):
     return reasons
 
 
-def _capacity_reasons(profile, snapshot, ticket, matches):
+def _capacity_reasons(profile, snapshot, key):
     """One quick fix may start beyond both limits: the live app can't wait for ordinary work."""
     reasons = []
     builders, prs = snapshot.builders_without_pr, snapshot.open_prs
+    ticket = snapshot.tickets.get(key)
     quick_fix = bool(ticket and ticket.quick_fix)
-    confirmed = [pr for pr in matches if pr.ticket_confirmed]
+    confirmed = sum(pr.capacity_ticket == key for pr in snapshot.prs.values()) if key else 0
     if quick_fix and confirmed:
         return []  # D-053 keeps its existing emergency exception
 
     # D-103. A correction adds no open work, even after an emergency start.
     # Builders with an open PR are already outside the builder count.
     if builders is not None and prs is not None:
-        if prs and len(confirmed) == 1:
+        if prs and confirmed == 1:
             return []
         if builders and ticket and ticket.builder_workspace:
             return []
@@ -1064,14 +1065,14 @@ def evaluate_start(profile, snapshot, request, now):
     if role in LEVEL_ROLES and role != WORKER and request.ticket and ticket is None:
         reasons.append(f"There's no record of ticket {request.ticket} in the latest status reading")
     if role == WORKER:
-        matches = [pr for pr in snapshot.prs.values() if request.ticket and pr.ticket == request.ticket]
-        if wrapping_up and not matches:
+        fixing = request.ticket and any(pr.ticket == request.ticket for pr in snapshot.prs.values())
+        if wrapping_up and not fixing:
             reasons.append("The crew is wrapping up, so only a ticket with an open pull request may continue")
         if request.ticket:
             reasons += _round_reasons(profile, snapshot, request.ticket)
         else:       # its rules can't be checked
             reasons.append("Say which ticket this worker is for: add --ticket <KEY>")
-        reasons += _capacity_reasons(profile, snapshot, ticket, matches)
+        reasons += _capacity_reasons(profile, snapshot, request.ticket)
     return Decision(not reasons, tuple(reasons), details)
 
 

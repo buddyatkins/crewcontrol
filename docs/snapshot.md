@@ -122,7 +122,7 @@ For the others, missing or `null` is unknown. The collector lists every design i
 | `checks_cover` | `"everything"`, `"part"` or `null` | What the passing checks ran. `"part"` is one side of the app: enough into a feature branch only. Read from the words of the `crewcontrol/local-checks` status. Checks on GitHub always count as everything. `null`: they aren't passing, or the status doesn't say |
 | `base_sha` | Full commit SHA or `null` | Newest commit on the target branch now. Not GitHub's `baseRefOid`, which goes out of date |
 | `tested_base_sha` | Full commit SHA or `null` | Target-branch commit the change was last tested with: `base_sha` in the latest `PASS` verdict or `retested` ledger line for this head |
-| `ticket_confirmed` | Boolean | Only true proves ownership for capacity. A pull request in this repository needs a recorded link or agreement between its branch and named ticket. Forks and records with conflicting keys give no credit. A mere mention does not cancel independent proof. |
+| `capacity_ticket` | Ticket key or absent | For capacity only, the unique ticket the ledger links to this open pull request number. Until a number is recorded, the exact branch from the latest `ticket_started` may identify a single ticket. Titles, descriptions and workspace links never decide this. Forks and conflicting records give no credit. |
 | `ticket` | Text or `null` | Ticket key. Omit for feature, release and back-merge pull requests. |
 | `design` | Text or `null` | Design slug, the key into `designs`. Needed into staging and for quick fixes. |
 | `takes_out` | `true`/`false`; missing or `null` counts as `false` | It takes its cancelled design back out of staging |

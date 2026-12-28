@@ -319,7 +319,7 @@ class Capacity(PolicyCase):
         self.snapshot.update(open_prs=2, prs=[pr(verdict="FIX")])
         self.snapshot["tickets"]["T-1"]["review_rounds"] = 1
         self.assertRefused(self.start(ticket="T-1"), "Too much work is waiting")
-        self.snapshot["prs"][0]["ticket_confirmed"] = True
+        self.snapshot["prs"][0]["capacity_ticket"] = "T-1"
         self.assertAllowed(self.start(ticket="T-1"))
         self.snapshot["tickets"]["T-2"] = {"review_rounds": 0, "ci_attempts": 0}
         self.assertRefused(self.start(ticket="T-2"), "Too much work is waiting")

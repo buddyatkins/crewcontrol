@@ -775,9 +775,10 @@ def assemble(profile, readings, now):
             known[ticket] = known.get(ticket) or design
             if event["event"] == "ticket_started":
                 starts[ticket] = event
-            if number and ticket not in mains:
+            if number:
                 owners.setdefault(number, set()).add(ticket)
-                pr_ticket[number] = ticket
+                if ticket not in mains:
+                    pr_ticket[number] = ticket
         if number and design and event["event"] != "released":
             pr_design[number] = design
 
@@ -792,13 +793,15 @@ def assemble(profile, readings, now):
                 for_an_idea.add(number)
             else:
                 linked[number] = key
-                owners.setdefault(number, set()).add(key)
 
     designs = design_states(events or [])
     merged_prs = github["into_staging"] if github else None
     for slug, design in designs.items():        # a `dropped` line doesn't take the code out
         if design["cancelled"]:
             design["on_staging"] = in_staging(events, merged_prs, slug, branches)
+
+    # A ticket with a recorded PR number cannot also claim a place by branch.
+    numbered = set().union(*owners.values())
 
     # Pull requests
     prs, open_prs, open_tickets, open_branches, attempts = [], 0, set(), set(), {}
@@ -831,16 +834,17 @@ def assemble(profile, readings, now):
                                      "checks_cover")}
         entry |= {"ticket": ticket, "design": design, "verdict": None, "verdict_sha": None, "tested_base_sha": None,
                   "takes_out": bool(removed)}
-        if ticket:
-            # A title alone can help find a ticket, but cannot give it a place
-            # or hide a builder that holds one independently.
-            links = owners.get(pr["number"], set())
-            title, body = pr["title"] or "", pr.get("body") or ""
-            named = BRANCH_KEY.search(head or "") and (TITLE_KEY.match(title) or BODY_KEY.search(body))
-            if (":" not in (head or "") and (links or named)
-                    and links | ticket_keys(head, title, body) == {ticket}):
-                entry["ticket_confirmed"] = True
-                open_tickets.add(ticket)
+        # Capacity uses only the ledger. A conflicting number cannot fall
+        # back to a branch. Keep the ordinary review and merge lookup separate.
+        if not (route or whole_feature or removed) and ":" not in (head or ""):
+            keys = owners.get(pr["number"])
+            if keys is None:
+                keys = {key for key, start in starts.items() if head and start.get("branch") == head}
+                if keys & numbered:
+                    keys = set()
+            if len(keys) == 1 and keys.isdisjoint(mains):
+                entry["capacity_ticket"] = next(iter(keys))
+                open_tickets.update(keys)
         for event in events or []:
             if whole(event.get("pr")) != pr["number"]:
                 continue

@@ -212,6 +212,7 @@ class PullRequests(AssembleCase):
 
 class Builders(AssembleCase):
     started = event("ticket_started", ticket="T-1", kind="build", branch="owner/t-1", dispatch="d")
+    requested = event("review_requested", ticket="T-1", pr=7, head=A, round=1)
     live = {"dispatchId": "d", "resource": {"worktreeId": "r::/w/t-1"}}
     space = {"branch": "refs/heads/owner/t-1", "displayName": "t-1", "worktreeId": "r::/w/t-1"}
 
@@ -219,7 +220,7 @@ class Builders(AssembleCase):
         self.take(building=[self.space])
         self.assertEqual(self.snapshot["builders_without_pr"], 1)
         self.assertFalse(self.start("T-1").eligible)
-        self.take(building=[self.space], github=github(pr()))
+        self.take(building=[self.space], github=github(pr()), ledger=[self.requested])
         self.assertEqual(self.snapshot["builders_without_pr"], 0)
         self.take(building=[self.space], github=github(pr(open=False)))
         self.assertEqual(self.snapshot["builders_without_pr"], 1)
@@ -263,7 +264,7 @@ class Builders(AssembleCase):
         waiting = [pr(n, title=f"T-{n}: Work", head_branch=f"t-{n}") for n in range(10, 16)]
 
         def check(prs, **fields):
-            raw, _ = reader.assemble(loaded, readings(github=github(*prs), **fields), NOW)
+            raw, _ = reader.assemble(loaded, readings(github=github(*prs), ledger=[self.requested]) | fields, NOW)
             return cc.evaluate(loaded, cc.parse_snapshot(raw), cc.StartRequest("build", ticket="T-1"), NOW)
 
         self.assertFalse(check(waiting).eligible)
@@ -273,22 +274,50 @@ class Builders(AssembleCase):
         self.assertFalse(check([*waiting, pr(16, title="T-16: Work", head_branch="t-16")]).eligible)
         other_builders = [{"worktreeId": "r::/other"}, {"worktreeId": "r::/extra"}]
         self.assertTrue(check([pr(), *waiting], building=other_builders).eligible)
-        self.assertFalse(check([pr(head_branch="unknown"), *waiting], building=other_builders).eligible)
+        self.assertFalse(check([pr(), *waiting], building=other_builders, ledger=[]).eligible)
         self.assertFalse(check([pr(), *waiting[:5]], building=None).eligible)
-        self.assertFalse(check([pr(), pr(8), *waiting[:4]]).eligible)
-        self.assertFalse(check([pr(head_branch="t-2"), *waiting[:5]]).eligible)
-        self.assertFalse(check([pr(head_branch="unknown"), *waiting[:5]]).eligible)
+        self.assertFalse(check([pr(), pr(8), *waiting[:4]], ledger=[self.requested, self.requested | {"pr": 8}]).eligible)
+        self.assertFalse(check([pr(), *waiting[:5]], ledger=[]).eligible)
+        link = {"repoId": "r", "linkedPR": {"number": 7}, "linkedLinearIssue": "T-1"}
+        self.assertFalse(check([pr(), *waiting[:5]], ledger=[], workspaces=[link]).eligible)
         self.assertFalse(check([pr(head_branch="fork:team/t-1"), *waiting[:5]]).eligible)
         self.assertFalse(check([pr(open=False), *waiting]).eligible)
         self.assertTrue(check([pr(head_branch="unknown"), *waiting[:5]], ledger=[verdict("FIX")]).eligible)
         self.assertFalse(check([pr(), *waiting[:5]], ledger=[verdict(ticket="T-2"), verdict()]).eligible)
 
-    def test_multiple_keys_on_one_record_prove_no_place(self):
-        other = pr(8, title="T-3: Work", head_branch="t-3")
-        for fields in ({"title": "T-1 and T-2"}, {"head_branch": "t-1-t-2"}, {"body": "Ticket: T-1 and T-2"}):
+    def test_recorded_pr_number_survives_utf8_in_the_title_or_body(self):
+        for fields in ({"title": "T-1: Use UTF-8"}, {"body": "Ticket: T-1\nHandle UTF-8 input"}):
             with self.subTest(fields=fields):
-                self.take(github=github(pr(**fields), other), ledger=[verdict("FIX")])
-                self.assertFalse(self.start("T-1").eligible)
+                self.take(github=github(pr(**fields), pr(8, title="T-3", head_branch="t-3")), ledger=[self.requested])
+                self.assertTrue(self.start("T-1").eligible)
+
+    def test_recorded_pr_number_wins_over_other_tickets_in_the_text_and_branch(self):
+        other = event("tickets_created", tickets=["T-2"])
+        change = pr(title="T-2: Follow-up", body="Ticket: T-1\nSee also T-2", head_branch="t-2")
+        records = [other, self.started | {"ticket": "T-2", "branch": "t-2"}, self.requested]
+        self.take(github=github(change, pr(8, title="T-3", head_branch="t-3")), ledger=records)
+        self.assertTrue(self.start("T-1").eligible)
+        self.assertFalse(self.start("T-2").eligible)
+
+    def test_branch_fallback_cannot_cancel_an_existing_number_link(self):
+        self.take(github=github(pr(), pr(8, head_branch="owner/t-1")), ledger=[self.started, self.requested])
+        self.assertTrue(self.start("T-1").eligible)
+        self.assertIsNone(self.parsed.prs[8].capacity_ticket)
+
+    def test_only_a_unique_latest_recorded_branch_can_stand_in_for_a_missing_number(self):
+        hub = github(pr(head_branch="owner/t-1", title="T-2: Work", body="Ticket: T-2"), pr(8, title="T-3", head_branch="t-3"))
+        self.take(github=hub, ledger=[self.started])
+        self.assertTrue(self.start("T-1").eligible)
+        self.assertFalse(self.start("T-2").eligible)
+        for extra in (self.started | {"branch": "new"}, self.started | {"ticket": "T-2"},
+                      self.requested | {"ticket": "T-2"}):
+            self.take(github=hub, ledger=[self.started, extra])
+            self.assertFalse(self.start("T-1").eligible)
+        self.take(github=hub, ledger=[self.started, self.requested, self.requested | {"ticket": "T-2"}])
+        self.assertFalse(self.start("T-1").eligible)
+        self.assertFalse(self.start("T-2").eligible)
+
+    def test_multiple_keys_on_one_builder_record_prove_no_place(self):
         self.take(building=[self.space | {"displayName": "T-1 and T-2"}], ledger=[self.started], workers=[self.live])
         self.assertFalse(self.start("T-1").eligible)
         self.take(building=[self.space], ledger=[self.started | {"branch": "t-1-t-2"}], workers=[self.live])
@@ -302,7 +331,7 @@ class Builders(AssembleCase):
 
     def test_unrelated_title_does_not_cancel_an_independent_place(self):
         mention = pr(8, title="T-1: Mention", head_branch="other")
-        self.take(github=github(pr(), mention))
+        self.take(github=github(pr(), mention), ledger=[self.requested])
         self.assertTrue(self.start("T-1").eligible)
         self.take(github=github(mention, pr(9, title="T-3: Work", head_branch="t-3")),
                   ledger=[self.started], building=[self.space], workers=[self.live])
