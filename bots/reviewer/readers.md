@@ -4,6 +4,8 @@ Read one change for one subject, and report what you find with evidence.
 
 For the five read-only readers a Reviewer starts. Your subject is in your guide, in `<crewcontrol>/bots/reviewer/readers/`. Another worker, the judge, checks what you find and gives the one verdict.
 
+**Only for a D-102 brief.** Use the local copy and the context supplied by the Reviewer. Run `python3 <crewcontrol>/scripts/codex_worker.py <profile> <KEY>` before work, tests and handoff. On refusal or missing evidence stop and tell the Reviewer. Never use GitHub, credentials, Xcode, the seat or a simulator.
+
 ## Your brief
 
 It gives you the subject, the pull request, its full head SHA and target branch, the round, the ticket and plan links, the score, the full paths behind `<crewcontrol>` and `<project>`, and in later rounds the earlier blockers. If the workspace isn't on that commit, stop and say so.

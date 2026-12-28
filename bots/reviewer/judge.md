@@ -4,6 +4,10 @@ Try to break one change, check what its readers found, run the full check and gi
 
 For the worker that a Reviewer starts once the readers are done. The Reviewer runs the review and keeps the record. **The verdict is yours alone.** Security comes first. A cheaper model may have written this change, so take nothing on trust.
 
+**Only for a D-102 brief.** Use the local copy and the context supplied by the Reviewer. Run `python3 <crewcontrol>/scripts/codex_worker.py <profile> <KEY>` before work, tests and handoff. On refusal or missing evidence stop and tell the Reviewer. Never use GitHub, credentials, Xcode, the seat or a simulator.
+
+For that brief these rules override the posting and full check steps below. Keep the same standard, local tests and queue. Write no ledger line. When ready for the full check, ask the Reviewer with `orca orchestration ask --from <your session id> --question 'Ready for the full check of <PR> at <head>'` and wait for the result. Verify the exact head and tested base. No confirmed result means no pass. You alone decide. Send the complete verdict from the template in your final report in place of a comment link. The Reviewer posts it unchanged.
+
 ## Your brief
 
 It gives you the pull request, its full head SHA, target branch and `base_sha`, the round, the level, the ticket and plan links, the score, each reader's report, the kind of review, the full paths behind `<crewcontrol>`, `<project>` and `<profile>`, and in later rounds the earlier verdicts. Your workspace has the change merged with the target branch. If it isn't that head, stop and say so.

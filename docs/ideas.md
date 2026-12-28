@@ -57,6 +57,7 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 
 | # | Idea | Became |
 |---|---|---|
+| I-059 | Let independent Codex readers and a judge check Codex work when Claude reaches its plan limit | D-102 |
 | I-058 | Codex codes tickets that need no Xcode and Claude checks them | D-101, part of D-091 step 2 |
 | I-037 | Cheaper models for small tickets | D-091, step 1 accepted |
 | I-055 | A ticket's review runs only the side of the app it changes, and everything runs on the whole feature before staging | D-079 |

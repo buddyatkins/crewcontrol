@@ -5,12 +5,13 @@ import subprocess
 import sys
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 from tests.test_codex_workers import CREATED, NO, START
 from tests.test_xcode_codex import STARTER, ROOT
 from tests.test_xcode_fence import WithDoor
-from tests.test_snapshot import reader, readings, NOW, cc
+from tests.test_snapshot import reader, readings, NOW, cc, github, pr
 
 FENCE = ROOT / "xcode_turn/fence"
 GUARD = ROOT / "scripts/codex_worker.py"
@@ -46,9 +47,9 @@ class Handoff(WithDoor):
         (self.bin / "codex").write_text('#!/bin/bash\nexec "$@"\n')
         (self.bin / "codex").chmod(0o755)
 
-    def invoke(self, *args, cwd=None):
+    def invoke(self, *args, cwd=None, body=None):
         done = subprocess.run(args, cwd=cwd or self.app, env=self.variables, timeout=40,
-                              text=True, capture_output=True, stdin=subprocess.DEVNULL)
+                              text=True, capture_output=True, input=body, stdin=subprocess.DEVNULL if body is None else None)
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout.strip()
 
@@ -181,3 +182,62 @@ echo "$2"
         self.assertEqual(self.invoke(FENCE, *guard, "update", "--head", head, cwd=self.work), "edit")
         self.assertEqual(self.invoke(self.git, "rev-parse", "refs/heads/t-1", cwd=self.remote), head)
         self.assertFalse((self.home / "hook-ran").exists())
+
+    def test_independent_review_through_the_queue_and_claude_comment(self):
+        profile = self.ticket()[2]
+        profile.write_text(profile.read_text().replace("# codex_review_at_cap", "codex_review_at_cap"))
+        loaded = cc.load_profile(profile, xcode_lock=True)
+        self.worker(sys.executable, "-c", "open('double.py','w').write('def double(n): return n * 2')")
+        self.worker(self.git, "add", "double.py")
+        self.worker(self.git, "commit", "-qm", "Double")
+        head, base = (self.worker(self.git, "rev-parse", name) for name in ("HEAD", "develop"))
+        log, status = self.meta / "ledger.jsonl", self.meta / "snapshot.json"
+        version = dict(design="dark-mode", ticket="T-1", pr=7, head=head, round=1)
+
+        def record(kind, **fields):
+            return self.invoke(FENCE, sys.executable, ROOT / "scripts/ledger.py", "add", log,
+                               json.dumps(dict(version, event=kind, **fields)), "--profile", profile)
+
+        def refresh():
+            now = datetime.now(timezone.utc)
+            raw, _ = reader.assemble(loaded, readings(ledger=reader.read_ledger(log), usage={"claude": 80, "codex": 20},
+                usage_read_at=dict.fromkeys(cc.AGENTS, now.isoformat()),
+                github=github(pr(head_sha=head, base_sha=base, head_branch="t-1"))), now)
+            reader.save(raw, status)
+            return cc.parse_snapshot(raw)
+
+        record("review_requested")
+        refresh()
+        self.assertIn("Codex", record("review_started"))
+        for role in ("reader_correctness", "reader_tests", "judge"):
+            refresh()
+            decision = self.invoke(FENCE, sys.executable, ROOT / "crewcontrol.py", "check", profile, "review",
+                                   "--role", role, "--ticket", "T-1", "--snapshot", status)
+            self.assertIn("codex gpt-6.3-astra " + ("high" if role == "judge" else "medium"), decision)
+            work = self.crew / role
+            self.invoke(self.git, "worktree", "add", "--detach", work, head)
+            self.assertEqual(self.invoke(STARTER, self.git, "rev-parse", "HEAD", cwd=work), head)
+            self.assertIn("return n * 2", self.invoke(STARTER, self.git, "diff", base, head, cwd=work))
+
+        result = self.invoke(FENCE, sys.executable, ROOT / "scripts/heavy_run.py", profile, "--review", "--minutes", "180",
+                             "--", sys.executable, "-c", "from double import double; assert double(21)==42; print('passed')",
+                             cwd=work)
+        self.assertIn("passed", result)
+        body = f"## Verdict: PASS · T-1 · Round 1 of 2\n**Head:** `{head}` · **Tested with base at:** `{base}`\n"
+        gh = self.bin / "gh"
+        info = json.dumps(dict(state="OPEN", headRefOid=head, baseRefOid=base))
+        gh.write_text(f"""#!/bin/sh
+case "$*" in
+  "pr view 7 --repo acme/example-app --json state,headRefOid,baseRefOid") echo '{info}' ;;
+  "pr comment 7 --repo acme/example-app --body-file -") cat >"$HOME/comment"; echo "posted" ;;
+  *) exit 1 ;;
+esac
+""")
+        gh.chmod(0o755)
+        self.assertEqual(self.invoke(FENCE, sys.executable, ROOT / "scripts/post_verdict.py", profile, "T-1", "7", "1",
+                                     head, base, body=body), "posted")
+        self.assertEqual((self.home / "comment").read_text(), body)
+        record("verdict", verdict="PASS", base_sha=base, level="low")
+        self.assertEqual(reader.read_ledger(log)[-1]["provider"], "codex")
+        decision = cc.evaluate(loaded, refresh(), cc.MergeRequest(7))
+        self.assertTrue(decision.eligible, decision.reasons)

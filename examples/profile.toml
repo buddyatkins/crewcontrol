@@ -46,6 +46,8 @@ stall_minutes = 20      # minutes without progress before a step counts as stuck
 [models]
 # Optional, D-101. Read docs/codex.md before enabling this with the Xcode lock.
 # codex_without_xcode = true
+# With D-101 only, let independent Codex workers review at the Claude cap (D-102).
+# codex_review_at_cap = true
 product_owner = "claude claude-opus-5-6 medium"           # your one contact
 designer = "claude claude-opus-5-6 medium"
 architect = "claude claude-opus-5-6 high"

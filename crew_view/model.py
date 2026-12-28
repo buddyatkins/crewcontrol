@@ -686,6 +686,11 @@ def draw(readings, profile, now, midnight, memory):
     moving = {t["id"] for t in live}
 
     histories = ledger.coding_history(events)
+    checks = {}
+    for event in events:
+        if (event["event"] in ("review_started", "verdict") and event.get("provider") in cc.AGENTS
+                and isinstance(event.get("ticket"), str)):
+            checks.setdefault(event["ticket"], {})[event["provider"]] = None
 
     def ticket(row, slug):
         key, why_held = row["key"], None
@@ -700,7 +705,8 @@ def draw(readings, profile, now, midnight, memory):
                 why_held = f"Paused: {holds[by_ticket[key]['hold']].reason}"
         agents = dict.fromkeys(agent for agent in histories.get(key, ()) if agent)
         providers = " + ".join(cc.PROVIDER_NAMES[agent] for agent in agents)
-        return {"id": key, "title": title_of(key), "codedBy": providers, "done": key in done, "at": done.get(key),
+        checked = " + ".join(cc.PROVIDER_NAMES[agent] for agent in checks.get(key, {}))
+        return {"id": key, "title": title_of(key), "codedBy": providers, "checkedBy": checked, "done": key in done, "at": done.get(key),
                 "after": [k for k in row["after"] if k not in gone and k not in mains and k != key],
                 "url": linear.get(key, {}).get("url"), "held": why_held}
 

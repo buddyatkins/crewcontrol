@@ -32,7 +32,7 @@ def check_fence(publishing=False):
     if publishing:
         if cc.on_a_mac() and (codex_agents.seat_denied(os.getpid()) is not False or
                               cc.XCODE_LOCK.exists() and not codex_agents.fenced(os.getpid())):
-            raise cc.PolicyError("Only the Claude Builder publishes after the worker hands over")
+            raise cc.PolicyError("Only the Claude Builder or Reviewer publishes after the worker hands over")
         return
     if cc.XCODE_LOCK.exists():
         if any(name in os.environ for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",

@@ -2,6 +2,10 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-27 · Optional Codex review at the Claude limit (D-102)
+
+- [Opt in](docs/codex.md) for independent Codex readers and judge on Codex tickets without Xcode. The Claude Reviewer runs the full check and posts the verdict. Crew view shows who checked each ticket. Off by default.
+
 ## 2026-12-27 · Optional Codex coding (D-101)
 
 - [Switch one app on](docs/codex.md) to have Codex code tickets marked as needing no Xcode. Codex commits locally. The Claude Builder publishes over HTTPS. Claude checks the work and takes over if a ticket needs Xcode after all. Crew view shows who coded each ticket.

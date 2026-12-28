@@ -1686,7 +1686,7 @@ Not proven yet: all of it in real use, whether bots keep coding after "not now",
 Affects: `scripts/room.py`, `scripts/room_report.py`, `scripts/heavy_run.py`, `takeover/local_checks.py`, `xcode_turn/seat.py`, `turn.py`, `short_test.py`, `worker.md`, `judge.md`, the Project Manager's and the Builder's soul, `bots/release/set-up.md`, `takeover/crew.md`, `components/browser/rules.md`, AGENTS.md, runbook.md, policy.md, design.md, design.html. Extends D-027, D-077, D-092 and D-095.
 
 ### D-101 · Codex codes tickets that need no Xcode
-Accepted · 2026-12-27 · owner
+Extended by D-102 · accepted · 2026-12-27 · owner
 
 An app can opt into the [Codex coding rules](codex.md). The latest Architect mark on this ticket must say no. Anything else stays on the profile's Claude worker. A change of provider means a fresh worker, including on a fix. Claude plans and checks the work. Every start checks its own plan and both kinds of worker count against the same limits. The ledger records each provider and crew view shows them together.
 
@@ -1695,6 +1695,15 @@ Why. The owner wants to use the OpenAI plan for coding that can run beside scree
 Orca 1.4.324 uses a dedicated process for new chats with a custom command. Existing sessions can reattach. Keep the starter and quiet restart of D-083 and verify both kinds of chat. The lock and its check for shared processes stay on. A real rollout remains to be tried.
 
 Affects the profile, policy, snapshot, Builder, Architect, worker rules, ledger, crew view and Xcode fence and queue. From I-058. Extends D-083, D-087 and D-091. Changes D-011 only for apps that opt in.
+
+### D-102 · Independent Codex reviews at the Claude limit
+Accepted · 2026-12-27 · owner
+
+With D-101 an app may opt into [Codex review at the Claude limit](codex.md). The first start fixes the provider for the round. Only an up-to-date reading at the limit allows a new Codex round. Every reader and judge starts fresh on a different model from the writers. The Claude Reviewer handles GitHub and the queued full check. The judge alone decides. Claude checks whole features, mixed work and anything that might need the seat.
+
+Why. The owner wants reviews to continue when Claude reaches its plan limit. Switching providers between readers could split a review. Guessing from missing readings or using the writer's own model would weaken the checks.
+
+From I-059. Extends D-101. Affects the policy, Reviewer, ledger and crew view. Merge rules stay the same.
 
 ## Phase 0 test results
 

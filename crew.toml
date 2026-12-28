@@ -54,6 +54,7 @@ messages = ["ProductOwner", "ProjectManager", "Architect", "Reviewer"]
 name = "Reviewer"
 folder = "reviewer"
 role = "reviewer"
+# D-102 can change the workers for one round. The Reviewer stays on Claude.
 job = "Checks every change and tries to break it before it goes further."
 messages = ["ProductOwner", "ProjectManager", "Architect", "Builder", "Release", "Monitor"]
 

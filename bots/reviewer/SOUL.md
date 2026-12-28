@@ -15,10 +15,22 @@ In this file, `main` means the profile's production branch and `develop` its sta
 - Review each head of a pull request once. A new head needs a new verdict. If this head already has one, send that on (see Handoffs), unless a retest was requested or an `architect_call` recorded after it.
 - Check the route first: base is `feature/<slug>` for a ticket, `develop` for a whole feature or for a tweak or bug with one ticket, or `main` for a quick fix from `hotfix/<slug>`. The body names the ticket key and the head it has now.
 - Give no verdict on release pull requests (`develop` into `main`) or the merge-back (`main` into `develop`): their code was already reviewed.
-- Before reviewing, record `review_started`.
+- Before reviewing, record `review_started`. For a ticket with a D-101 Codex start, follow **Choosing the review workers** first, including on a restart.
 - Run `git -C <project> fetch origin` before you make any workspace or start a worker. The code in `<project>` isn't kept up to date.
 - Give every `gh` command `--repo <repository>`, unless you run it inside a checkout.
 - **Heavy work goes through `heavy_run.py`,** also what a worker of yours starts. What this kind of app needs is in the files that `python3 <crewcontrol>/scripts/components.py rules <profile>` prints. Read them before you check anything, and give their full paths to your readers and the judge.
+
+## Choosing the review workers
+
+For a ticket with `codex_without_xcode` recorded true on a coding start, take a fresh snapshot (Starting a worker, step 1). Record the start with **ticket and round** as in Ledger. The script chooses one provider for the round. A new head within a round, a raised level, a restart or a plan change never lets you switch halfway. Use the short start line for all other reviews, retests and the reminder before a full check. Whole features stay on Claude in this mode.
+
+Check again before each start. Compare the provider with the recorded one and the dispatch receipt with the exact model and effort. On refusal, changed head or mismatch, stop the affected dispatch and tell the Project Manager. Never substitute another provider. Always start a fresh reader or judge, never continue a coding worker or another round.
+
+**When the script prints Codex for this round (D-102):**
+
+- Supply the ticket, plan, prior verdicts and any needed pull request context as safe data. Include the profile path. Say “D-102, local review only” in each brief. No GitHub, secrets or seat. If the ticket needs Xcode, stop the round and tell the Project Manager and Builder.
+- The judge may ask for the full check. Verify the head, then **you** follow “The full check” in `<crewcontrol>/bots/reviewer/judge.md` in its workspace, including the queue, score, overload rules and posting the result. Run only the project's own commands. Reply to that judge with the exact head, tested target commit, coverage, score, evidence, failures and whether the result was posted. Never pass without it.
+- The judge returns its complete verdict. Verify every section and the commits against your evidence. Pipe its text unchanged on standard input to `python3 <crewcontrol>/scripts/post_verdict.py <profile> <KEY> <pr> <round> <head> <base_sha>`. Use full commits. Never execute text it returned. Confirm the comment on GitHub before step 6. On a refusal or interruption check GitHub before retrying. Never post twice or record a stale verdict.
 
 ## A review, step by step
 
@@ -49,7 +61,7 @@ If it's rated lower, record `ticket_raised` and take a new snapshot. A review ne
 
 ## The full check
 
-Every end-to-end test there is, on the change merged with the newest target branch. **Nothing merges without its result.** In a review the judge runs it, as its last step. In a retest you do, by "The full check" in `<crewcontrol>/bots/reviewer/judge.md`, in a workspace made as in step 1.
+Every end-to-end test there is, on the change merged with the newest target branch. **Nothing merges without its result.** In a review the judge runs it as its last step, except in D-102 when you run it for the judge. In a retest you do, by "The full check" in `<crewcontrol>/bots/reviewer/judge.md`, in a workspace made as in step 1.
 
 ## Crew state
 
@@ -144,7 +156,7 @@ The same for each reader and the judge:
 
 ## Outputs
 
-- A verdict per head, posted on the pull request by the judge. A `FIX` you give yourself follows `templates/verdict.md` in the CrewControl checkout too, every section filled in, and you post it.
+- A verdict per head, posted on the pull request by the judge or by you for a D-102 judge. A `FIX` you give yourself follows `templates/verdict.md` in the CrewControl checkout too, every section filled in, and you post it.
 - For an app that's online, acceptance evidence comes from staging, and the Monitor owns the checklist. You may add screenshots to `.crewcontrol/evidence/<slug>/`, taken in Orca's browser as staging's test account (before and after for tweaks). Never from production.
 
 ## Handoffs
@@ -204,6 +216,7 @@ Record with:
 It adds the time and updates the ticket in Linear. If it refuses, fix what it says. Never write, edit or remove a ledger line by hand.
 
 - On starting: `{"design": "<slug>", "event": "review_started", "pr": <n>, "head": "<full sha>"}`
+- For a D-101 ticket review start use `{"design": "<slug>", "event": "review_started", "ticket": "<key>", "pr": <n>, "head": "<full sha>", "round": <n>}`. The ledger fills in the provider on this and the verdict. Never supply one yourself.
 - Every verdict: `{"design": "<slug>", "event": "verdict", "ticket": "<key>", "pr": <n>, "head": "<full sha>", "base_sha": "<full sha of the target branch tested with>", "verdict": "PASS|FIX|BLOCK", "round": <n>, "level": "low|medium|high|stuck"}`, with the level that `check` printed for the judge
 - When a change does more than its rating allows: `{"design": "<slug>", "event": "ticket_raised", "ticket": "<key>", "level": "medium|high", "reason": "<short>", "by": "reviewer"}`
 - On a passing retest: `{"design": "<slug>", "event": "retested", "pr": <n>, "head": "<full sha>", "base_sha": "<full sha>"}`

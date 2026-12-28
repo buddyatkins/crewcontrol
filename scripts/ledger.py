@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -325,7 +326,8 @@ OPTIONAL = {
     "ticket_started": {"level": _one(*cc.LEVELS), "provider": _one(*cc.AGENTS), "codex_without_xcode": _switch},
     "ticket_marked": {"screen": _one("yes", "no"), "xcode": _one("yes", "no"), "for": _text},     # one of the first two
     "review_requested": {"integration": _switch, "retest": _switch}, "merged": {"merge_back": _switch},
-    "verdict": {"integration": _switch, "check_failed": _switch, "level": _one(*cc.LEVELS)},
+    "review_started": {"ticket": _key, "round": _number, "provider": _one(*cc.AGENTS)},
+    "verdict": {"provider": _one(*cc.AGENTS), "integration": _switch, "check_failed": _switch, "level": _one(*cc.LEVELS)},
     "released": {"backup": _maybe(_text)}, "rolled_back": {"incident": _maybe(_text)},
     "hotfix_released": {"incident": _maybe(_text)}, "policy_refused": {"ticket": _maybe(_key)},
 }
@@ -381,6 +383,10 @@ def checked(text):
     if kind in ("verdict", "review_requested") and event.get("ticket", "") is None \
             and event.get("integration") is not True:
         problems.append('ticket can only be null with "integration": true')
+    if kind in ("review_started", "verdict") and "provider" in event:
+        problems.append("the policy chooses the provider, leave it out")
+    if kind == "review_started" and ("round" in event) != ("ticket" in event):
+        problems.append("give the ticket and round together")
     if kind == "ticket_marked" and ("screen" in event) == ("xcode" in event):
         problems.append('give "screen", or "xcode" where the project facts ask for that mark, and not both')
     elif kind == "ticket_marked" and (mark_of(event) == "yes") != ("for" in event):
@@ -547,6 +553,82 @@ def coding_history(events):
             agent = event.get("provider")
             history.setdefault(event["ticket"], []).append(agent if agent in cc.AGENTS else None)
     return history
+
+
+def codex_checker(events, key):
+    """D-102. A level raised during review isn't the level the coder used. Exclude every writer."""
+    writers = set()
+    for e in events:
+        if e["event"] != "ticket_started" or e.get("ticket") != key:
+            continue
+        if (e.get("provider") != "codex" or e.get("codex_without_xcode") is not True
+                or e.get("level") not in cc.LEVELS or e.get("kind") == "setup"):
+            return None
+        writers.add(cc.CODEX_WORKERS[e["level"]].split()[1])
+    return next((model for model in cc.CODEX_CHECKERS if model not in writers), None) if writers else None
+
+
+def round_provider(events, number, head, round_no=None):
+    """A retry keeps its first provider, even for a new head in the same round.
+    Before D-102 the first start of a D-101 review always meant Claude."""
+    by_round, by_head, requested, legacy = {}, {}, {}, set()
+    for e in events:
+        if e.get("pr") != number or not isinstance(e.get("head"), str):
+            continue
+        sha = e["head"]
+        if e["event"] == "review_requested":
+            requested[sha] = e.get("round")
+        elif e["event"] == "review_started":
+            # Old starts and full-check reminders lack a round. Don't let a reminder
+            # overwrite an explicit choice, including after an Architect's call.
+            if "round" not in e and sha in by_head:
+                continue
+            turn = e.get("round", requested.get(sha))
+            if type(turn) is int:
+                by_head[sha] = by_round.setdefault(turn, e.get("provider", "claude"))
+            else:
+                legacy.add(sha)
+                by_head[sha] = "claude"
+    if round_no is None:
+        return by_head.get(head)
+    return by_round.get(round_no, "claude" if head in legacy else None)
+
+
+def bind_review(event, events, args):
+    """Choose under the ledger lock, using the same policy as every reader and judge."""
+    key, number, head, turn = (event[k] for k in ("ticket", "pr", "head", "round"))
+    pinned = round_provider(events, number, head, turn)
+    previous = next((e for e in reversed(events) if e["event"] == "review_started"
+                     and e.get("pr") == number and "round" in e), None)
+    if event["event"] == "verdict":
+        if previous:
+            if any(event[k] != previous.get(k) for k in ("ticket", "head", "round")):
+                raise LedgerError("The verdict must match the ticket, head and round that started")
+            event["provider"] = pinned
+        return
+    if previous and previous["round"] != turn:
+        if turn < previous["round"] or not any(e["event"] == "verdict" and e.get("pr") == number
+                and e.get("head") == previous["head"] and e.get("round") == previous["round"] for e in events):
+            raise LedgerError("Finish the current review round before starting another")
+    if not args.profile:
+        raise LedgerError("A ticket review needs --profile")
+    profile = cc.load_profile(args.profile)
+    if not profile.codex_review_at_cap and pinned != "codex":
+        event["provider"] = "claude"
+        return
+    status = cc.load_snapshot(args.ledger.with_name("snapshot.json"))
+    pr, ticket = status.prs.get(number), status.tickets.get(key)
+    if (not ticket or not pr or pr.ticket != key or pr.head_sha != head or ticket.design != event["design"]
+            or sum(p.ticket == key for p in status.prs.values()) != 1):
+        raise LedgerError("Take a fresh snapshot for the exact ticket and pull request head")
+    ticket = replace(ticket, review_provider=pinned, codex_checker=codex_checker(events, key),
+                     needs_xcode=seat_needs(events).get(key))
+    status = replace(status, tickets={key: ticket})
+    decision = cc.evaluate(profile, status, cc.StartRequest("review", cc.JUDGE, key, opening_review=True),
+                           datetime.now(timezone.utc))
+    if not decision.eligible:
+        raise LedgerError("Review refused. " + ". ".join(decision.reasons))
+    event["provider"] = decision.details["model"].split()[0]
 
 
 def seat_needs(events):
@@ -817,6 +899,8 @@ def add(args):
     event, before = checked(args.line), []
 
     def build(events):
+        if event["event"] in ("review_started", "verdict") and event.get("ticket"):
+            bind_review(event, events, args)
         if event["event"] == "ticket_done" and not Board(events).tickets.get(event["ticket"], {}).get("setup"):
             raise LedgerError(f"Not recorded, ticket_done: {event['ticket']} isn't a set-up ticket. "
                               "Any other ticket is finished by merging its pull request")
@@ -828,6 +912,8 @@ def add(args):
         return event
 
     event = append(args.ledger, build)
+    if event["event"] == "review_started" and event.get("provider"):
+        print("Review provider for this round is " + cc.PROVIDER_NAMES[event["provider"]])
     print(f"Recorded {event['event']}", flush=True)     # Linear can take a while, and the line is safe already
     if args.profile:
         try:

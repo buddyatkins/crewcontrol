@@ -68,6 +68,7 @@ CODEX_WORKERS = {
     "high": "codex gpt-6.3-astra high",
     "stuck": "codex gpt-6.3-astra high",
 }
+CODEX_CHECKERS = ("gpt-6.3-astra", "gpt-6.2-astra")
 CLAUDE_READER = "claude claude-sonnet-5-6 high"
 # The Reviewer's own workers: the judge gives the verdict (bots/reviewer/judge.md), and the read-only specialists each
 # have a guide in bots/reviewer/readers/.
@@ -165,7 +166,7 @@ PROFILE_KEYS = {
     "spend": {"plan_usage_cap_percent", "stale_after_seconds"},
     "limits": {"max_builders", "max_open_prs", "max_review_rounds", "max_ci_attempts",
                "max_heavy_runs", "stall_minutes"},
-    "models": set(DEFAULT_MODELS) | {*LEVELS, "with_xcode_lock", "codex_without_xcode"},
+    "models": set(DEFAULT_MODELS) | {*LEVELS, "with_xcode_lock", "codex_without_xcode", "codex_review_at_cap"},
     "models.with_xcode_lock": set(READERS),
     **{f"models.{level}": set(LEVEL_ROLES) for level in LEVELS},
     "merge": {"who_merges"},
@@ -266,6 +267,7 @@ class Profile:
     quality: Quality = field(default_factory=Quality)
     linear: Linear | None = None  # None: tickets aren't shown in Linear
     codex_without_xcode: bool = False
+    codex_review_at_cap: bool = False
 
     def builders(self):
         return {self.levels[level][WORKER].agent for level in LEVELS} | ({"codex"} if self.codex_without_xcode else set())
@@ -417,6 +419,9 @@ def parse_profile(data, xcode_lock=False):
     stand_ins = {role: parse_model(value, f"models.with_xcode_lock.{role}") for role, value in
                  _table(models_in.get("with_xcode_lock", {}), "models.with_xcode_lock").items()}
     split = _switch(models_in.get("codex_without_xcode", False), "models.codex_without_xcode")
+    fallback = _switch(models_in.get("codex_review_at_cap", False), "models.codex_review_at_cap")
+    if fallback and not split:
+        raise PolicyError("codex_review_at_cap needs codex_without_xcode")
     if split:
         if models["architect_critic"].agent == "codex":
             models["architect_critic"] = parse_model(CLAUDE_READER, "architect_critic")
@@ -540,6 +545,7 @@ def parse_profile(data, xcode_lock=False):
         models=models,
         levels=levels,
         codex_without_xcode=split,
+        codex_review_at_cap=fallback,
         who_merges=who,
         branches=branches,
         environments=environments,
@@ -578,6 +584,8 @@ class Ticket:
     needs_xcode: bool | None = None
     worker_provider: str | None = None
     coded_on_codex: bool = False
+    codex_checker: str | None = None
+    review_provider: str | None = None
     design: str | None = None
 
 
@@ -713,6 +721,8 @@ def parse_snapshot(data):
             needs_xcode=_maybe(entry, "needs_xcode", _switch, f"{where}.needs_xcode"),
             worker_provider=_maybe(entry, "worker_provider", _choice(AGENTS), f"{where}.worker_provider"),
             coded_on_codex=bool(_maybe(entry, "coded_on_codex", _switch, f"{where}.coded_on_codex")),
+            codex_checker=_maybe(entry, "codex_checker", _choice(CODEX_CHECKERS), f"{where}.codex_checker"),
+            review_provider=_maybe(entry, "review_provider", _choice(AGENTS), f"{where}.review_provider"),
             worker_level=_maybe(entry, "worker_level", _choice(LEVELS), f"{where}.worker_level"),
         )
 
@@ -798,6 +808,7 @@ class StartRequest:
     role: str | None = None  # defaults to the crew's main role
     ticket: str | None = None
     feature: str | None = None
+    opening_review: bool = False  # only while recording review_started under the ledger lock
 
 
 @dataclass(frozen=True)
@@ -973,7 +984,27 @@ def evaluate_start(profile, snapshot, request, now):
                 reviewed = group + [t for t in reviewed if t.design is None]
         if any(t.coded_on_codex for t in reviewed):
             model = claude_check(role, level)
+    review_errors = []
+    if role in (*READERS, JUDGE) and ticket and not request.feature:
+        # D-102. The first reader and the judge must see the same provider, even after a restart.
+        pinned = ticket.review_provider
+        independent = (profile.codex_without_xcode and ticket.coded_on_codex and ticket.worker_provider == "codex"
+                       and ticket.needs_xcode is False and ticket.codex_checker is not None)
+        choosing = profile.codex_review_at_cap and pinned is None and independent
+        if pinned == "codex" and not independent:
+            review_errors = ["The Codex review can no longer continue safely. Stop this round"]
+        elif choosing and not request.opening_review:
+            review_errors = ["Record review_started for this head and take a fresh snapshot before starting workers"]
+        elif pinned == "codex" or choosing:
+            used = snapshot.plan_usage_percent.get("claude")
+            if used is None or _plan_usage_late(snapshot.plan_usage_read_at.get("claude"), now):
+                review_errors = _plan_reasons(profile, snapshot, "claude", now)
+            elif pinned == "codex" or used >= profile.plan_usage_cap_percent["claude"]:
+                effort = "high" if role == JUDGE or level in ("high", "stuck") else "medium"
+                model = Model("codex", ticket.codex_checker, effort)
     details = {"project": profile.project, "crew": request.crew, "role": role, "model": str(model)}
+    if role in (*READERS, JUDGE) and ticket and model.agent == "codex" and ticket.coded_on_codex:
+        details.update(fresh_worker=True, note="Start a fresh Codex worker. The Claude Reviewer runs the full check and posts")
     if role in LEVEL_ROLES:
         details["level"] = level
     if role == WORKER and ticket and level != (ticket.worker_level or _rating(ticket)):
@@ -1011,7 +1042,7 @@ def evaluate_start(profile, snapshot, request, now):
     if wrapping_up and request.crew in NEW_WORK_CREWS:
         reasons.append("The crew is wrapping up, so nothing new starts")
     if not incident:
-        reasons += _plan_reasons(profile, snapshot, model.agent, now)
+        reasons += review_errors or _plan_reasons(profile, snapshot, model.agent, now)
     if ticket and ticket.reopened and role in (WORKER, "release") and not incident:
         reasons.append(f"Ticket {request.ticket} {CHANGING}")
     if role in LEVEL_ROLES and role != WORKER and request.ticket and ticket is None:

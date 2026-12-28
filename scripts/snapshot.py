@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol as cc  # noqa: E402
 import projects  # noqa: E402
-from ledger import HOLDS, Board, coding_history, failed_versions, seat_needs  # noqa: E402
+from ledger import HOLDS, Board, codex_checker, coding_history, failed_versions, round_provider, seat_needs  # noqa: E402
 
 TIMEOUT = 45                # seconds for one command
 STAGING_CONTEXT = "crewcontrol/staging-live-checks"     # set by templates/ci/deploy-staging.yml
@@ -845,6 +845,7 @@ def assemble(profile, readings, now):
     split_work = {e["ticket"] for e in events or [] if e["event"] == "ticket_started"
                   and e.get("provider") == "codex" and e.get("codex_without_xcode") is True
                   and isinstance(e.get("ticket"), str)}
+    reviews = {pr["ticket"]: round_provider(events or [], pr["number"], pr["head_sha"]) for pr in prs if pr["ticket"]}
     for key in known:
         tickets[key] = {
             "review_rounds": None if events is None else len(failed_versions(events, key)),
@@ -860,6 +861,8 @@ def assemble(profile, readings, now):
             "needs_xcode": needs.get(key),
             "worker_provider": history[key][-1] if key in history else None,
             "coded_on_codex": key in split_work,
+            "codex_checker": codex_checker(events, key) if key in split_work else None,
+            "review_provider": reviews.get(key),
             "reopened": key not in quick and bool(designs.get(known[key], NEW_DESIGN)["reopened"]),
         }
 

@@ -153,7 +153,7 @@ function showTip(ev){
   if(one){tip.hidden=false;tip.innerHTML=`<b>${esc(one.name)}</b><span>${esc(one.says)}</span>`;const r=ev.target.closest('.mini').getBoundingClientRect();tip.style.left=clamp(r.left+r.width/2-tip.offsetWidth/2,8,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=r.bottom+10+'px';return null}
   const t=ev.target.closest('.tok,.call,#pop')?null:stopUnder(ev); tip.hidden=!t; if(!t) return null;
   const w=t.after.filter(a=>!a.done), n=t.done?0:unlocks(t);
-  tip.innerHTML=`<b>${esc(t.title)}</b><span>${t.codedBy?'Code by '+esc(t.codedBy)+' · ':''}${t.done?'Finished':t.live?esc(t.health==='stale'?fare('stale',t.healthSince):t.stuck||M.stages[t.stage]+(FARE[t.health]?', '+fare(t.health,t.healthSince).toLowerCase():'')):t.wait?'Waiting for you':t.held?esc(t.held):w.length?'After '+esc(w[0].title):'Ready'}${n?', holds up '+n:''}</span>`;
+  tip.innerHTML=`<b>${esc(t.title)}</b><span>${t.codedBy?'Code by '+esc(t.codedBy)+' · ':''}${t.checkedBy?'Review by '+esc(t.checkedBy)+' · ':''}${t.done?'Finished':t.live?esc(t.health==='stale'?fare('stale',t.healthSince):t.stuck||M.stages[t.stage]+(FARE[t.health]?', '+fare(t.health,t.healthSince).toLowerCase():'')):t.wait?'Waiting for you':t.held?esc(t.held):w.length?'After '+esc(w[0].title):'Ready'}${n?', holds up '+n:''}</span>`;
   tip.style.left=clamp(ev.clientX-tip.offsetWidth/2,8,innerWidth-tip.offsetWidth-8)+'px'; tip.style.top=(ev.clientY-tip.offsetHeight-16)+'px'; return t;
 }
 stage.addEventListener('pointermove',e=>{if(e.pointerType!=='touch')showTip(e)}); stage.addEventListener('pointerleave',()=>tip.hidden=true);
