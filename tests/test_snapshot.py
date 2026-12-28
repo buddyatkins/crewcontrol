@@ -222,7 +222,7 @@ class Builders(AssembleCase):
         self.take(building=[self.space], github=github(pr(open=False)))
         self.assertEqual(self.snapshot["builders_without_pr"], 1)
 
-    def test_a_counted_builder_can_continue_but_never_make_a_seventh_place(self):
+    def test_a_counted_builder_can_continue_even_above_both_limits(self):
         profile = base_profile()
         profile["limits"].update(max_builders=1, max_open_prs=6)
         loaded = cc.parse_profile(profile)
@@ -238,7 +238,12 @@ class Builders(AssembleCase):
         self.assertTrue(check().eligible)
         self.assertTrue(check(prs=[]).eligible)    # max_builders alone
         self.assertFalse(check(key="T-2").eligible)
-        self.assertFalse(check(prs=waiting).eligible)
+        self.assertTrue(check(prs=waiting).eligible)
+        self.assertFalse(check(prs=waiting, key="T-2").eligible)
+        over = [self.space, {"worktreeId": "r::/extra"}]
+        self.assertTrue(check(building=over).eligible)
+        self.assertFalse(check(building=over, ledger=[]).eligible)
+        self.assertFalse(check(building=over, key="T-2").eligible)
         self.assertFalse(check(ledger=[]).eligible)   # a name alone is no proof
         self.assertFalse(check(work=self.space | {"linkedLinearIssue": "T-2"}).eligible)
         unnamed = {"worktreeId": "r::/unknown"}
@@ -262,7 +267,11 @@ class Builders(AssembleCase):
         self.assertFalse(check(waiting).eligible)
         self.assertTrue(check([pr(), *waiting[:5]]).eligible)
         self.assertTrue(check([pr(), *waiting[:4]], building=[{"worktreeId": "r::/other"}]).eligible)
-        self.assertFalse(check([pr(), *waiting]).eligible)
+        self.assertTrue(check([pr(), *waiting]).eligible)
+        self.assertFalse(check([*waiting, pr(16, title="T-16: Work", head_branch="t-16")]).eligible)
+        other_builders = [{"worktreeId": "r::/other"}, {"worktreeId": "r::/extra"}]
+        self.assertTrue(check([pr(), *waiting], building=other_builders).eligible)
+        self.assertFalse(check([pr(head_branch="unknown"), *waiting], building=other_builders).eligible)
         self.assertFalse(check([pr(), *waiting[:5]], building=None).eligible)
         self.assertFalse(check([pr(), pr(8), *waiting[:4]]).eligible)
         self.assertFalse(check([pr(head_branch="t-2"), *waiting[:5]]).eligible)

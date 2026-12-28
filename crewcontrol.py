@@ -905,18 +905,20 @@ def _capacity_reasons(profile, snapshot, ticket, matches):
     if quick_fix and matches:
         return []  # D-053 keeps its existing emergency exception
 
-    # D-103. Predict the counts after this start. A correction on an open PR
-    # adds no builder without a PR. Reuse at most one place, even for retries.
-    own_pr = bool(prs and len(matches) == 1 and matches[0].ticket_confirmed)
-    own_builder = bool(builders and not matches and ticket and ticket.builder_workspace and not quick_fix)
-    new_place = int(not (own_pr or own_builder))
+    # D-103. A correction adds no open work, even after an emergency start.
+    # Builders with an open PR are already outside the builder count.
+    if builders is not None and prs is not None:
+        if prs and len(matches) == 1 and matches[0].ticket_confirmed:
+            return []
+        if builders and not matches and ticket and ticket.builder_workspace and not quick_fix:
+            return []
     if builders is None:
         reasons.append("The number of builders at work is unknown")
-    elif builders + new_place > profile.max_builders + quick_fix:
+    elif builders >= profile.max_builders + quick_fix:
         reasons.append(f"All builder slots are in use ({builders} of {profile.max_builders})")
     if prs is None:
         reasons.append("The number of finished pieces waiting for review or merge is unknown")
-    elif not quick_fix and builders is not None and prs + builders + new_place > profile.max_open_prs:
+    elif not quick_fix and builders is not None and prs + builders >= profile.max_open_prs:
         reasons.append(f"Too much work is waiting for review or merge ({prs} waiting plus "
                        f"{builders} being built, limit {profile.max_open_prs})")
     return reasons

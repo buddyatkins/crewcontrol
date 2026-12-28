@@ -1708,9 +1708,9 @@ From I-059. Extends D-101. Affects the policy, Reviewer, ledger and crew view. M
 ### D-103 · A correction uses the ticket's existing place
 Accepted · 2026-12-28 · owner
 
-When the records identify one running builder or open pull request for the ticket, a follow-up uses that place. Check both limits on the resulting counts. Missing or conflicting evidence gives no credit. The emergency exception in D-053 stays as it was.
+A ticket with one confirmed open pull request or its own counted running builder may continue even when the crew is over either limit. Builders with open pull requests already sit outside the builder count. A new ordinary ticket waits at either limit. Unknown counts or conflicting evidence give no exemption. The emergency exception in D-053 stays as it was.
 
-Why. Counting a running builder twice can leave a full crew unable to finish. Skipping the limits altogether for a ticket with a pull request can let work continue even when the crew is already over capacity.
+Why. An emergency quick fix can put the crew over capacity. A correction adds no open work and lets the crew finish a ticket to free up a place.
 
 From I-060. Affects the snapshot and the policy for starting build workers.
 

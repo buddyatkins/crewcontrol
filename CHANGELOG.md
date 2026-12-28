@@ -4,7 +4,7 @@ Newest first. Each entry names the decisions it applies.
 
 ## 2026-12-28 · Corrections at capacity (D-103)
 
-- A follow-up can use the place its ticket already holds. Both limits still apply when the crew is full.
+- A follow-up can use its ticket’s verified place even when an emergency quick fix has put the crew over capacity. New ordinary tickets still wait.
 
 ## 2026-12-27 · Optional Codex review at the Claude limit (D-102)
 
