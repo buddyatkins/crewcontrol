@@ -36,7 +36,6 @@ TIMEOUT = 45                # seconds for one command
 STAGING_CONTEXT = "crewcontrol/staging-live-checks"     # set by templates/ci/deploy-staging.yml
 KEY = r"[A-Z][A-Z0-9]*-\d+"
 ANY_CASE = r"[A-Za-z][A-Za-z0-9]*-\d+"
-MENTION = re.compile(rf"(?<![A-Za-z0-9]){ANY_CASE}(?![A-Za-z0-9])")
 BODY_KEY = re.compile(rf"^\W*ticket:\W*(?:https?://\S*?/issue/)?({ANY_CASE})\b", re.IGNORECASE | re.MULTILINE)
 TITLE_KEY = re.compile(rf"\W*({KEY})\b")
 BRANCH_KEY = re.compile(rf"(?:^|/)({ANY_CASE})(?=-|$)")
@@ -178,7 +177,7 @@ def worker_place(worker):
             or (worker.get("resource") or {}).get("worktreeId"))
 
 
-def builder_workspaces(workspaces, workers, project, agents):
+def builder_workspaces(workspaces, workers, project, agents, ledger=()):
     """The project's workspaces where a builder is at work now, one entry each."""
     agents = {agents} if isinstance(agents, str) else agents
     main = [w for w in workspaces if w.get("isMainWorktree") and w.get("path")
@@ -187,19 +186,22 @@ def builder_workspaces(workspaces, workers, project, agents):
         raise SourceError(f"Orca doesn't know the project folder {project}")
     repo = main[0].get("repoId")
     by_id = {w.get("worktreeId"): w for w in workspaces}
+    recorded = {e["dispatch"] for e in ledger or () if e.get("event") == "ticket_started"
+                and isinstance(e.get("dispatch"), str) and e["dispatch"].strip()}
     building = {}
     for worker in workers:
-        runs_on = ((worker.get("projection") or {}).get("provider") or {}).get("id")
         place = worker_place(worker)
         workspace = by_id.get(place)
-        names = (str(place).split("/")[-1], (workspace or {}).get("displayName"))
-        if any(READERS.fullmatch(name or "") for name in names):
-            continue        # in a project that uses Claude alone it runs on the same one
-        # A profile edit changes future assignments. A live worker in the Builder's ticket
-        # workspace still counts until it stops, including during a provider handoff.
-        if (runs_on and runs_on not in agents and (workspace or {}).get("bot") != "Builder"
-                and not any(re.fullmatch(KEY, (n or "").split("::")[-1], re.I) for n in names)):
-            continue
+        # Only infer a worker's role while its start is missing. A recorded
+        # builder stays counted through a workspace rename or provider change.
+        if worker.get("dispatchId") not in recorded:
+            runs_on = ((worker.get("projection") or {}).get("provider") or {}).get("id")
+            names = (str(place).split("/")[-1], (workspace or {}).get("displayName"))
+            if any(READERS.fullmatch(name or "") for name in names):
+                continue
+            if (runs_on and runs_on not in agents and (workspace or {}).get("bot") != "Builder"
+                    and not any(re.fullmatch(KEY, (n or "").split("::")[-1], re.I) for n in names)):
+                continue
         if workspace is None:
             # Another computer's workspace, or one just made. Its id starts with the project's.
             if place and str(place).split("::")[0] == repo:
@@ -727,11 +729,6 @@ def staging_state(github, events):
     return {"sha": sha, "live_checks": checks or said}
 
 
-def ticket_keys(*texts):
-    """All the keys on a record, including a second one in the same field."""
-    return {key.upper() for text in texts for key in MENTION.findall(text or "")}
-
-
 def find_ticket(texts, known, title="", body=""):
     """The ticket a pull request or workspace belongs to."""
     match = BODY_KEY.search(body or "") or TITLE_KEY.match(title or "")
@@ -765,7 +762,7 @@ def assemble(profile, readings, now):
     mains = set(Board(e for e in events or () if e["event"] == "tickets_created").mains)
     known = dict(planned)
     pr_ticket, pr_design = {}, {}
-    owners, starts = {}, {}
+    owners, starts, dispatches = {}, {}, {}
     for event in events or []:
         ticket, number = event.get("ticket"), whole(event.get("pr"))
         design = event.get("design") if isinstance(event.get("design"), str) else None
@@ -775,6 +772,9 @@ def assemble(profile, readings, now):
             known[ticket] = known.get(ticket) or design
             if event["event"] == "ticket_started":
                 starts[ticket] = event
+                dispatch = event.get("dispatch")
+                if isinstance(dispatch, str) and dispatch.strip():
+                    dispatches.setdefault(dispatch, set()).add(ticket)
             if number:
                 owners.setdefault(number, set()).add(ticket)
                 if ticket not in mains:
@@ -804,7 +804,7 @@ def assemble(profile, readings, now):
     numbered = set().union(*owners.values())
 
     # Pull requests
-    prs, open_prs, open_tickets, open_branches, attempts = [], 0, set(), set(), {}
+    prs, open_prs, open_tickets, attempts = [], 0, set(), {}
     for pr in (github or {}).get("prs", ()):
         base, head = pr["base"], pr["head_branch"]
         route = {base, head} == {branches.production, branches.staging}
@@ -829,7 +829,6 @@ def assemble(profile, readings, now):
             known[ticket] = design
         if not (route or whole_feature or removed):
             open_prs += 1
-        open_branches.add(head)
         entry = {key: pr[key] for key in ("number", "title", "base", "base_sha", "head_branch", "head_sha", "checks",
                                      "checks_cover")}
         entry |= {"ticket": ticket, "design": design, "verdict": None, "verdict_sha": None, "tested_base_sha": None,
@@ -945,25 +944,25 @@ def assemble(profile, readings, now):
     builders = None
     if readings["building"] is not None and github is not None:
         builders = 0
-        live = {w["dispatchId"]: worker_place(w) for w in readings.get("workers") or [] if w.get("dispatchId")}
+        # Only a unique, latest dispatch can connect a running builder to a
+        # ticket. Use that same proof to avoid counting its open PR twice.
+        by_workspace = {}
+        for worker in readings.get("workers") or ():
+            dispatch, place = worker.get("dispatchId"), worker_place(worker)
+            keys = dispatches.get(dispatch, set())
+            if place and len(keys) == 1:
+                key = next(iter(keys))
+                if starts[key].get("dispatch") == dispatch:
+                    by_workspace.setdefault(place, set()).add(key)
         for workspace in readings["building"]:
-            branch = (workspace.get("branch") or "").removeprefix("refs/heads/")
-            names = [branch, workspace.get("displayName"), str(workspace.get("worktreeId")).split("/")[-1]]
-            ticket = workspace.get("linkedLinearIssue") or find_ticket(names, known)
-            number = (workspace.get("linkedPR") or {}).get("number")
-            if ticket in open_tickets or branch in open_branches or any(pr["number"] == number for pr in prs):
+            place = workspace.get("worktreeId")
+            keys = by_workspace.get(place, set())
+            key = next(iter(keys)) if len(keys) == 1 else None
+            if key in open_tickets:
                 continue
             builders += 1
-            # A branch or linked issue can outlive its worker. Only the latest
-            # dispatch for this ticket in this counted workspace proves a place.
-            place = workspace.get("worktreeId")
-            owners_here = {key for key, start in starts.items()
-                           if place and isinstance(start.get("dispatch"), str) and live.get(start["dispatch"]) == place}
-            if len(owners_here) == 1:
-                key = next(iter(owners_here))
-                named = ticket_keys(*names, workspace.get("linkedLinearIssue"), starts[key].get("branch"))
-                if key in tickets and named <= owners_here:
-                    tickets[key]["builder_workspace"] = place
+            if key in tickets:
+                tickets[key]["builder_workspace"] = place
 
     snapshot = {
         "taken_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -1022,7 +1021,7 @@ def collect(profile, ledger, now=None):
         if readings["workers"] is not None:
             try:
                 readings["building"] = builder_workspaces(readings["workspaces"], readings["workers"], project,
-                                                          profile.builders())
+                                                          profile.builders(), readings["ledger"])
             except SourceError as error:
                 problems.append(str(error))
     snapshot, more = assemble(profile, readings, now)

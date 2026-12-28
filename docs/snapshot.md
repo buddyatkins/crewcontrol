@@ -32,7 +32,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | A bug (`bug_accepted`, then `tickets_created`) | Treated like any design. The policy never asks for a design or plan approval, only the final one |
 | A verdict with a bad result or a short SHA | That pull request's verdict is unknown |
 | Which ticket a pull request belongs to | The ledger, then the linked Orca workspace, then a `Ticket:` line in its description, then a key at the start of its title, then its branch |
-| Which workers are builders | Unfinished workers in the project's workspaces, on the builders' agent, except in the main folder and workspaces that belong to another bot. One that can't be matched to a ticket still counts |
+| Which workers are builders | Unfinished workers in the project's workspaces, except in the main folder and workspaces that belong to another bot. A recorded builder dispatch still counts after a provider change or workspace rename. For workers without a recorded start, the agent and workspace help distinguish builders from readers. An unmatched builder still counts |
 | Automated checks | Required checks decide. If the repository has none marked required, every check counts. No checks at all is unknown. A cancelled check counts as failing on the current version, so nothing merges, but not as a failed attempt: a newer push cancels the checks before it |
 | A failed retest: a `FIX` or `BLOCK` on a version that already had a `PASS` | The pass no longer counts, but it isn't a review round |
 | A release merged into production, not recorded as `released` yet | Its approved designs are `shipping`, so the staging slot is free. A quick fix's merge doesn't count |
@@ -59,7 +59,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | `spend_usd` | Decimal string (preferred) or number, ≥ 0, or `null` | Codeburn, Mac-wide, this month | Shown to the owner. No decision uses it |
 | `plan_usage_percent` | Object: `claude`, `codex` → number or `null` | `orca account list --json` → `result.rateLimits.<provider>`: the fullest of the session, weekly and monthly windows. Older than 11 minutes is unknown, whatever `stale_after_seconds` says (D-096). Fable's own weekly window isn't included | Plan usage cap for the provider of the role being started |
 | `plan_usage_read_at` | Object: `claude`, `codex` → ISO 8601 time or `null` | The same answer: `updatedAt`, when Orca read that figure | The figure's own age, judged at the decision. Over 11 minutes, or without a time, refuses the start |
-| `builders_without_pr` | Whole number ≥ 0, or `null` | `orca orchestration worker-list --json`, for this project's builders, minus those whose ticket or branch has an open pull request | `max_builders`, `max_open_prs` |
+| `builders_without_pr` | Whole number ≥ 0, or `null` | `orca orchestration worker-list --json`, for this project's builders, minus those whose recorded dispatch and open pull request belong to the same ticket | `max_builders`, `max_open_prs` |
 | `open_prs` | Whole number ≥ 0, or `null` | `gh api graphql`, counting only builder pull requests: tickets, tweaks and quick fixes. Feature-into-staging, release and merge-back pull requests don't count. | `max_open_prs` |
 | `designs` | Object: design slug → design (below) | Ledger, GitHub | Staging slot, releases, quick fixes |
 | `staging` | Object (below), or missing | `develop` and its `crewcontrol/staging-live-checks` status on GitHub, plus `live_checks` and `rolled_back` in the ledger | Releases |
@@ -76,7 +76,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | `rating` | `"low"`, `"medium"`, `"high"`; missing or `null` counts as `"high"` | How hard the Architect says it is (`levels` in `tickets_created`), or what `ticket_raised` made of it. Picks the models |
 | `design` | Slug or `null` | Which tickets belong to a whole feature check with `--feature` |
 | `needs_xcode` | Boolean or `null` | Only false selects Codex in an app with D-101 enabled. The current Architect mark after ticket creation decides. |
-| `builder_workspace` | Text or absent | The workspace counted in `builders_without_pr` where the ticket’s latest recorded dispatch is running. A reused branch, name or linked issue alone gives no credit. Conflicting ticket keys give none. |
+| `builder_workspace` | Text or absent | The workspace counted in `builders_without_pr` where the ticket’s latest recorded dispatch is running. A dispatch recorded for two tickets proves neither. Branch names, workspace names and linked issues cannot change the match. |
 | `worker_provider` | `claude`, `codex` or `null` | Provider on the latest coding dispatch in `ticket_started`. A changed provider needs a fresh worker. |
 | `coded_on_codex` | Boolean | A Codex dispatch recorded with `codex_without_xcode = true` keeps checks on Claude after a handoff or undo, except for a round already assigned under D-102. Projects choosing their own Codex worker without this option retain their readers. |
 | `codex_checker` | Model name or `null` | A model different from all D-101 writers, from the levels of their dispatches. Unknown or mixed coding history rules out fallback. |

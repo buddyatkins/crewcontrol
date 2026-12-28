@@ -1710,7 +1710,9 @@ Accepted · 2026-12-28 · owner
 
 A ticket with one confirmed open pull request or its own counted running builder may continue even when the crew is over either limit. Builders with open pull requests already sit outside the builder count. A new ordinary ticket waits at either limit. The emergency exception in D-053 stays as it was, and a quick fix can continue in its extra place.
 
-For a builder, the ticket's latest recorded dispatch must still be running in the counted workspace. For an open pull request, the ledger must link its number to exactly one ticket. Only before a number is recorded may the exact branch from the ticket's latest start prove ownership. Conflicting links and forks prove nothing. The title and description have no say, even when they mention another ticket. Unknown counts give no new exemption.
+For a builder, the ticket's latest recorded dispatch must still be running in the counted workspace. A dispatch recorded for two tickets proves neither. Branch and workspace names cannot give or take away a builder's place. Count the builder and an open pull request just once when both belong to the same ticket.
+
+For an open pull request, the ledger must link its number to exactly one ticket. Only before a number is recorded may the exact branch from the ticket's latest start prove ownership. Conflicting links and forks prove nothing. The title and description have no say, even when they mention another ticket. Unknown counts give no new exemption.
 
 Why. An emergency quick fix can put the crew over capacity. A correction adds no open work and lets the crew finish a ticket to free up a place.
 

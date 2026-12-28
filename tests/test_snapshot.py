@@ -220,7 +220,7 @@ class Builders(AssembleCase):
         self.take(building=[self.space])
         self.assertEqual(self.snapshot["builders_without_pr"], 1)
         self.assertFalse(self.start("T-1").eligible)
-        self.take(building=[self.space], github=github(pr()), ledger=[self.requested])
+        self.take(building=[self.space], github=github(pr()), ledger=[self.started, self.requested], workers=[self.live])
         self.assertEqual(self.snapshot["builders_without_pr"], 0)
         self.take(building=[self.space], github=github(pr(open=False)))
         self.assertEqual(self.snapshot["builders_without_pr"], 1)
@@ -248,7 +248,7 @@ class Builders(AssembleCase):
         self.assertFalse(check(building=over, ledger=[]).eligible)
         self.assertFalse(check(building=over, key="T-2").eligible)
         self.assertFalse(check(ledger=[]).eligible)   # a name alone is no proof
-        self.assertFalse(check(work=self.space | {"linkedLinearIssue": "T-2"}).eligible)
+        self.assertTrue(check(work=self.space | {"linkedLinearIssue": "T-2"}).eligible)
         unnamed = {"worktreeId": "r::/unknown"}
         self.assertFalse(check(work=unnamed).eligible)
         self.assertTrue(check(work=unnamed, workers=[{"dispatchId": "d", "resource": unnamed}]).eligible)
@@ -317,11 +317,37 @@ class Builders(AssembleCase):
         self.assertFalse(self.start("T-1").eligible)
         self.assertFalse(self.start("T-2").eligible)
 
-    def test_multiple_keys_on_one_builder_record_prove_no_place(self):
-        self.take(building=[self.space | {"displayName": "T-1 and T-2"}], ledger=[self.started], workers=[self.live])
-        self.assertFalse(self.start("T-1").eligible)
-        self.take(building=[self.space], ledger=[self.started | {"branch": "t-1-t-2"}], workers=[self.live])
-        self.assertFalse(self.start("T-1").eligible)
+    def test_running_dispatch_survives_utf8_and_other_keys_in_names(self):
+        for branch, name in (("t-1-fix-utf-8", "T-1"), ("owner/t-1", "T-1 and T-2")):
+            with self.subTest(branch=branch, name=name):
+                work = self.space | {"branch": "refs/heads/" + branch, "displayName": name}
+                self.take(building=[work], ledger=[self.started | {"branch": branch}], workers=[self.live])
+                self.assertTrue(self.start("T-1").eligible)
+
+    def test_a_dispatch_recorded_for_two_tickets_proves_neither(self):
+        records = [self.started, self.started | {"ticket": "T-2"}]
+        for ledger in (records, [*records, records[1] | {"dispatch": "new"}]):
+            self.take(building=[self.space], ledger=ledger, workers=[self.live])
+            self.assertFalse(self.start("T-1").eligible)
+            self.assertFalse(self.start("T-2").eligible)
+
+    def test_another_tickets_open_branch_cannot_hide_a_builder(self):
+        work = self.space | {"branch": "refs/heads/t-2", "displayName": "T-2"}
+        self.take(building=[work], workers=[self.live], github=github(pr(head_branch="t-2")),
+                  ledger=[self.started, self.requested | {"ticket": "T-2"}])
+        self.assertEqual(self.snapshot["builders_without_pr"], 1)
+        self.assertTrue(self.start("T-1").eligible)
+
+    def test_a_reader_name_cannot_hide_a_recorded_builder(self):
+        project = Path.cwd().resolve()
+        main = {"repoId": "r", "isMainWorktree": True, "path": str(project)}
+        work = self.space | {"repoId": "r", "displayName": "review-7-tests"}
+        found = reader.builder_workspaces([main, work], [self.live], project, "claude", [self.started])
+        self.assertEqual(found, [work])
+
+    def test_a_matching_branch_without_a_dispatch_cannot_remove_a_builder_from_the_count(self):
+        self.take(building=[self.space], github=github(pr(head_branch="owner/t-1")), ledger=[self.requested])
+        self.assertEqual(self.snapshot["builders_without_pr"], 1)
 
     def test_branch_and_issue_cannot_replace_the_latest_dispatch(self):
         work = self.space | {"linkedLinearIssue": "T-1"}
