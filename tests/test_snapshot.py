@@ -211,6 +211,8 @@ class PullRequests(AssembleCase):
 
 
 class Builders(AssembleCase):
+    started = event("ticket_started", ticket="T-1", kind="build", branch="owner/t-1", dispatch="d")
+    live = {"dispatchId": "d", "resource": {"worktreeId": "r::/w/t-1"}}
     space = {"branch": "refs/heads/owner/t-1", "displayName": "t-1", "worktreeId": "r::/w/t-1"}
 
     def test_counts_until_the_pull_request_opens(self):
@@ -226,12 +228,12 @@ class Builders(AssembleCase):
         profile = base_profile()
         profile["limits"].update(max_builders=1, max_open_prs=6)
         loaded = cc.parse_profile(profile)
-        start = event("ticket_started", ticket="T-1", kind="build", branch="owner/t-1", dispatch="d")
+        start = self.started
         waiting = [pr(n, title=f"T-{n}: Work", head_branch=f"t-{n}") for n in range(10, 16)]
 
         def check(*, work=None, prs=waiting[:5], key="T-1", **fields):
-            data = readings(ledger=[start], building=[self.space if work is None else work], github=github(*prs),
-                            plans=({"T-1": "dark-mode", "T-2": "dark-mode"}, {"dark-mode"}))
+            data = readings(ledger=[start], workers=[self.live], building=[self.space if work is None else work],
+                            github=github(*prs), plans=({"T-1": "dark-mode", "T-2": "dark-mode"}, {"dark-mode"}))
             raw, _ = reader.assemble(loaded, data | fields, NOW)
             return cc.evaluate(loaded, cc.parse_snapshot(raw), cc.StartRequest("build", ticket=key), NOW)
 
@@ -250,7 +252,7 @@ class Builders(AssembleCase):
         self.assertFalse(check(work=unnamed).eligible)
         self.assertTrue(check(work=unnamed, workers=[{"dispatchId": "d", "resource": unnamed}]).eligible)
         self.assertFalse(check(work=unnamed, workers=[{"dispatchId": "old", "resource": unnamed}]).eligible)
-        self.assertTrue(check(work=unnamed | {"linkedLinearIssue": "T-1"}, ledger=[]).eligible)
+        self.assertFalse(check(work=unnamed | {"linkedLinearIssue": "T-1"}, ledger=[]).eligible)
         self.assertFalse(check(usage={"claude": 100}).eligible)
         self.assertFalse(check(ledger=[start, event("crew_state", state="wrapping_up")]).eligible)
 
@@ -280,6 +282,38 @@ class Builders(AssembleCase):
         self.assertFalse(check([pr(open=False), *waiting]).eligible)
         self.assertTrue(check([pr(head_branch="unknown"), *waiting[:5]], ledger=[verdict("FIX")]).eligible)
         self.assertFalse(check([pr(), *waiting[:5]], ledger=[verdict(ticket="T-2"), verdict()]).eligible)
+
+    def test_multiple_keys_on_one_record_prove_no_place(self):
+        other = pr(8, title="T-3: Work", head_branch="t-3")
+        for fields in ({"title": "T-1 and T-2"}, {"head_branch": "t-1-t-2"}, {"body": "Ticket: T-1 and T-2"}):
+            with self.subTest(fields=fields):
+                self.take(github=github(pr(**fields), other), ledger=[verdict("FIX")])
+                self.assertFalse(self.start("T-1").eligible)
+        self.take(building=[self.space | {"displayName": "T-1 and T-2"}], ledger=[self.started], workers=[self.live])
+        self.assertFalse(self.start("T-1").eligible)
+        self.take(building=[self.space], ledger=[self.started | {"branch": "t-1-t-2"}], workers=[self.live])
+        self.assertFalse(self.start("T-1").eligible)
+
+    def test_branch_and_issue_cannot_replace_the_latest_dispatch(self):
+        work = self.space | {"linkedLinearIssue": "T-1"}
+        for workers in ([], [self.live], [self.live | {"dispatchId": "other"}]):
+            self.take(ledger=[self.started, self.started | {"dispatch": "new"}], building=[work], workers=workers)
+            self.assertFalse(self.start("T-1").eligible)
+
+    def test_unrelated_title_does_not_cancel_an_independent_place(self):
+        mention = pr(8, title="T-1: Mention", head_branch="other")
+        self.take(github=github(pr(), mention))
+        self.assertTrue(self.start("T-1").eligible)
+        self.take(github=github(mention, pr(9, title="T-3: Work", head_branch="t-3")),
+                  ledger=[self.started], building=[self.space], workers=[self.live])
+        self.assertEqual(self.snapshot["builders_without_pr"], 1)
+        self.assertTrue(self.start("T-1").eligible)
+
+    def test_quick_fix_can_continue_in_its_extra_builder_place(self):
+        fix = event("tickets_created", tickets=["T-1"], quick_fix=True)
+        self.take(ledger=[fix, self.started], building=[self.space, {"worktreeId": "r::/other"}], workers=[self.live])
+        self.assertEqual(self.snapshot["builders_without_pr"], 2)
+        self.assertTrue(self.start("T-1").eligible)
 
     def test_unnamed_builder_still_counts(self):
         self.take(building=[{"worktreeId": "r::/elsewhere"}], github=github(pr()))

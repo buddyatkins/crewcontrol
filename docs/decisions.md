@@ -1708,7 +1708,9 @@ From I-059. Extends D-101. Affects the policy, Reviewer, ledger and crew view. M
 ### D-103 · A correction uses the ticket's existing place
 Accepted · 2026-12-28 · owner
 
-A ticket with one confirmed open pull request or its own counted running builder may continue even when the crew is over either limit. Builders with open pull requests already sit outside the builder count. A new ordinary ticket waits at either limit. Unknown counts or conflicting evidence give no exemption. The emergency exception in D-053 stays as it was.
+A ticket with one confirmed open pull request or its own counted running builder may continue even when the crew is over either limit. Builders with open pull requests already sit outside the builder count. A new ordinary ticket waits at either limit. The emergency exception in D-053 stays as it was, and a quick fix can continue in its extra place.
+
+The latest dispatch recorded for the ticket must still be running in the counted workspace. A reused branch or linked issue alone proves nothing. Pull requests from forks and records naming multiple tickets cannot prove a place. A mention alone can neither give a ticket a place nor take away one proved separately. Unknown counts give no new exemption.
 
 Why. An emergency quick fix can put the crew over capacity. A correction adds no open work and lets the crew finish a ticket to free up a place.
 

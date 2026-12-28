@@ -902,15 +902,16 @@ def _capacity_reasons(profile, snapshot, ticket, matches):
     reasons = []
     builders, prs = snapshot.builders_without_pr, snapshot.open_prs
     quick_fix = bool(ticket and ticket.quick_fix)
-    if quick_fix and matches:
+    confirmed = [pr for pr in matches if pr.ticket_confirmed]
+    if quick_fix and confirmed:
         return []  # D-053 keeps its existing emergency exception
 
     # D-103. A correction adds no open work, even after an emergency start.
     # Builders with an open PR are already outside the builder count.
     if builders is not None and prs is not None:
-        if prs and len(matches) == 1 and matches[0].ticket_confirmed:
+        if prs and len(confirmed) == 1:
             return []
-        if builders and not matches and ticket and ticket.builder_workspace and not quick_fix:
+        if builders and ticket and ticket.builder_workspace:
             return []
     if builders is None:
         reasons.append("The number of builders at work is unknown")

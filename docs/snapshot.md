@@ -76,7 +76,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | `rating` | `"low"`, `"medium"`, `"high"`; missing or `null` counts as `"high"` | How hard the Architect says it is (`levels` in `tickets_created`), or what `ticket_raised` made of it. Picks the models |
 | `design` | Slug or `null` | Which tickets belong to a whole feature check with `--feature` |
 | `needs_xcode` | Boolean or `null` | Only false selects Codex in an app with D-101 enabled. The current Architect mark after ticket creation decides. |
-| `builder_workspace` | Text or absent | One live workspace counted in `builders_without_pr`, matched by the recorded branch, dispatch or linked issue. A name alone gives no credit. |
+| `builder_workspace` | Text or absent | The workspace counted in `builders_without_pr` where the ticket’s latest recorded dispatch is running. A reused branch, name or linked issue alone gives no credit. Conflicting ticket keys give none. |
 | `worker_provider` | `claude`, `codex` or `null` | Provider on the latest coding dispatch in `ticket_started`. A changed provider needs a fresh worker. |
 | `coded_on_codex` | Boolean | A Codex dispatch recorded with `codex_without_xcode = true` keeps checks on Claude after a handoff or undo, except for a round already assigned under D-102. Projects choosing their own Codex worker without this option retain their readers. |
 | `codex_checker` | Model name or `null` | A model different from all D-101 writers, from the levels of their dispatches. Unknown or mixed coding history rules out fallback. |
@@ -122,7 +122,7 @@ For the others, missing or `null` is unknown. The collector lists every design i
 | `checks_cover` | `"everything"`, `"part"` or `null` | What the passing checks ran. `"part"` is one side of the app: enough into a feature branch only. Read from the words of the `crewcontrol/local-checks` status. Checks on GitHub always count as everything. `null`: they aren't passing, or the status doesn't say |
 | `base_sha` | Full commit SHA or `null` | Newest commit on the target branch now. Not GitHub's `baseRefOid`, which goes out of date |
 | `tested_base_sha` | Full commit SHA or `null` | Target-branch commit the change was last tested with: `base_sha` in the latest `PASS` verdict or `retested` ledger line for this head |
-| `ticket_confirmed` | Boolean | Only true proves ownership for capacity. A recorded link or matching branch and ticket on the pull request is needed, with no conflicting keys. |
+| `ticket_confirmed` | Boolean | Only true proves ownership for capacity. A pull request in this repository needs a recorded link or agreement between its branch and named ticket. Forks and records with conflicting keys give no credit. A mere mention does not cancel independent proof. |
 | `ticket` | Text or `null` | Ticket key. Omit for feature, release and back-merge pull requests. |
 | `design` | Text or `null` | Design slug, the key into `designs`. Needed into staging and for quick fixes. |
 | `takes_out` | `true`/`false`; missing or `null` counts as `false` | It takes its cancelled design back out of staging |

@@ -36,6 +36,7 @@ TIMEOUT = 45                # seconds for one command
 STAGING_CONTEXT = "crewcontrol/staging-live-checks"     # set by templates/ci/deploy-staging.yml
 KEY = r"[A-Z][A-Z0-9]*-\d+"
 ANY_CASE = r"[A-Za-z][A-Za-z0-9]*-\d+"
+MENTION = re.compile(rf"(?<![A-Za-z0-9]){ANY_CASE}(?![A-Za-z0-9])")
 BODY_KEY = re.compile(rf"^\W*ticket:\W*(?:https?://\S*?/issue/)?({ANY_CASE})\b", re.IGNORECASE | re.MULTILINE)
 TITLE_KEY = re.compile(rf"\W*({KEY})\b")
 BRANCH_KEY = re.compile(rf"(?:^|/)({ANY_CASE})(?=-|$)")
@@ -726,6 +727,11 @@ def staging_state(github, events):
     return {"sha": sha, "live_checks": checks or said}
 
 
+def ticket_keys(*texts):
+    """All the keys on a record, including a second one in the same field."""
+    return {key.upper() for text in texts for key in MENTION.findall(text or "")}
+
+
 def find_ticket(texts, known, title="", body=""):
     """The ticket a pull request or workspace belongs to."""
     match = BODY_KEY.search(body or "") or TITLE_KEY.match(title or "")
@@ -794,11 +800,6 @@ def assemble(profile, readings, now):
         if design["cancelled"]:
             design["on_staging"] = in_staging(events, merged_prs, slug, branches)
 
-    # D-103. Use the latest recorded start only. Never infer ownership from
-    # the mere presence of a ticket key in a workspace name.
-    def on_branch(branch):
-        return {key for key, start in starts.items() if branch and start.get("branch") == branch}
-
     # Pull requests
     prs, open_prs, open_tickets, open_branches, attempts = [], 0, set(), set(), {}
     for pr in (github or {}).get("prs", ()):
@@ -825,22 +826,21 @@ def assemble(profile, readings, now):
             known[ticket] = design
         if not (route or whole_feature or removed):
             open_prs += 1
-        open_tickets.add(ticket)
         open_branches.add(head)
         entry = {key: pr[key] for key in ("number", "title", "base", "base_sha", "head_branch", "head_sha", "checks",
                                      "checks_cover")}
         entry |= {"ticket": ticket, "design": design, "verdict": None, "verdict_sha": None, "tested_base_sha": None,
                   "takes_out": bool(removed)}
         if ticket:
-            # The normal lookup can use a hint for display. A place needs a recorded
-            # link or agreement between the branch and the ticket on the PR.
-            links = owners.get(pr["number"], set()) | on_branch(head)
-            branch_keys = {m.group(1).upper() for m in BRANCH_KEY.finditer(head or "")}
-            named = {m.group(1).upper() for m in BODY_KEY.finditer(pr.get("body") or "")}
-            if title := TITLE_KEY.match(pr["title"] or ""):
-                named.add(title.group(1))
-            if ":" not in (head or "") and (links or branch_keys and named) and links | branch_keys | named == {ticket}:
+            # A title alone can help find a ticket, but cannot give it a place
+            # or hide a builder that holds one independently.
+            links = owners.get(pr["number"], set())
+            title, body = pr["title"] or "", pr.get("body") or ""
+            named = BRANCH_KEY.search(head or "") and (TITLE_KEY.match(title) or BODY_KEY.search(body))
+            if (":" not in (head or "") and (links or named)
+                    and links | ticket_keys(head, title, body) == {ticket}):
                 entry["ticket_confirmed"] = True
+                open_tickets.add(ticket)
         for event in events or []:
             if whole(event.get("pr")) != pr["number"]:
                 continue
@@ -858,7 +858,6 @@ def assemble(profile, readings, now):
                     event["event"] == "retested" or (event["event"], event.get("verdict")) == ("verdict", "PASS")):
                 entry["tested_base_sha"] = full_sha(event.get("base_sha"))
         prs.append(entry)
-    open_tickets.discard(None)
 
     # Tickets
     tickets, cancelled = {}, cancelled_tickets(events or [])
@@ -941,8 +940,8 @@ def assemble(profile, readings, now):
     # Builders
     builders = None
     if readings["building"] is not None and github is not None:
-        builders, counted = 0, {}
-        live = {w.get("dispatchId"): worker_place(w) for w in readings.get("workers") or [] if w.get("dispatchId")}
+        builders = 0
+        live = {w["dispatchId"]: worker_place(w) for w in readings.get("workers") or [] if w.get("dispatchId")}
         for workspace in readings["building"]:
             branch = (workspace.get("branch") or "").removeprefix("refs/heads/")
             names = [branch, workspace.get("displayName"), str(workspace.get("worktreeId")).split("/")[-1]]
@@ -951,21 +950,16 @@ def assemble(profile, readings, now):
             if ticket in open_tickets or branch in open_branches or any(pr["number"] == number for pr in prs):
                 continue
             builders += 1
-            # Only these live, counted workspaces can give a ticket its place back.
-            # A name by itself or a past start with no running builder cannot.
+            # A branch or linked issue can outlive its worker. Only the latest
+            # dispatch for this ticket in this counted workspace proves a place.
             place = workspace.get("worktreeId")
-            links = on_branch(branch)
-            links.update(key for key, start in starts.items()
-                         if place and isinstance(start.get("dispatch"), str) and live.get(start["dispatch"]) == place)
-            if workspace.get("linkedLinearIssue"):
-                links.add(workspace["linkedLinearIssue"])
-            hints = {key for name in names if (key := find_ticket([name], known))}
-            if len(links) == 1 and hints <= links:
-                key = next(iter(links))
-                counted.setdefault(key, []).append(place)
-        for key, places in counted.items():
-            if key in tickets and len(places) == 1 and places[0]:
-                tickets[key]["builder_workspace"] = places[0]
+            owners_here = {key for key, start in starts.items()
+                           if place and isinstance(start.get("dispatch"), str) and live.get(start["dispatch"]) == place}
+            if len(owners_here) == 1:
+                key = next(iter(owners_here))
+                named = ticket_keys(*names, workspace.get("linkedLinearIssue"), starts[key].get("branch"))
+                if key in tickets and named <= owners_here:
+                    tickets[key]["builder_workspace"] = place
 
     snapshot = {
         "taken_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
