@@ -33,13 +33,17 @@
          (deny file-read-data file-write*
            (regex "/(Library/Keychains|\\.ssh)(/|$)")
            (regex "/(hosts\\.yml|\\.git-credentials|\\.netrc|\\.aws/credentials|git/credentials|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]\\.[Jj][Ss][Oo][Nn])$")
-           (regex "/(\\.[Ee][Nn][Vv](\\..*)?|[^/]+\\.([Pp]12|[Pp]8|[Kk][Ee][Yy]))$"))
+           (require-all (regex "/\\.[Ee][Nn][Vv](\\..*)?$") (require-not (regex "/\\.env\\.example$")))
+           (regex "/[^/]+\\.([Pp]12|[Pp]8|[Kk][Ee][Yy])$"))
          ; HTTPS clients can still use the system and certifi public root bundles.
          (deny file-read-data file-write*
            (require-all (regex "\\.[Pp][Ee][Mm]$")
                         (require-not (regex "/(etc/ssl/cert|certifi/cacert)\\.pem$"))))
          (deny file-write*
-           (regex "/(\\.gitconfig|\\.config/git/config|\\.git/(config|hooks/.*|worktrees/[^/]+/config\\.worktree))(\\.lock)?$"))))
+           (regex "/(\\.gitconfig|\\.config/git/config)(\\.lock)?$")
+           ; If the list is missing, APP_GIT is / and all repositories stay protected.
+           (require-all (subpath (param "APP_GIT"))
+                        (regex "/\\.git/(config|hooks(/.*)?|worktrees/[^/]+/config\\.worktree)(\\.lock)?$")))))
 
 ; The seat, the helper and the fixed copy are only changed from outside, through the door.
 (deny file-write* (subpath (param "XCODE_FOLDER")))

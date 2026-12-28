@@ -53,6 +53,24 @@ if [ -z "$CREW_FENCED" ] && [ -x /usr/bin/xcrun ] && [ -z "$(/usr/bin/find "$kno
   : > "$known"
 fi
 
+# Both the starter and the queue come through here. The lock's list (switch.lists)
+# names the app by its .crewcontrol folder, even from a linked ticket workspace.
+app_git=/
+if [ "${CREW_CODEX:-0}" = 1 ]; then
+  export SSL_CERT_FILE=/etc/ssl/cert.pem
+  number=0
+  while place="$(/usr/bin/plutil -extract "$number" raw -o - "$HOME/.crewcontrol/xcode/folders" 2>/dev/null)"; do
+    case "$place" in
+      "~/"*) place="$HOME/${place#"~/"}" ;;
+    esac
+    if [[ "$place" == */.crewcontrol ]] && [ -d "${place%/*}/.git" ]; then
+      app_git="$(cd -P "${place%/*}/.git" && pwd -P)" || exit 126
+      break
+    fi
+    number=$((number + 1))
+  done
+fi
+
 may_open="${CREW_MAY_OPEN:-no}"
 export CREW_FENCED=1
-exec /usr/bin/sandbox-exec -D "MAY_OPEN=$may_open" -D "CODEX=${CREW_CODEX:-0}" -D "XCODE_FOLDER=$HOME/.crewcontrol/xcode" -f "$here/fence.sb" "$@"
+exec /usr/bin/sandbox-exec -D "MAY_OPEN=$may_open" -D "APP_GIT=$app_git" -D "CODEX=${CREW_CODEX:-0}" -D "XCODE_FOLDER=$HOME/.crewcontrol/xcode" -f "$here/fence.sb" "$@"

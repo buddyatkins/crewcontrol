@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -77,47 +78,101 @@ def check(profile, events, ticket, agent="codex"):
         raise cc.PolicyError(reasons[0])
 
 
-def git(*words):
-    program = this_computer.which("git")
-    if not program:
-        raise cc.PolicyError("Git isn't installed")
-    result = subprocess.run([program, *words], capture_output=True, text=True)
+def git(options, *words):
+    result = subprocess.run(["git", *words], **options, capture_output=True, text=True)
     if result.returncode:
-        raise cc.PolicyError("Git couldn't verify the workspace or commits")
+        raise cc.PolicyError("Git couldn't verify the workspace, origin or commits")
     return result.stdout.strip()
 
 
-def check_origin(profile):
+def isolated(directory, app):
+    """A temporary bare repository. No checkout, hooks, worktree or inherited Git settings.
+    Git and gh (including their children) get the same closed set of Git options.
+    """
+    here = Path(directory)
+    places = [path for path in os.get_exec_path() if os.path.isabs(path)
+              and not any(Path(path).resolve().is_relative_to(root) for root in (app, Path.cwd()))
+              and not this_computer.on_windows_drive(path)]
+    env = {key: os.environ[key] for key in ("HOME", "TMPDIR", "LANG", "LC_ALL") if key in os.environ}
+    env.update(PATH=os.pathsep.join(places), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_NO_REPLACE_OBJECTS="1", GIT_ALLOW_PROTOCOL="https", GIT_TERMINAL_PROMPT="0",
+               GIT_SSH_COMMAND="false", GH_PROMPT_DISABLED="1", GH_HOST="github.com")
+    settings = [("core.hooksPath", os.devnull), ("core.fsmonitor", "false"), ("credential.helper", ""),
+                ("credential.helper", "!gh auth git-credential"), ("http.followRedirects", "false")]
+    env["GIT_CONFIG_COUNT"] = str(len(settings))
+    for i, (key, value) in enumerate(settings):
+        env[f"GIT_CONFIG_KEY_{i}"] = key
+        env[f"GIT_CONFIG_VALUE_{i}"] = value
+    (here / "HEAD").write_text("ref: refs/heads/unused\n")
+    (here / "refs").mkdir()
+    (here / "objects").mkdir()
+    (here / "config").write_text("[core]\n  bare = true\n")
+    return {"cwd": here, "env": env}
+
+
+def check_origin(profile, options, app):
     repo = profile.repository
     if not repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         raise cc.PolicyError("The profile needs the app's repository")
-    for options in ((), ("--push",)):
-        remote = git("remote", "get-url", *options, "--all", "origin")
-        if not re.fullmatch("https://github.com/" + re.escape(repo) + r"(?:\.git)?", remote, re.I):
+    # Read only the two literal addresses. Never load this file as the Builder's Git settings.
+    config = app / ".git" / "config"
+    if config.resolve() != config:
+        raise cc.PolicyError("Expected the app's own Git settings")
+    rows = git(options, "config", "--file", str(config), "--no-includes", "--get-regexp", r"^remote\.origin\.(push)?url$")
+    names = []
+    for row in rows.splitlines():
+        key, _, address = row.partition(" ")
+        names.append(key)
+        if not re.fullmatch("https://github.com/" + re.escape(repo) + r"(?:\.git)?", address, re.I):
             raise cc.PolicyError("Both origin addresses must be the app on GitHub over HTTPS. SSH is unsupported")
+    if sorted(names) not in (["remote.origin.url"], ["remote.origin.pushurl", "remote.origin.url"]):
+        raise cc.PolicyError("Expected just one HTTPS origin for the app")
     return repo
 
 
-def publication(args, profile, events, app):
+def attach_ticket(options, app, repo):
+    """Share only objects and refs with the app. Confirm both ends of the worktree link."""
+    common = app / ".git"
+    link = Path.cwd() / ".git"
+    if link.is_symlink() or not link.is_file():
+        raise cc.PolicyError("Use the ticket's own worktree")
+    marker = link.read_text().strip()
+    meta = (link.parent / marker.removeprefix("gitdir: ")).resolve()
+    if (not marker.startswith("gitdir: ") or meta.parent != common / "worktrees"
+            or (meta / (meta / "commondir").read_text().strip()).resolve() != common
+            or (meta / (meta / "gitdir").read_text().strip()).resolve() != link):
+        raise cc.PolicyError("The ticket workspace doesn't match the app")
+    here = options["cwd"]
+    head = (meta / "HEAD").read_text().strip()
+    if not re.fullmatch(r"ref: refs/heads/[\w./-]+", head):
+        raise cc.PolicyError("The ticket needs its own branch")
+    (here / "HEAD").write_text(head + "\n")
+    for name in ("refs/heads", "refs/remotes", "packed-refs"):
+        if (common / name).exists():
+            (here / name).symlink_to(common / name)
+    options["env"]["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = str(common / "objects")
+    with (here / "config").open("a") as out:
+        out.write(f'[remote "origin"]\n  url = https://github.com/{repo}.git\n')
+
+
+def publication(args, profile, events, app, options):
     started = next((e for e in reversed(events) if e["event"] == "ticket_started" and e.get("ticket") == args.ticket), {})
     branch = started.get("branch")
     if started.get("provider") != "codex" or started.get("codex_without_xcode") is not True or not branch:
         raise cc.PolicyError("The Builder must first record the Codex worker and its branch")
-    if Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve() != (app / ".git").resolve() \
-            or Path(git("rev-parse", "--show-toplevel")).resolve() == app:
-        raise cc.PolicyError("Use the ticket's own worktree")
+    repo = check_origin(profile, options, app)
+    attach_ticket(options, app, repo)
     branches = profile.branches
     protected = {"main", "master", "develop", branches.staging, branches.production}
     quick = ledger.Board(events).tickets[args.ticket]["quick_fix"]
     if (branch in protected or branches.is_feature(branch) or branch.startswith(("-", "refs/"))
             or not re.fullmatch(r"[\w./-]+", branch) or branches.is_hotfix(branch) != quick
-            or not quick and branch != git("branch", "--show-current")):
+            or not quick and branch != git(options, "branch", "--show-current")):
         raise cc.PolicyError("That isn't an allowed ticket branch")
-    repo = check_origin(profile)
-    if not re.fullmatch("[0-9a-f]{40}", args.head or "") or git("rev-parse", "HEAD") != args.head:
+    if not re.fullmatch("[0-9a-f]{40}", args.head or "") or git(options, "rev-parse", "HEAD") != args.head:
         raise cc.PolicyError("Give --head with the full commit the worker handed over. It must still be HEAD")
     if args.verb == "push":
-        names = git("log", "--format=", "--name-only", "-m", "-z", "HEAD", "--not", "--remotes=origin")
+        names = git(options, "log", "--format=", "--name-only", "-m", "-z", "HEAD", "--not", "--remotes=origin")
         secret = re.compile(r"(^|/)(\.env(\..*)?|id_rsa|id_ed25519|credentials(\.json)?|hosts\.yml|auth\.json|"
                             r"\.netrc|\.git-credentials|.*\.(key|p8|p12|pem))$", re.I)
         if any(secret.search(name) and Path(name).name != ".env.example" for name in names.split("\0")):
@@ -140,10 +195,7 @@ def allowed(command):
             pattern = pattern[:-2] + "*"
         if rule == "Bash" or rule.startswith("Bash(") and fnmatch.fnmatchcase(" ".join(command), pattern):
             raise cc.PolicyError("The crew's block list refused this command")
-    program = this_computer.which(command[0])
-    if not program:
-        raise cc.PolicyError("The command isn't installed")
-    return [program, *command[1:]]
+    return command   # subprocess uses the isolated PATH
 
 
 def main(argv=None):
@@ -162,7 +214,9 @@ def main(argv=None):
             probe()
             return 0
         if args.check_origin and args.profile:
-            check_origin(cc.load_profile(args.profile))
+            with tempfile.TemporaryDirectory() as directory:
+                app = projects.folder_of(args.profile)
+                check_origin(cc.load_profile(args.profile), isolated(directory, app), app)
             print("Both origin addresses match the app over HTTPS")
             return 0
         if not args.profile or not args.ticket:
@@ -173,8 +227,10 @@ def main(argv=None):
         events = snapshot.read_ledger(app / ".crewcontrol" / "ledger.jsonl")
         check(profile, events, args.ticket, "claude" if args.verb else "codex")
         if args.verb:
-            command = allowed(publication(args, profile, events, app))
-            return subprocess.run(command).returncode
+            with tempfile.TemporaryDirectory() as directory:
+                options = isolated(directory, app)
+                command = allowed(publication(args, profile, events, app, options))
+                return subprocess.run(command, **options).returncode
         print("Codex may work without the seat")
         return 0
     except (OSError, snapshot.SourceError, ValueError) as error:

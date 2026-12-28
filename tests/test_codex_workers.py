@@ -173,10 +173,10 @@ class Door(test_xcode_fence.WithDoor):
             run = self.queue(option, command=("true",))
             self.assertRegex(run.communicate(timeout=30)[1], "Codex cannot take|another place for the seat")
         check = ("import sys,os;sys.path.insert(0,sys.argv[1]);import codex_agents as c;"
-                 "print(c.fenced(os.getpid()),c.seat_denied(os.getpid()))")
+                 "print(c.fenced(os.getpid()),c.seat_denied(os.getpid()),os.getenv('SSL_CERT_FILE'))")
         run = self.queue(command=(sys.executable, "-c", check, str(test_xcode_fence.ROOT / "xcode_turn")))
         out, err = run.communicate(timeout=30)
-        self.assertEqual(out.strip(), "True True", err)
+        self.assertEqual(out.strip(), "True True /etc/ssl/cert.pem", err)
 
 
 class Publication(unittest.TestCase):
@@ -245,12 +245,13 @@ class Publication(unittest.TestCase):
         import argparse
         guard, app = self.guard, Path.cwd()
         args = argparse.Namespace(ticket=KEY, verb="push", title="Work", base="develop", head="a" * 40)
-        answers = {"--git-common-dir": str(app / ".git"), "--show-toplevel": str(app / "work"), "--show-current": "t-1",
-                   "origin": "https://github.com/acme/example-app.git", "HEAD": args.head, "--remotes=origin": "file.py"}
+        origin = r"^remote\.origin\.(push)?url$"
+        answers = {"--show-current": "t-1", origin: "remote.origin.url https://github.com/acme/example-app.git",
+                   "HEAD": args.head, "--remotes=origin": "file.py"}
         with mock.patch.object(guard, "git", side_effect=lambda *words: answers[words[-1]]), \
                 mock.patch.object(guard.install_bots, "personal_blocks", return_value=[]) as local, \
-                mock.patch.object(guard.this_computer, "which", side_effect=lambda name: name):
-            command = guard.publication(args, self.profile, self.events, app)
+                mock.patch.object(guard, "attach_ticket"):
+            command = guard.publication(args, self.profile, self.events, app, {})
             self.assertEqual(guard.allowed(command), ["git", "push", "--no-follow-tags", "origin", args.head + ":refs/heads/t-1"])
             for denied in (["gh", "pr", "merge", "1"], ["git", "push", "origin", "main"], ["gh", "secret", "list"]):
                 with self.assertRaises(cc.PolicyError):
@@ -260,14 +261,14 @@ class Publication(unittest.TestCase):
                 guard.allowed(command)
             for branch in ("main", "develop", "master", "feature/dark-mode", "other", "+head:main", "refs/heads/main"):
                 with self.assertRaises(cc.PolicyError):
-                    guard.publication(args, self.profile, [*self.events, START | {"branch": branch}], app)
-            for key, bad in (("origin", "git@github.com:acme/other.git"), ("--remotes=origin", "src/.env\0app.py")):
+                    guard.publication(args, self.profile, [*self.events, START | {"branch": branch}], app, {})
+            for key, bad in ((origin, "remote.origin.url https://github.com/acme/other.git"), ("--remotes=origin", "src/.env\0app.py")):
                 with mock.patch.dict(answers, {key: bad}), self.assertRaises(cc.PolicyError):
-                    guard.publication(args, self.profile, self.events, app)
-            with mock.patch.dict(answers, {"origin": "git@github.com:acme/example-app.git"}), self.assertRaisesRegex(cc.PolicyError, "HTTPS"):
-                guard.publication(args, self.profile, self.events, app)
+                    guard.publication(args, self.profile, self.events, app, {})
+            with mock.patch.dict(answers, {origin: "remote.origin.url git@github.com:acme/example-app.git"}), self.assertRaisesRegex(cc.PolicyError, "HTTPS"):
+                guard.publication(args, self.profile, self.events, app, {})
             with mock.patch.dict(answers, {"HEAD": "b" * 40}), self.assertRaisesRegex(cc.PolicyError, "handed over"):
-                guard.publication(args, self.profile, self.events, app)
+                guard.publication(args, self.profile, self.events, app, {})
             for verb, action in (("open", "create"), ("update", "edit")):
                 args.verb = verb
-                self.assertEqual(guard.publication(args, self.profile, self.events, app)[:3], ["gh", "pr", action])
+                self.assertEqual(guard.publication(args, self.profile, self.events, app, {})[:3], ["gh", "pr", action])
