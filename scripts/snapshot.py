@@ -184,14 +184,17 @@ def builder_workspaces(workspaces, workers, project, agents):
     building = {}
     for worker in workers:
         runs_on = ((worker.get("projection") or {}).get("provider") or {}).get("id")
-        if runs_on and runs_on not in agents:
-            continue        # the critic and some of the Reviewer's readers run on the other one
         place = ((worker.get("projection") or {}).get("workspace") or {}).get("id") \
             or (worker.get("resource") or {}).get("worktreeId")
         workspace = by_id.get(place)
         names = (str(place).split("/")[-1], (workspace or {}).get("displayName"))
         if any(READERS.fullmatch(name or "") for name in names):
             continue        # in a project that uses Claude alone it runs on the same one
+        # A profile edit changes future assignments. A live worker in the Builder's ticket
+        # workspace still counts until it stops, including during a provider handoff.
+        if (runs_on and runs_on not in agents and (workspace or {}).get("bot") != "Builder"
+                and not any(re.fullmatch(KEY, (n or "").split("::")[-1], re.I) for n in names)):
+            continue
         if workspace is None:
             # Another computer's workspace, or one just made. Its id starts with the project's.
             if place and str(place).split("::")[0] == repo:
@@ -839,6 +842,9 @@ def assemble(profile, readings, now):
              and isinstance(e.get("tickets"), list) for key in e["tickets"] if isinstance(key, str)}
     rated, started_for = ratings(events or []), worker_levels(events or [])
     needs, history = seat_needs(events or []), coding_history(events or [])
+    split_work = {e["ticket"] for e in events or [] if e["event"] == "ticket_started"
+                  and e.get("provider") == "codex" and e.get("codex_without_xcode") is True
+                  and isinstance(e.get("ticket"), str)}
     for key in known:
         tickets[key] = {
             "review_rounds": None if events is None else len(failed_versions(events, key)),
@@ -853,7 +859,7 @@ def assemble(profile, readings, now):
             "design": known[key] or None,
             "needs_xcode": needs.get(key),
             "worker_provider": history[key][-1] if key in history else None,
-            "coded_on_codex": "codex" in history.get(key, ()),
+            "coded_on_codex": key in split_work,
             "reopened": key not in quick and bool(designs.get(known[key], NEW_DESIGN)["reopened"]),
         }
 

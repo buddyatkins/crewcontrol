@@ -35,7 +35,8 @@ def is_codex(row):
 
 def seat_denied(process):
     """The Codex starter adds this denial. An unreadable answer never grants a seat."""
-    result = permission(process, b"/usr/bin/crewcontrol-seat")
+    # Missing executables can look denied even outside a fence. Check a service name instead.
+    result = permission(process, b"local.crewcontrol.no-seat", b"mach-lookup", 2)
     return bool(result) if result in (0, 1) else None
 
 
@@ -47,14 +48,14 @@ def fenced(process, may_open=False):
             and permission(process, b"/bin/ls") == 0)
 
 
-def permission(process, program):
+def permission(process, name, operation=b"process-exec*", kind=1):
     try:
         check = ctypes.CDLL("/usr/lib/libsandbox.1.dylib").sandbox_check
     except (OSError, AttributeError):
         return None
     check.argtypes, check.restype = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int], ctypes.c_int
 
-    return check(process, b"process-exec*", 1, ctypes.c_char_p(program))  # 1: the next word is a path
+    return check(process, operation, kind, ctypes.c_char_p(name))  # 1 for a path, 2 for a global name
 
 
 def inside(path, folders):
@@ -90,11 +91,13 @@ def told_to_work_in(command, at, folders):
     return None
 
 
-def outside(table, folders, works_in, living):
+def outside(table, folders, works_in, living, *, old_fences=False):
     """[what to say about it] for each Codex agent that has to be inside the fence and isn't. None when this Mac
     tells of no single one where it works."""
     found = []
-    rows = [row for row in table if is_codex(row) and not fenced(row[0])]
+    rows = [row for row in table if is_codex(row) and fenced(row[0]) == old_fences]
+    if old_fences:
+        rows = [row for row in rows if seat_denied(row[0]) is not True]
     at = works_in(rows)
     rows = [row for row in rows if living(row[0])]
     if rows and not at:

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Codex coding worker checks and the three allowed writes to GitHub (D-101).
+"""Codex coding checks and the Claude Builder's three writes to GitHub (D-101).
 
 Run in the ticket workspace with its profile and key. Without a verb this checks
-the fence, the current mark and the plan. For "open" and "update" pipe the pull
+the fence, the current mark and the plan. Only the Builder publishes, with
+--head and the full commit from the handoff. For "open" and "update" pipe the pull
 request body on standard input. No shell command comes from the worker.
 """
 
@@ -26,11 +27,20 @@ import snapshot  # noqa: E402
 import this_computer  # noqa: E402
 
 
-def check_fence():
+def check_fence(publishing=False):
+    if publishing:
+        if cc.on_a_mac() and (codex_agents.seat_denied(os.getpid()) is not False or
+                              cc.XCODE_LOCK.exists() and not codex_agents.fenced(os.getpid())):
+            raise cc.PolicyError("Only the Claude Builder publishes after the worker hands over")
+        return
     if cc.XCODE_LOCK.exists():
+        if any(name in os.environ for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+                                               "SSH_AUTH_SOCK", "GIT_ASKPASS", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT")):
+            raise cc.PolicyError("A sign-in or helper may have returned after the starter. Stop and tell the Builder")
         pid = os.getpid()
         if not (cc.on_a_mac() and (cc.XCODE_LOCK.parent / "marks").exists() and os.environ.get("CREW_FENCED")
-                and codex_agents.fenced(pid) and codex_agents.seat_denied(pid) is True):
+                and codex_agents.fenced(pid) and codex_agents.seat_denied(pid) is True
+                and codex_agents.permission(pid, b"com.apple.securityd", b"mach-lookup", 2) == 1):
             raise cc.PolicyError("Codex needs its starter and the fence without a seat. Stop and tell the Builder")
 
 
@@ -39,6 +49,9 @@ def probe():
     import seat
     if not cc.XCODE_LOCK.exists():
         raise cc.PolicyError("The Xcode lock isn't on")
+    old = codex_agents.outside(seat.heavy_run.processes(), seat.crew_folders(), seat.works_in, seat.living, old_fences=True)
+    if old is None or old:
+        raise cc.PolicyError("Check older Codex chats with the owner. " + (", ".join(old) if old else "Unknown folders"))
     check_fence()
     try:
         seat.nobody_outside(seat.FOLDER, seat.crew_folders())
@@ -47,7 +60,7 @@ def probe():
     print("Codex is fenced without a seat. No agent is keeping the seat closed.")
 
 
-def check(profile, events, ticket):
+def check(profile, events, ticket, agent="codex"):
     state = snapshot.crew_state(events)
     work = ledger.Board(events).tickets.get(ticket)
     if (not profile.codex_without_xcode or ledger.seat_needs(events).get(ticket) is not False):
@@ -57,9 +70,9 @@ def check(profile, events, ticket):
         raise cc.PolicyError("Work on this ticket is stopped")
     limits = snapshot.orca("account", "list").get("rateLimits")
     now = datetime.now(timezone.utc)
-    usage, times, _ = snapshot.plan_usage(limits, now, ("codex",))
+    usage, times, _ = snapshot.plan_usage(limits, now, (agent,))
     reading = cc.parse_snapshot({"plan_usage_percent": usage, "plan_usage_read_at": times})
-    reasons = cc._plan_reasons(profile, reading, "codex", now)
+    reasons = cc._plan_reasons(profile, reading, agent, now)
     if reasons:
         raise cc.PolicyError(reasons[0])
 
@@ -74,10 +87,21 @@ def git(*words):
     return result.stdout.strip()
 
 
+def check_origin(profile):
+    repo = profile.repository
+    if not repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        raise cc.PolicyError("The profile needs the app's repository")
+    for options in ((), ("--push",)):
+        remote = git("remote", "get-url", *options, "--all", "origin")
+        if not re.fullmatch("https://github.com/" + re.escape(repo) + r"(?:\.git)?", remote, re.I):
+            raise cc.PolicyError("Both origin addresses must be the app on GitHub over HTTPS. SSH is unsupported")
+    return repo
+
+
 def publication(args, profile, events, app):
     started = next((e for e in reversed(events) if e["event"] == "ticket_started" and e.get("ticket") == args.ticket), {})
     branch = started.get("branch")
-    if started.get("provider") != "codex" or not branch:
+    if started.get("provider") != "codex" or started.get("codex_without_xcode") is not True or not branch:
         raise cc.PolicyError("The Builder must first record the Codex worker and its branch")
     if Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve() != (app / ".git").resolve() \
             or Path(git("rev-parse", "--show-toplevel")).resolve() == app:
@@ -89,19 +113,16 @@ def publication(args, profile, events, app):
             or not re.fullmatch(r"[\w./-]+", branch) or branches.is_hotfix(branch) != quick
             or not quick and branch != git("branch", "--show-current")):
         raise cc.PolicyError("That isn't an allowed ticket branch")
-    repo = profile.repository
-    if not repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
-        raise cc.PolicyError("The profile needs the app's repository")
+    repo = check_origin(profile)
+    if not re.fullmatch("[0-9a-f]{40}", args.head or "") or git("rev-parse", "HEAD") != args.head:
+        raise cc.PolicyError("Give --head with the full commit the worker handed over. It must still be HEAD")
     if args.verb == "push":
-        remote = git("remote", "get-url", "--push", "--all", "origin")
-        if not re.fullmatch(r"(?:https://github.com/|git@github.com:|ssh://git@github.com/)" + re.escape(repo)
-                            + r"(?:\.git)?", remote, re.I):
-            raise cc.PolicyError("The push destination doesn't match the app")
         names = git("log", "--format=", "--name-only", "-m", "-z", "HEAD", "--not", "--remotes=origin")
-        if any(re.search(r"(^|/)(\.env(\..*)?|id_rsa|id_ed25519|credentials|.*\.(key|p8|p12|pem))$", name, re.I)
-               and not name.endswith(".env.example") for name in names.split("\0")):
+        secret = re.compile(r"(^|/)(\.env(\..*)?|id_rsa|id_ed25519|credentials(\.json)?|hosts\.yml|auth\.json|"
+                            r"\.netrc|\.git-credentials|.*\.(key|p8|p12|pem))$", re.I)
+        if any(secret.search(name) and Path(name).name != ".env.example" for name in names.split("\0")):
             raise cc.PolicyError("A commit has a possible secret file. Tell the Builder without printing it")
-        return ["git", "push", "origin", f"HEAD:refs/heads/{branch}"]
+        return ["git", "push", "--no-follow-tags", "origin", f"{args.head}:refs/heads/{branch}"]
     if args.verb == "open":
         if not args.title or not args.base or not (args.base == branches.production if quick else
                                   args.base == branches.staging or branches.is_feature(args.base)):
@@ -127,10 +148,12 @@ def allowed(command):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-origin", action="store_true", help="check HTTPS locally without showing the remote")
     parser.add_argument("--probe", action="store_true", help="check the running Codex and the seat without using it")
     parser.add_argument("profile", nargs="?")
     parser.add_argument("ticket", nargs="?")
     parser.add_argument("verb", nargs="?", metavar="verb", choices=("push", "open", "update"))
+    parser.add_argument("--head")
     parser.add_argument("--base")
     parser.add_argument("--title")
     args = parser.parse_args(argv)
@@ -138,13 +161,17 @@ def main(argv=None):
         if args.probe:
             probe()
             return 0
+        if args.check_origin and args.profile:
+            check_origin(cc.load_profile(args.profile))
+            print("Both origin addresses match the app over HTTPS")
+            return 0
         if not args.profile or not args.ticket:
             parser.error("give the profile and ticket")
-        check_fence()
+        check_fence(bool(args.verb))
         profile = cc.load_profile(args.profile)
         app = projects.folder_of(args.profile)
         events = snapshot.read_ledger(app / ".crewcontrol" / "ledger.jsonl")
-        check(profile, events, args.ticket)
+        check(profile, events, args.ticket, "claude" if args.verb else "codex")
         if args.verb:
             command = allowed(publication(args, profile, events, app))
             return subprocess.run(command).returncode

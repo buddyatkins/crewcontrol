@@ -515,7 +515,7 @@ The coding workers, the judge and the readers have no fixed model. It follows fr
 
 Without Codex, or while the Xcode lock is on (D-087), correctness runs on Sonnet 5.6 with high effort.
 
-**[Optional Codex coding](codex.md) (D-101).** Only a current Architect mark of no selects Codex. Low uses `gpt-6.2-sol` medium, medium uses `gpt-6.2-sol` xhigh, high and stuck use `gpt-6.3-astra` high. Claude handles other tickets, planning, coordination and checks. Recheck the provider and its plan on fixes. Stop the previous worker before changing provider. Record each provider in the ledger for crew view.
+**[Optional Codex coding](codex.md) (D-101).** Only a current Architect mark of no selects Codex. Low uses `gpt-6.2-sol` medium, medium uses `gpt-6.2-sol` xhigh, high and stuck use `gpt-6.3-astra` high. Codex commits locally and the Claude Builder publishes. Claude handles other tickets, planning, coordination and checks. Recheck the provider and its plan on fixes. Stop the previous worker before changing provider. Record each provider in the ledger for crew view.
 
 - **The Architect rates each ticket** by how hard it is, not by how long. **Low:** one obvious place, copies a pattern the app already has, easy to check. **Medium:** normal work with a clear plan. **High:** a new pattern, several parts of the app at once, tricky timing or syncing, sign-in, private data or data changes. Not sure: the higher one.
 - **It only goes up.** Each failed review moves a ticket up one level, to high at most. After the Architect's call it is on "stuck". The review moves up with it. A failed retest or full check doesn't move it.

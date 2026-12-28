@@ -66,11 +66,19 @@ for _crew_at in "${_crew_places[@]}"; do
 done
 [ -n "$_crew_is" ] || exec "$_crew_real" "$@"
 
+# A coding worker hands its commits to the Builder. It never needs a GitHub sign-in.
+unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_CONFIG_DIR GH_HOST
+unset SSH_AUTH_SOCK SSH_AGENT_PID SSH_ASKPASS GIT_ASKPASS GIT_SSH GIT_SSH_COMMAND GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+for _crew_one in "${!GIT_CONFIG_KEY_@}" "${!GIT_CONFIG_VALUE_@}"; do
+  [ -z "$_crew_one" ] || unset "$_crew_one"
+done
+export GIT_TERMINAL_PROMPT=0
 export CREW_CODEX=1
 unset CREW_MAY_OPEN     # it opens a gap in the fence, and no Codex needs that
-# macOS refuses a fence inside a fence, and one is enough. Only a real one counts, not its mark alone.
+# A nested starter cannot add Codex restrictions to an existing Claude fence.
 if [ -n "$CREW_FENCED" ] && ! /bin/launchctl version >/dev/null 2>&1; then
-  exec "$_crew_real" "$@"
+  echo "Codex needs its own fence. Start a fresh chat from Orca." >&2
+  exit 126
 fi
 # env, because the fence takes a single word for a whole command line. Without a fence, Codex doesn't start here.
 exec "$_crew_here/fence" /usr/bin/env "$_crew_real" "$@"

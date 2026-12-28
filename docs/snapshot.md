@@ -77,7 +77,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | `design` | Slug or `null` | Which tickets belong to a whole feature check with `--feature` |
 | `needs_xcode` | Boolean or `null` | Only false selects Codex in an app with D-101 enabled. The current Architect mark after ticket creation decides. |
 | `worker_provider` | `claude`, `codex` or `null` | Provider on the latest coding dispatch in `ticket_started`. A changed provider needs a fresh worker. |
-| `coded_on_codex` | Boolean | Any Codex coding dispatch for this ticket keeps the checks on Claude even after handoff. |
+| `coded_on_codex` | Boolean | A Codex dispatch recorded with `codex_without_xcode = true` keeps the checks on Claude even after handoff or undo. Projects choosing their own Codex worker without this option retain their readers. |
 | `worker_level` | `"low"`, `"medium"`, `"high"`, `"stuck"`, or `null` | The level its newest worker was started for (`level` in `ticket_started`). If the ticket is on another one now, a fresh worker takes over |
 | `architect_call_recorded` | `true`/`false`; missing or `null` counts as `false` | The Architect has recorded a decision for this ticket |
 | `cancelled` | `true`/`false`; missing or `null` counts as `false` | The ticket or its design was cancelled, or the Architect decided to drop it. It can't start or merge |

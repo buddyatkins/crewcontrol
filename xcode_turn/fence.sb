@@ -20,11 +20,26 @@
          (deny lsopen) (deny appleevent-send)))
 
 ; Codex never takes the seat, even under another ticket number. The door asks
-; macOS about this unused path. Children inherit the denial even with an empty environment.
+; macOS about this unused service name. Children inherit the denial even with an empty environment.
 (if (equal? (param "CODEX") "1")
-  (begin (deny process-exec* (literal "/usr/bin/crewcontrol-seat"))
+  (begin (deny mach-lookup (global-name "local.crewcontrol.no-seat"))
+         ; Keep the usual GitHub sign-ins out of the worker and every queued test.
+         ; Leave OpenAI's file sign-in and ordinary HTTPS package downloads available.
+         (deny mach-lookup (global-name "com.apple.securityd") (global-name "com.apple.securityd.xpc")
+               (global-name "com.apple.securityd.system") (global-name "com.apple.SecurityServer")
+               (global-name "com.apple.securityd.keychain"))
+         (deny process-exec* (regex "/(gh|security|git-credential-[^/]+|ssh|ssh-add)$"))
+         (deny network-outbound (remote unix-socket (regex "/(Listeners|agent\\.[0-9]+|credential/socket|credential-cache/socket)$")))
          (deny file-read-data file-write*
-           (regex "/(\\.env(\\.(local|production|development|staging))?|\\.aws/credentials|\\.ssh/id_[^/.]+|[^/]+\\.(p12|p8|key))$"))))
+           (regex "/(Library/Keychains|\\.ssh)(/|$)")
+           (regex "/(hosts\\.yml|\\.git-credentials|\\.netrc|\\.aws/credentials|git/credentials|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]\\.[Jj][Ss][Oo][Nn])$")
+           (regex "/(\\.[Ee][Nn][Vv](\\..*)?|[^/]+\\.([Pp]12|[Pp]8|[Kk][Ee][Yy]))$"))
+         ; HTTPS clients can still use the system and certifi public root bundles.
+         (deny file-read-data file-write*
+           (require-all (regex "\\.[Pp][Ee][Mm]$")
+                        (require-not (regex "/(etc/ssl/cert|certifi/cacert)\\.pem$"))))
+         (deny file-write*
+           (regex "/(\\.gitconfig|\\.config/git/config|\\.git/(config|hooks/.*|worktrees/[^/]+/config\\.worktree))(\\.lock)?$"))))
 
 ; The seat, the helper and the fixed copy are only changed from outside, through the door.
 (deny file-write* (subpath (param "XCODE_FOLDER")))

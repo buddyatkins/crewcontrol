@@ -1,6 +1,7 @@
 """Provider selection from real ledger shapes and stand-ins, without a worker or an account."""
 import json
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -16,7 +17,7 @@ KEY = "T-1"
 CREATED = event("tickets_created", tickets=[KEY], levels={KEY: "low"})
 NO = event("ticket_marked", ticket=KEY, by="architect", xcode="no")
 YES = NO | {"xcode": "yes", "for": "the menu"}
-START = event("ticket_started", ticket=KEY, provider="codex", kind="build", branch="t-1", level="low", dispatch="d")
+START = event("ticket_started", ticket=KEY, provider="codex", codex_without_xcode=True, kind="build", branch="t-1", level="low", dispatch="d")
 
 
 class Routing(unittest.TestCase):
@@ -74,6 +75,27 @@ class Routing(unittest.TestCase):
             request = cc.StartRequest("review", "reader_correctness", feature=feature)
             self.assertTrue(cc.evaluate(p, cc.parse_snapshot(raw), request, NOW).details["model"].startswith(provider))
 
+    def test_existing_codex_profiles_keep_their_readers(self):
+        del self.data["models"]["codex_without_xcode"]
+        self.data["models"]["low"]["builder_worker"] = "codex example medium"
+        self.data["models"]["low"]["reader_correctness"] = "codex example high"
+        ordinary = {k: v for k, v in START.items() if k != "codex_without_xcode"}
+        self.assertEqual(self.decide(NO, ordinary, role="reader_correctness").details["model"], "codex example high")
+
+    def test_undo_keeps_live_builders_in_the_count_and_view(self):
+        from crew_view import sources
+        p = cc.parse_profile(base_profile())
+        project = Path.cwd()
+        main = {"repoId": "r", "isMainWorktree": True, "path": str(project)}
+        spaces = [main, {"repoId": "r", "worktreeId": "r::/t-1"}]
+        workers = [{"dispatchId": "w", "projection": {"workspace": {"id": "r::/t-1"}, "provider": {"id": "codex"}}}]
+        building = reader.builder_workspaces(spaces, workers, project, p.builders())
+        raw, _ = reader.assemble(p, readings(ledger=[CREATED, NO, START], building=building), NOW)
+        self.assertEqual(raw["builders_without_pr"], 1)
+        with mock.patch.object(sources.snapshot, "read_workspaces", return_value=spaces), \
+                mock.patch.object(sources.snapshot, "running_workers", return_value=workers):
+            self.assertEqual(sources.read_orca(p, project)["building"], spaces[1:])
+
     def test_the_real_plan_and_the_capacity_count_both_kinds_of_builder(self):
         p = cc.parse_profile(self.data, xcode_lock=True)
         self.assertEqual(reader.agents_of(p), cc.AGENTS)
@@ -118,6 +140,31 @@ class Routing(unittest.TestCase):
 
 @unittest.skipUnless(Path("/usr/bin/sandbox-exec").exists(), "needs macOS")
 class Door(test_xcode_fence.WithDoor):
+    def test_only_the_codex_fence_denies_the_seat(self):
+        import codex_agents
+        self.assertIs(codex_agents.seat_denied(os.getpid()), False)
+        for agent, expected in (("0", "False"), ("1", "True")):
+            check = ("import os,sys;sys.path.insert(0,sys.argv[1]);import codex_agents;"
+                     "print(codex_agents.seat_denied(os.getpid()))")
+            reply = subprocess.run([test_xcode_fence.FENCE, sys.executable, "-c", check,
+                                    str(test_xcode_fence.ROOT / "xcode_turn")], env={**self.variables, "CREW_CODEX": agent},
+                                   cwd=self.home, text=True, capture_output=True, timeout=30)
+            self.assertEqual(reply.stdout.strip(), expected, reply.stderr)
+
+    def test_claude_can_use_all_four_scripts_with_marks(self):
+        (self.folder / "marks").touch()
+        (self.folder / "path").write_text("/usr/bin:/bin")
+        for script in ("workspace.py", "turn.py", "local_checks.py"):
+            with self.subTest(script=script):
+                request = 'import sys;sys.path.insert(0,sys.argv[1]);import door;sys.exit(door.ask(sys.argv[2],["--help"]))'
+                done = subprocess.run([test_xcode_fence.FENCE, sys.executable, "-c", request,
+                                       str(test_xcode_fence.ROOT / "xcode_turn"), script], env=self.variables, cwd=self.home,
+                                      text=True, capture_output=True, timeout=30)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn("usage:", done.stdout)
+        run = self.queue("--xcode", command=("true",))
+        self.assertIn("say what it's for, with --ticket", run.communicate(timeout=30)[1])
+
     def test_codex_keeps_its_restrictions_through_the_queue(self):
         (self.folder / "marks").touch()
         (self.folder / "path").write_text("/usr/bin:/bin")
@@ -159,23 +206,52 @@ class Publication(unittest.TestCase):
 
     def test_worker_rejects_an_ordinary_fence_under_the_lock(self):
         with mock.patch.object(cc, "XCODE_LOCK") as lock, mock.patch.object(cc, "on_a_mac", return_value=True), \
-                mock.patch.dict(os.environ, CREW_FENCED="1"), mock.patch.object(self.guard.codex_agents, "fenced", return_value=True), \
+                mock.patch.dict(os.environ, CREW_FENCED="1", clear=True), mock.patch.object(self.guard.codex_agents, "fenced", return_value=True), \
                 mock.patch.object(self.guard.codex_agents, "seat_denied", return_value=False):
             lock.exists.return_value = True
             with self.assertRaisesRegex(cc.PolicyError, "starter"):
                 self.guard.check_fence()
 
+    def test_worker_requires_the_keychain_denial_and_no_returning_token(self):
+        with mock.patch.object(cc, "XCODE_LOCK"), mock.patch.object(cc, "on_a_mac", return_value=True), \
+                mock.patch.dict(os.environ, CREW_FENCED="1", clear=True), mock.patch.object(self.guard.codex_agents, "fenced", return_value=True), \
+                mock.patch.object(self.guard.codex_agents, "seat_denied", return_value=True), \
+                mock.patch.object(self.guard.codex_agents, "permission", return_value=1) as permission:
+            self.guard.check_fence()
+            with mock.patch.dict(os.environ, GH_TOKEN="dummy"), self.assertRaisesRegex(cc.PolicyError, "sign-in"):
+                self.guard.check_fence()
+            permission.return_value = 0
+            with self.assertRaisesRegex(cc.PolicyError, "starter"):
+                self.guard.check_fence()
+
+    def test_codex_cannot_use_the_builders_publication(self):
+        with mock.patch.object(cc, "on_a_mac", return_value=True), \
+                mock.patch.object(self.guard.codex_agents, "seat_denied", return_value=True):
+            with self.assertRaisesRegex(cc.PolicyError, "Claude Builder"):
+                self.guard.check_fence(publishing=True)
+
+    def test_older_fenced_chats_are_identified_during_the_probe(self):
+        import seat
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(seat, "crew_folders", return_value=[folder]), \
+                mock.patch.object(seat.heavy_run, "processes", return_value=[(99, 1, "codex", "codex app-server")]), \
+                mock.patch.object(seat, "works_in", return_value={99: folder}), mock.patch.object(seat, "living", return_value=True), \
+                mock.patch.object(cc, "XCODE_LOCK"), mock.patch.object(self.guard.codex_agents, "fenced", return_value=True), \
+                mock.patch.object(self.guard.codex_agents, "seat_denied", return_value=False):
+            with self.assertRaisesRegex(cc.PolicyError, "older Codex chats.*process 99"):
+                self.guard.probe()
+
     def test_publication_and_block_list(self):
         import argparse
         guard, app = self.guard, Path.cwd()
-        args = argparse.Namespace(ticket=KEY, verb="push", title="Work", base="develop")
+        args = argparse.Namespace(ticket=KEY, verb="push", title="Work", base="develop", head="a" * 40)
         answers = {"--git-common-dir": str(app / ".git"), "--show-toplevel": str(app / "work"), "--show-current": "t-1",
-                   "origin": "git@github.com:acme/example-app.git", "--remotes=origin": "file.py"}
+                   "origin": "https://github.com/acme/example-app.git", "HEAD": args.head, "--remotes=origin": "file.py"}
         with mock.patch.object(guard, "git", side_effect=lambda *words: answers[words[-1]]), \
                 mock.patch.object(guard.install_bots, "personal_blocks", return_value=[]) as local, \
                 mock.patch.object(guard.this_computer, "which", side_effect=lambda name: name):
             command = guard.publication(args, self.profile, self.events, app)
-            self.assertEqual(guard.allowed(command), ["git", "push", "origin", "HEAD:refs/heads/t-1"])
+            self.assertEqual(guard.allowed(command), ["git", "push", "--no-follow-tags", "origin", args.head + ":refs/heads/t-1"])
             for denied in (["gh", "pr", "merge", "1"], ["git", "push", "origin", "main"], ["gh", "secret", "list"]):
                 with self.assertRaises(cc.PolicyError):
                     guard.allowed(denied)
@@ -188,6 +264,10 @@ class Publication(unittest.TestCase):
             for key, bad in (("origin", "git@github.com:acme/other.git"), ("--remotes=origin", "src/.env\0app.py")):
                 with mock.patch.dict(answers, {key: bad}), self.assertRaises(cc.PolicyError):
                     guard.publication(args, self.profile, self.events, app)
+            with mock.patch.dict(answers, {"origin": "git@github.com:acme/example-app.git"}), self.assertRaisesRegex(cc.PolicyError, "HTTPS"):
+                guard.publication(args, self.profile, self.events, app)
+            with mock.patch.dict(answers, {"HEAD": "b" * 40}), self.assertRaisesRegex(cc.PolicyError, "handed over"):
+                guard.publication(args, self.profile, self.events, app)
             for verb, action in (("open", "create"), ("update", "edit")):
                 args.verb = verb
                 self.assertEqual(guard.publication(args, self.profile, self.events, app)[:3], ["gh", "pr", action])

@@ -971,7 +971,7 @@ def evaluate_start(profile, snapshot, request, now):
             group = [t for t in reviewed if t.design == request.feature]
             if group:
                 reviewed = group + [t for t in reviewed if t.design is None]
-        if any(t.coded_on_codex or t.worker_provider == "codex" for t in reviewed):
+        if any(t.coded_on_codex for t in reviewed):
             model = claude_check(role, level)
     details = {"project": profile.project, "crew": request.crew, "role": role, "model": str(model)}
     if role in LEVEL_ROLES:

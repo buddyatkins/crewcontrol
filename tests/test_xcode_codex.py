@@ -139,6 +139,67 @@ except PermissionError:
         done = self.start(STARTER, self.crew)
         self.assertEqual(done.stdout.splitlines(), ["True", "refused"], done.stderr)
 
+    def test_worker_cannot_use_the_usual_github_sign_ins(self):
+        # No real account, credential service, program or network request.
+        files = [".config/gh/hosts.yml", ".git-credentials", ".netrc", ".config/git/credentials",
+                 "Library/Keychains/login.keychain-db", ".ssh/id_fake", ".env.test", ".ENV", "test.PEM",
+                 "credentials.json", ".aws/credentials"]
+        for name in [*files, ".codex/auth.json"]:
+            path = self.home / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("stand-in")
+        for name in ("gh", "git-credential-osxkeychain", "security", "ssh"):
+            path = self.bin / name
+            path.write_text("#!/bin/sh\nexit 0\n")
+            path.chmod(0o755)
+        variables = {"GH_TOKEN": "dummy", "GITHUB_TOKEN": "dummy", "SSH_AUTH_SOCK": "dummy", "GIT_ASKPASS": "dummy",
+                     "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "dummy", "GIT_CONFIG_VALUE_0": "dummy"}
+        script = self.home / "check.py"
+        script.write_text(f"""
+from pathlib import Path
+import os, sys, subprocess
+sys.path.insert(0, "{ROOT / 'xcode_turn'}")
+import codex_agents
+home = Path.home()
+for name in {files!r}:
+    try:
+        (home / name).open().close()
+    except PermissionError:
+        continue
+    raise AssertionError(name)
+for command in ("gh", "git-credential-osxkeychain", "security", "ssh"):
+    try:
+        subprocess.run([home / "bin" / command])
+    except PermissionError:
+        continue
+    raise AssertionError(command)
+assert not set({list(variables)!r}).intersection(os.environ)
+assert codex_agents.permission(os.getpid(), b"com.apple.securityd", b"mach-lookup", 2) == 1
+assert (home / ".codex/auth.json").read_text() == "stand-in"
+package = Path("node_modules/example")
+package.mkdir(parents=True)
+(package / "index.js").write_text("stand-in")
+assert (package / "index.js").read_text() == "stand-in"
+""")
+        self.codex(f'#!/bin/bash\nexec "{sys.executable}" "{script}"')
+        done = self.start(STARTER, self.crew, **variables)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "needs npm for an offline fixture")
+    def test_an_offline_package_with_no_sign_in_still_installs(self):
+        # Only two local manifests in a disposable home, no package code or registry.
+        (self.crew / "package.json").write_text('{"name":"demo","version":"1.0.0","dependencies":{"sample":"file:sample"}}')
+        package = self.crew / "sample"
+        package.mkdir()
+        (package / "package.json").write_text('{"name":"sample","version":"1.0.0"}')
+        node, npm = shutil.which("node"), shutil.which("npm")
+        self.variables = {key: self.variables[key] for key in ("HOME", "TMPDIR", "PATH")}
+        self.codex(f'#!/bin/bash\nexec "{node}" "{npm}" install --offline --ignore-scripts --no-fund --no-audit '
+                   '--userconfig="$HOME/user-config" --globalconfig="$HOME/global-config"')
+        done = self.start(STARTER, self.crew)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue((self.crew / "node_modules/sample/package.json").is_file())
+
     def test_a_word_in_the_surroundings_doesnt_loosen_the_fence(self):
         self.codex()
         self.assertIn("open=refused", self.start(STARTER, self.crew, CREW_MAY_OPEN="yes").stdout)
@@ -176,12 +237,15 @@ except PermissionError:
             self.assertEqual(done.returncode, 127)
             self.assertIn("isn't installed", done.stderr)
 
-    def test_inside_a_fence_it_needs_no_second_one_and_a_false_mark_doesnt_help(self):
+    def test_inside_a_claude_fence_it_refuses_and_a_false_mark_doesnt_help(self):
         self.codex()
         fence = str(ROOT / "xcode_turn" / "fence")
         done = subprocess.run([fence, STARTER, "x"], cwd=self.crew, env=self.variables, input="", capture_output=True, text=True, timeout=60)
-        self.assertEqual(done.returncode, 7, done.stderr)
-        self.assertIn("launchctl=refused", done.stdout)
+        self.assertEqual(done.returncode, 126, done.stderr)
+        self.assertIn("own fence", done.stderr)
+        again = subprocess.run([fence, STARTER, "x"], cwd=self.crew, env={**self.variables, "CREW_CODEX": "1"},
+                               input="", capture_output=True, text=True, timeout=60)
+        self.assertEqual(again.returncode, 126, again.stderr)
         self.assertIn("launchctl=refused", self.start(STARTER, self.crew, CREW_FENCED="1").stdout)
 
     def test_without_a_fence_codex_doesnt_start_in_a_crew_folder(self):

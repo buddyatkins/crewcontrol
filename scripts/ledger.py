@@ -322,7 +322,7 @@ OPTIONAL = {
     "hotfix_approved": {"incident": _maybe(_text)}, "architect_call": {"followup": _maybe(_key)},
     "tickets_created": {"parent": _maybe(_key), "setup": _keys, "quick_fix": _switch, "milestone": _maybe(_text),
                         "incident": _maybe(_text), "levels": _ratings},
-    "ticket_started": {"level": _one(*cc.LEVELS), "provider": _one(*cc.AGENTS)},
+    "ticket_started": {"level": _one(*cc.LEVELS), "provider": _one(*cc.AGENTS), "codex_without_xcode": _switch},
     "ticket_marked": {"screen": _one("yes", "no"), "xcode": _one("yes", "no"), "for": _text},     # one of the first two
     "review_requested": {"integration": _switch, "retest": _switch}, "merged": {"merge_back": _switch},
     "verdict": {"integration": _switch, "check_failed": _switch, "level": _one(*cc.LEVELS)},
