@@ -598,7 +598,7 @@ Orca bots act as you. **Your own Linear changes never start a bot rule, and your
 | Project Manager → Architect | A call or fix tickets it still owes, a ticket to replace after your answer, or a cancelled ticket | Direct message |
 | Reviewer → Architect | Second failed review: `@Architect` | Direct message |
 | Architect → Project Manager | "Needs the owner": `@ProjectManager` | Direct message |
-| Builder ⇄ Architect | Checks still failing after `max_ci_attempts`, or an unclear ticket: `@Architect`. A corrected ticket comes back, and doesn't count as an escalation call. | Direct message |
+| Builder ⇄ Architect | Checks still failing after `max_ci_attempts` and no Architect's call yet, or an unclear ticket: `@Architect`. A corrected ticket comes back, and doesn't count as an escalation call. | Direct message |
 | Architect → Project Manager | A call that splits, drops or adds tickets | Direct message |
 | Architect → Builder, or Release for a set-up ticket | A technical call, for one more round, or rounds 3 to 5 with `step_up` | Direct message |
 | Architect → Reviewer | A call that accepts the work: check the same version against it | Direct message |
@@ -606,7 +606,7 @@ Orca bots act as you. **Your own Linear changes never start a bot rule, and your
 | Reviewer → Monitor | Acceptance screenshots from staging are added | Direct message |
 | Release → Architect | An undo or a deploy that failed, a data change that can't be undone, or drift it can't fix | Direct message |
 | Release → Project Manager | A set-up step for you or a ticket done; a release refused; an undo done; a feature taken out; a quick fix copied back | Direct message |
-| Builder → Project Manager | Parked, stopped or cancelled as asked, or checks still failing after the Architect's extra round | Reply, or direct message |
+| Builder → Project Manager | Parked, stopped or cancelled as asked, or checks still failing after the Architect's extra round, or its extra rounds with `step_up` | Reply, or direct message |
 | Monitor → Release, no incident | A certificate or domain that's about to expire, a pipeline problem, or "Weekly drift check". Release answers that one with the result. | Direct message |
 | Project Manager ⇄ Reviewer | Asks for acceptance evidence; Reviewer replies with the link | Direct message |
 | Designer ⇄ Architect | Rough size, if unsure | Direct message |
@@ -876,7 +876,7 @@ Each app has its own Linear workspace, with the one team it comes with (D-055). 
 
 Written by the judge and posted once per pull request head: in full as a pull request comment, and as one line plus a link in the `crew` room.
 
-- `PASS`, `FIX` or `BLOCK`, pinned to the full head SHA, with **round *n* of 2** and the ticket's level
+- `PASS`, `FIX` or `BLOCK`, pinned to the full head SHA, with **round *n* of 2**, or of 5 with `step_up`, and the ticket's level
 - The target-branch commit it was tested with
 - Blockers, each with what goes wrong, for whom, how to see it, file:line and a concrete fix
 - The readers' findings that held up when checked against the code. Rejected ones are listed briefly with the reason.

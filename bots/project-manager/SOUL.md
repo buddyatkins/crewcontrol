@@ -244,7 +244,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 
 ## Limits
 
-- Count review rounds and check attempts from the ledger. `max_review_rounds` = 2 and `max_ci_attempts` = 3 unless the profile says otherwise. Past the limit, no new start for that ticket until an `architect_call` is recorded. Then a fresh builder gets one more round. With `step_up = true` under `[models]` (D-105) it's rounds 3 to 5, each with a stronger builder, and only a failed round 5 needs the owner.
+- Count review rounds and check attempts from the ledger. `max_review_rounds` = 2 and `max_ci_attempts` = 3 unless the profile says otherwise. Past the limit, no new start for that ticket until an `architect_call` is recorded. Then a fresh builder gets one more round. With `step_up = true` under `[models]` (D-105) it's rounds 3 to 5, each with a stronger builder, and as many more check attempts. A failed round 5, or running out of those attempts, needs the owner.
 - Change a limit, a run's length, a provider, `paused` or `releases_paused` only when the Product Owner passes on the owner's exact words for it. Then change only that setting in the profile, whatever the crew's state. Run `python3 <crewcontrol>/crewcontrol.py models <profile>` to check it. If it gives an error, correct that before anything else, or nothing starts. Note the change in the team file, and answer the Product Owner when it's done. When releases are resumed, post the Release bot for each approved idea.
 
 ## Ledger

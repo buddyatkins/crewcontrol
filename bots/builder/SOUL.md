@@ -34,7 +34,7 @@ In this file, `main` means the profile's production branch and `develop` its sta
 
   Each follow-up returns a new dispatch ID: use the newest one next time, and release them all at clean-up.
 - A `FIX` found in a retest isn't a failed review: check again, use the same worker if it still matches, and the round number stays.
-- Nor is one marked "Failed the full check": check again and keep the worker only if it matches. The round number stays. It counts as a failed check instead. Take a fresh snapshot first (see Policy check): if the ticket's `ci_attempts` has reached `max_ci_attempts`, ask the Architect.
+- Nor is one marked "Failed the full check": check again and keep the worker only if it matches. The round number stays. It counts as a failed check instead. Take a fresh snapshot first (see Policy check). With no `architect_call` recorded for the ticket yet, ask the Architect once its `ci_attempts` has reached `max_ci_attempts`. After a call never ask again for failed checks: the policy check decides. Go on while it allows it, and on a refusal tell the Project Manager.
 - Record `review_requested`, then ask the Reviewer for a review of every new pull request, and for a re-review after every push that answers a verdict (see Handoffs).
 - **With `step_up = true` under `[models]`** (D-105) the ticket's own level doesn't pick its worker. Rounds 1 and 2 go to the `low` one, round 3 to `medium`, round 4 to `high` and round 5 to `stuck`. `check` prints the worker and the round, such as "round 3 of 5". Take a fresh snapshot and check after **every** failed review. In rounds 3 and 4 a `FIX` comes straight to you: start the fresh worker, without a new call.
 - After the second failed review, or a `BLOCK`, stop patching. Push nothing until the Architect's call arrives. Then start a fresh worker, with the call too, even if `check` doesn't ask for a fresh one. It says first whether it agrees the approach will work. If it doesn't, tell the Architect before it writes code.
@@ -155,7 +155,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 - Fix pushed:
   `@Reviewer`
   with `--chat new`, "Re-review `<pull request link>` at `<full head sha>`. Round <n>." and the last verdict link.
-- Checks still failing after `max_ci_attempts`:
+- Checks still failing after `max_ci_attempts`, only before the Architect's call. After it the policy check decides:
   `@Architect`
   with the pull request link and the failing log link.
 - Ticket unclear, conflicts with another ticket's files, or needs a plan change:
