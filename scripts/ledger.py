@@ -27,6 +27,7 @@ import contextlib
 import fcntl
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -49,7 +50,7 @@ IDEA_STEPS = ("designing", "planning", "plan_waiting", "building", "ready_for_st
 ANSWERED = "answered"       # the owner answered a card and nothing followed
 CLOSED = ("merged", "cancelled")
 HOLDS = ("hold_started", "hold_extended", "hold_ended")     # hold.py writes and reads these
-ASIDE = ("ticket_marked", "ticket_raised", "early_look", *HOLDS)     # says something about the work, and moves none of it
+ASIDE = ("ticket_marked", "ticket_raised", "early_look", "readers_drawn", *HOLDS)     # says something about the work, and moves none of it
 LINEAR_TIMEOUT = 20         # seconds for one command
 HOPELESS = ("linear_rate_limited", "linear_not_connected", "linear_auth_expired", "linear_network_error",
             "linear_timeout", "linear_invalid_workspace")       # Orca's error codes after which the next command fails too
@@ -258,6 +259,17 @@ def _ratings(value):
         f"must give {', '.join(cc.RATINGS)} for each key, such as {{\"APP-12\": \"low\"}}"
 
 
+def _subjects(value):
+    return None if isinstance(value, list) and value and all(isinstance(one, str) and one in cc.SUBJECTS for one in value) \
+        and len(set(value)) == len(value) else f"must be a list of the readers that start: {', '.join(cc.SUBJECTS)}"
+
+
+def _read_by(value):
+    return None if isinstance(value, dict) and set(value) <= set(cc.SUBJECTS) \
+        and all(isinstance(one, str) and one in (*cc.AGENTS, cc.JUDGE) for one in value.values()) else \
+        'must say who read each subject, claude, codex or judge, such as {"tests": "codex"}'
+
+
 def _switch(value):
     return None if type(value) is bool else "must be true or false"
 
@@ -295,6 +307,7 @@ FIELDS = {
     "ticket_done": {"ticket": _key, "by": _one("release"), "note": _text},
     "review_requested": {"ticket": _maybe(_key), "pr": _number, "head": _sha, "round": _number},
     "review_started": {"pr": _number, "head": _sha},
+    "readers_drawn": {"ticket": _maybe(_key), "pr": _number, "head": _sha, "round": _number, "readers": _subjects},
     "verdict": {"ticket": _maybe(_key), "pr": _number, "head": _sha, "base_sha": _sha,
                 "verdict": _one(*cc.VERDICTS), "round": _number},
     "retested": {"pr": _number, "head": _sha, "base_sha": _sha},
@@ -327,14 +340,15 @@ OPTIONAL = {
     "ticket_marked": {"screen": _one("yes", "no"), "xcode": _one("yes", "no"), "for": _text},     # one of the first two
     "review_requested": {"integration": _switch, "retest": _switch}, "merged": {"merge_back": _switch},
     "review_started": {"ticket": _key, "round": _number, "provider": _one(*cc.AGENTS)},
-    "verdict": {"provider": _one(*cc.AGENTS), "integration": _switch, "check_failed": _switch, "level": _one(*cc.LEVELS)},
+    "verdict": {"provider": _one(*cc.AGENTS), "integration": _switch, "check_failed": _switch, "level": _one(*cc.LEVELS),
+                "readers": _read_by},
     "released": {"backup": _maybe(_text)}, "rolled_back": {"incident": _maybe(_text)},
     "hotfix_released": {"incident": _maybe(_text)}, "policy_refused": {"ticket": _maybe(_key)},
 }
 SETUP_START = {"branch": _maybe(_text), "dispatch": _maybe(_text)}     # the Release bot has no worker
 # Readers look things up by these. On a line that doesn't check them, a list there would stop them all.
 SINGLE = {name for fields in (*FIELDS.values(), *OPTIONAL.values()) for name in fields} \
-    - {"tickets", "setup", "designs", "levels"} | {"card"}
+    - {"tickets", "setup", "designs", "levels", "readers"} | {"card"}
 NO_DESIGN = ("wrapped_up",)
 MAYBE_NO_DESIGN = ("live_checks", "incident_opened", "incident_closed", "all_clear", "policy_refused", "released",
                    "rolled_back", "hotfix_released")
@@ -385,6 +399,8 @@ def checked(text):
         problems.append('ticket can only be null with "integration": true')
     if kind in ("review_started", "verdict") and "provider" in event:
         problems.append("the policy chooses the provider, leave it out")
+    if kind == "readers_drawn" and "drawn" in event:
+        problems.append("the script draws, leave drawn out")
     if kind == "review_started" and ("round" in event) != ("ticket" in event):
         problems.append("give the ticket and round together")
     if kind == "ticket_marked" and ("screen" in event) == ("xcode" in event):
@@ -629,6 +645,46 @@ def bind_review(event, events, args):
     if not decision.eligible:
         raise LedgerError("Review refused. " + ". ".join(decision.reasons))
     event["provider"] = decision.details["model"].split()[0]
+
+
+def by_codex(events, profile):
+    """The tickets with code from Codex. A start that doesn't say counts too where the profile has a coder on Codex."""
+    own = any(profile.levels[level][cc.WORKER].agent == "codex" for level in cc.LEVELS)
+    return {key for key, agents in coding_history(events).items() if "codex" in agents or own and None in agents}
+
+
+def draws(events, number):
+    """The usable draws of a pull request's readers, oldest first (D-108)."""
+    return [e for e in events if e["event"] == "readers_drawn" and e.get("pr") == number and type(e.get("round")) is int
+            and isinstance(e.get("drawn"), list) and all(isinstance(one, str) and one in cc.SUBJECTS for one in e["drawn"])]
+
+
+def drawn_for(events, number, head):
+    """The subjects drawn for this version, or None. A new version needs a line of its own, also within a round."""
+    return next((e["drawn"] for e in reversed(draws(events, number)) if e.get("head") == head), None)
+
+
+def bind_draw(event, events, args):
+    """Draw once a round, under the ledger lock. A restart, or a new version in the round, keeps what was drawn."""
+    if not args.profile:
+        raise LedgerError("A draw needs --profile")
+    profile = cc.load_profile(args.profile)
+    if not profile.random_codex_readers:
+        raise LedgerError("This app draws no readers: its profile has no random_codex_readers")
+    key, turn, last = event["ticket"], event["round"], next(reversed(draws(events, event["pr"])), None)
+    if last and last["round"] != turn:      # or a higher number would be a second try
+        since = events[events.index(last) + 1:]
+        over = any(e["event"] == "verdict" and (e.get("pr"), e.get("round")) == (event["pr"], last["round"])
+                   or key and e["event"] == "architect_call" and e.get("ticket") == key for e in since)
+        if turn < last["round"] or not over:
+            raise LedgerError(f"Not drawn: round {last['round']} of this pull request has a draw, and no verdict yet")
+    mine = {key} if key else {k for k, t in Board(events).tickets.items() if t["design"] == event["design"]}
+    if mine & by_codex(events, profile):
+        event["drawn"] = []                 # Codex never reads what it wrote because of a draw
+    elif last and last["round"] == turn:
+        event["drawn"] = last["drawn"]
+    else:
+        event["drawn"] = sorted(random.sample(event["readers"], min(profile.random_codex_readers, len(event["readers"]))))
 
 
 def seat_needs(events):
@@ -938,6 +994,8 @@ def add(args):
     def build(events):
         if event["event"] in ("review_started", "verdict") and event.get("ticket"):
             bind_review(event, events, args)
+        elif event["event"] == "readers_drawn":
+            bind_draw(event, events, args)
         if event["event"] == "ticket_done" and not Board(events).tickets.get(event["ticket"], {}).get("setup"):
             raise LedgerError(f"Not recorded, ticket_done: {event['ticket']} isn't a set-up ticket. "
                               "Any other ticket is finished by merging its pull request")
@@ -951,6 +1009,8 @@ def add(args):
     event = append(args.ledger, build)
     if event["event"] == "review_started" and event.get("provider"):
         print("Review provider for this round is " + cc.PROVIDER_NAMES[event["provider"]])
+    if event["event"] == "readers_drawn":
+        print("On Codex this round: " + (", ".join(event["drawn"]) or "no reader, because Codex wrote some of this code"))
     print(f"Recorded {event['event']}", flush=True)     # Linear can take a while, and the line is safe already
     if args.profile:
         try:

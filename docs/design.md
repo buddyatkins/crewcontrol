@@ -534,6 +534,8 @@ Without Codex, or while the Xcode lock is on (D-087), correctness runs on Sonnet
 
 **[Optional review at the Claude limit](codex.md) (D-102).** A fresh reading at the cap can select Codex for a new round on a D-101 ticket coded entirely by Codex and still marked no. Fresh readers and judge use a different model from every writer. A round keeps one provider, subject to its own plan limit. The Claude Reviewer runs the queued full check and posts the judge's verdict for the exact commits. Finished features stay on Claude.
 
+**[Readers drawn at random](codex.md#readers-drawn-at-random-d-108) (D-108).** With `random_codex_readers`, a script draws that many of each review round's readers, whole features included, and they run on the matching OpenAI model. The ledger keeps the draw for the round. The judge stays as it is, and code that Codex wrote gets no draw.
+
 - **The Architect rates each ticket** by how hard it is, not by how long. **Low:** one obvious place, copies a pattern the app already has, easy to check. **Medium:** normal work with a clear plan. **High:** a new pattern, several parts of the app at once, tricky timing or syncing, sign-in, private data or data changes. Not sure: the higher one.
 - **With `step_up`** (D-105) the coding worker follows the [round](#when-the-team-gets-stuck-the-escalation-ladder) instead of the level. The rest of this list still holds for the review.
 - **It only goes up.** Each failed review moves a ticket up one level, to high at most. After the Architect's call it is on "stuck". The review moves up with it. A failed retest or full check doesn't move it.
@@ -952,6 +954,7 @@ Add `.crewcontrol/` to the project's `.gitignore`.
 | `ticket_done` | Release bot | A set-up ticket with no code is finished |
 | `review_requested` | Whoever asks | Just before asking the Reviewer, retests included |
 | `review_started` | Reviewer | Before the first worker. On D-101 tickets the script records the provider for this round and copies it to the verdict |
+| `readers_drawn` | Reviewer | Before the first reader, in an app with `random_codex_readers`. The script draws who runs on Codex this round (D-108) |
 | `cancel_requested` | Product Owner, before telling the Project Manager | You cancel an idea that's being built or on staging. It blocks that idea's starts and merges until it's dropped. |
 | `ticket_cancelled` | Project Manager or Architect | A ticket won't be built. The Architect records it when it revises a plan. |
 | `dropped` | Product Owner before G2, Project Manager while building, Release bot once on staging | An idea is cancelled |

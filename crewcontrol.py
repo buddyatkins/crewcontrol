@@ -74,6 +74,14 @@ CLAUDE_READER = "claude claude-sonnet-5-6 high"
 # have a guide in bots/reviewer/readers/.
 JUDGE = "judge"
 READERS = ("reader_correctness", "reader_tests", "reader_maintainability", "reader_design", "reader_security")
+SUBJECTS = tuple(role.removeprefix("reader_") for role in READERS)     # what the ledger calls them
+# What a reader that is drawn runs on (D-108), by what Claude would use for it. Opus has one, whatever its effort.
+CODEX_MATCHES = {
+    "sonnet low": "codex gpt-6.2-sol medium",
+    "sonnet medium": "codex gpt-6.2-sol high",
+    "sonnet high": "codex gpt-6.2-sol xhigh",
+    "opus": "codex gpt-6.3-astra high",
+}
 LEVEL_ROLES = (WORKER, JUDGE, *READERS)     # their model depends on the ticket's level
 _HIGH = {
     WORKER: "claude claude-opus-5-6 medium",
@@ -167,7 +175,8 @@ PROFILE_KEYS = {
     "spend": {"plan_usage_cap_percent", "stale_after_seconds"},
     "limits": {"max_builders", "max_open_prs", "max_review_rounds", "max_ci_attempts",
                "max_heavy_runs", "stall_minutes"},
-    "models": set(DEFAULT_MODELS) | {*LEVELS, "with_xcode_lock", "codex_without_xcode", "codex_review_at_cap", "step_up"},
+    "models": set(DEFAULT_MODELS) | {*LEVELS, "with_xcode_lock", "codex_without_xcode", "codex_review_at_cap", "step_up",
+                                     "random_codex_readers"},
     "models.with_xcode_lock": set(READERS),
     **{f"models.{level}": set(LEVEL_ROLES) for level in LEVELS},
     "merge": {"who_merges"},
@@ -269,6 +278,8 @@ class Profile:
     linear: Linear | None = None  # None: tickets aren't shown in Linear
     codex_without_xcode: bool = False
     codex_review_at_cap: bool = False
+    random_codex_readers: int = 0  # how many of a round's readers are drawn to run on Codex (D-108)
+    drawn: dict = field(default_factory=dict)  # level -> reader -> its Model when drawn
     step_up: bool = False  # the easy team codes first, and the team steps up from the round after the Architect's look
 
     @property
@@ -292,6 +303,7 @@ class Profile:
         table |= {f"{level}.{role}": model for level, models in self.levels.items() for role, model in models.items()}
         if self.codex_without_xcode:
             table |= {f"{level}.without_xcode": parse_model(value, WORKER) for level, value in CODEX_WORKERS.items()}
+        table |= {f"{level}.{role}.drawn": model for level, models in self.drawn.items() for role, model in models.items()}
         return table
 
 
@@ -396,6 +408,17 @@ def claude_check(role, level, stand_in=None):
     return parse_model(default if default.startswith("claude ") else CLAUDE_READER, role)
 
 
+def codex_match(model, where):
+    """What this reader runs on when it's drawn (D-108). One that is on Codex already keeps its model."""
+    if model.agent == "codex":
+        return model
+    found = CODEX_MATCHES.get("opus" if "opus" in model.name else f"sonnet {model.effort}" if "sonnet" in model.name else None)
+    if found is None:
+        raise PolicyError(f"With random_codex_readers {where} must be Sonnet with low, medium or high effort, or Opus: "
+                          f"'{model}' has no matching Codex model")
+    return parse_model(found, where)
+
+
 def parse_profile(data, xcode_lock=False):
     """Validate a profile dict (from TOML) and return a Profile. Raises PolicyError.
     xcode_lock: the readers in [models.with_xcode_lock] stand in for those that run on Codex."""
@@ -427,6 +450,10 @@ def parse_profile(data, xcode_lock=False):
         given = _table(models_in.get(level, {}), f"models.{level}")
         levels[level] = {role: parse_model(given.get(role, default), f"models.{level}.{role}")
                          for role, default in defaults.items()}
+    draws = _whole(models_in.get("random_codex_readers", 0), "models.random_codex_readers", 0)
+    # Before anything below puts a reader of Codex on Claude: one that is drawn keeps the model the profile names.
+    drawn = {level: {role: codex_match(roles[role], f"models.{level}.{role}") for role in READERS}
+             for level, roles in levels.items()} if draws else {}
 
     stand_ins = {role: parse_model(value, f"models.with_xcode_lock.{role}") for role, value in
                  _table(models_in.get("with_xcode_lock", {}), "models.with_xcode_lock").items()}
@@ -477,6 +504,8 @@ def parse_profile(data, xcode_lock=False):
             raise PolicyError(f"spend.plan_usage_cap_percent needs a {model.agent} limit "
                               f"(models.{role} uses {model.agent})")
 
+    if draws and "codex" not in caps:
+        raise PolicyError("random_codex_readers needs a Codex plan limit in spend.plan_usage_cap_percent")
     if split and ("codex" not in caps or caps["codex"] > 80):
         raise PolicyError("codex_without_xcode needs a Codex plan limit of 80 percent or less")
     limits = _table(data["limits"], "limits")
@@ -564,6 +593,8 @@ def parse_profile(data, xcode_lock=False):
         levels=levels,
         codex_without_xcode=split,
         codex_review_at_cap=fallback,
+        random_codex_readers=draws,
+        drawn=drawn,
         step_up=step_up,
         who_merges=who,
         branches=branches,
@@ -603,6 +634,7 @@ class Ticket:
     needs_xcode: bool | None = None
     worker_provider: str | None = None
     coded_on_codex: bool = False
+    codex_wrote: bool = False        # some of its code, whatever setting chose that worker
     codex_checker: str | None = None
     review_provider: str | None = None
     builder_workspace: str | None = None  # counted in builders_without_pr (D-103)
@@ -625,6 +657,7 @@ class PullRequest:
     tested_base_sha: str | None = None  # target-branch commit it was last tested with
     capacity_ticket: str | None = None  # ledger proof for capacity only (D-103)
     takes_out: bool = False             # takes its design back out of staging
+    drawn_readers: tuple | None = None  # subjects drawn to run on Codex for this head; None = no draw recorded (D-108)
     checks_cover: str | None = None     # "everything", or "part": only the side of the app it changes
 
 
@@ -703,6 +736,12 @@ def _sha(value, where):
     return value.lower()
 
 
+def _subjects(value, where):
+    if not isinstance(value, list) or not all(isinstance(one, str) and one in SUBJECTS for one in value):
+        raise PolicyError(f"{where} must be a list of {', '.join(SUBJECTS)}")
+    return tuple(value)
+
+
 def _object(value, where):
     if not isinstance(value, dict):
         raise PolicyError(f"{where} must be a JSON object")
@@ -745,6 +784,7 @@ def parse_snapshot(data):
             needs_xcode=_maybe(entry, "needs_xcode", _switch, f"{where}.needs_xcode"),
             worker_provider=_maybe(entry, "worker_provider", _choice(AGENTS), f"{where}.worker_provider"),
             coded_on_codex=bool(_maybe(entry, "coded_on_codex", _switch, f"{where}.coded_on_codex")),
+            codex_wrote=bool(_maybe(entry, "codex_wrote", _switch, f"{where}.codex_wrote")),
             codex_checker=_maybe(entry, "codex_checker", _choice(CODEX_CHECKERS), f"{where}.codex_checker"),
             review_provider=_maybe(entry, "review_provider", _choice(AGENTS), f"{where}.review_provider"),
             builder_workspace=_maybe(entry, "builder_workspace", _text, f"{where}.builder_workspace"),
@@ -775,6 +815,7 @@ def parse_snapshot(data):
             tested_base_sha=_maybe(entry, "tested_base_sha", _sha, f"{where}.tested_base_sha"),
             capacity_ticket=_maybe(entry, "capacity_ticket", _text, f"{where}.capacity_ticket"),
             takes_out=bool(_maybe(entry, "takes_out", _switch, f"{where}.takes_out")),
+            drawn_readers=_maybe(entry, "drawn_readers", _subjects, f"{where}.drawn_readers"),
             checks_cover=_maybe(entry, "checks_cover", _choice(CHECKS_COVER), f"{where}.checks_cover"),
         )
 
@@ -1011,6 +1052,20 @@ def _serious_incident(snapshot, stale):
     return None
 
 
+def _draw(snapshot, request):
+    """(the subjects drawn for the version under review, why nobody can tell). Only the record counts (D-108)."""
+    if not request.ticket and not request.feature:
+        return (), ["Say what is reviewed, so that its draw can be found: add --ticket <KEY>, or --feature <slug>"]
+    found = [pr for pr in snapshot.prs.values() if (pr.ticket == request.ticket if request.ticket else
+                                                    pr.ticket is None and pr.design == request.feature)]
+    if len(found) != 1:
+        return (), [f"The latest status reading has {len(found) or 'no'} open pull requests for this, so its draw can't be found"]
+    if found[0].drawn_readers is None:
+        return (), ["No draw of the readers is recorded for this version. Record readers_drawn, and take a fresh snapshot "
+                    "before starting any of them"]
+    return found[0].drawn_readers, []
+
+
 CHANGING = "is on hold: the owner is changing the idea, and the new plan isn't approved yet"
 
 
@@ -1022,7 +1077,8 @@ def evaluate_start(profile, snapshot, request, now):
     model = profile.model_for(role, level)
     if role == WORKER and profile.codex_without_xcode and ticket and ticket.needs_xcode is False:
         model = parse_model(CODEX_WORKERS[level], WORKER)
-    if role in (*READERS, JUDGE) and model.agent == "codex":
+    reviewed = ()
+    if role in (*READERS, JUDGE):
         # A whole feature can contain earlier Codex work even after the switch is undone.
         reviewed = (ticket,) if ticket else snapshot.tickets.values()
         if not request.ticket and request.feature:
@@ -1030,7 +1086,7 @@ def evaluate_start(profile, snapshot, request, now):
             group = [t for t in reviewed if t.design == request.feature]
             if group:
                 reviewed = group + [t for t in reviewed if t.design is None]
-        if any(t.coded_on_codex for t in reviewed):
+        if model.agent == "codex" and any(t.coded_on_codex for t in reviewed):
             model = claude_check(role, level)
     review_errors = []
     if role in (*READERS, JUDGE) and ticket and not request.feature:
@@ -1050,6 +1106,11 @@ def evaluate_start(profile, snapshot, request, now):
             elif pinned == "codex" or used >= profile.plan_usage_cap_percent["claude"]:
                 effort = "high" if role == JUDGE or level in ("high", "stuck") else "medium"
                 model = Model("codex", ticket.codex_checker, effort)
+    if role in READERS and profile.random_codex_readers and not review_errors \
+            and not any(t.coded_on_codex or t.codex_wrote for t in reviewed):     # D-102 only reviews what Codex wrote
+        drawn, review_errors = _draw(snapshot, request)
+        if role.removeprefix("reader_") in drawn:
+            model = profile.drawn[level][role]
     details = {"project": profile.project, "crew": request.crew, "role": role, "model": str(model)}
     if role in (*READERS, JUDGE) and ticket and model.agent == "codex" and ticket.coded_on_codex:
         details.update(fresh_worker=True, note="Start a fresh Codex worker. The Claude Reviewer runs the full check and posts")

@@ -1797,6 +1797,26 @@ Limit: if the app goes online between two parts, its first release waits until t
 
 Affects: `crewcontrol.py`, `scripts/snapshot.py`, `scripts/roll_call.py`, Project Manager soul, design.md Branches, environments and releases, design.html, policy.md, snapshot.md. Refines D-052 and D-064.
 
+### D-108 · Readers drawn at random run on OpenAI's matching model
+Accepted · 2026-12-29 · owner
+
+For every review round, a number of its readers are drawn at random and run on the OpenAI model that matches what Claude would use. An app chooses this with `random_codex_readers` under `[models]`. The owner's number is two. Off by default, and then nothing changes. The rules and the table of models are in [codex.md](codex.md#readers-drawn-at-random-d-108).
+
+- **A script draws, once a round,** among the readers that really start, and the ledger keeps it. An AI that picks isn't chance, and a second draw could be a second try. So a higher round number draws only after a verdict or the Architect's call.
+- **`check` goes by the record.** Without one for the version under review, no reader starts.
+- **Independence comes first.** Code that Codex wrote is never read by Codex because of the draw.
+- **The judge stays on the model the profile gives it,** checks every finding as before, and reads a subject itself when its reader is refused.
+
+Why: the owner wants two of the small checks on the equivalent OpenAI model, chosen at random for every review. Another company's model has other blind spots, and with the reader changing each time, both can be compared on every subject.
+
+Rejected: a fixed pair in the profile, because the owner asked for a new draw every time. Drawing by a formula from the pull request's number, because it could be worked out beforehand. Loosening the fence so that a Codex reader can open GitHub. In the first real reviews with readers behind it `gh` was refused, and what they missed was the pull request's description, which the Reviewer can put in the brief.
+
+Crew view keeps showing the readers, without which of them run on Codex.
+
+Watch: whether Codex's readers find what Claude's miss, and how many of their blockers the judge rejects. Two readers of every review now use the Codex plan.
+
+Affects: `crewcontrol.py`, `scripts/ledger.py`, `scripts/snapshot.py`, `examples/profile.toml`, the Reviewer's instructions, `bots/reviewer/readers.md`, codex.md, design.md, design.html, crew.md, policy.md, snapshot.md. Extends D-073, D-086 and D-087.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

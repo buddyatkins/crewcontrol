@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol as cc  # noqa: E402
 import projects  # noqa: E402
-from ledger import (HOLDS, Board, codex_checker, coding_history, round_provider, rounds_used, seat_needs,  # noqa: E402
+from ledger import (HOLDS, Board, by_codex, codex_checker, coding_history, drawn_for, round_provider, rounds_used, seat_needs,  # noqa: E402
                     unanswered_block)
 
 TIMEOUT = 45                # seconds for one command
@@ -847,7 +847,7 @@ def assemble(profile, readings, now):
         entry = {key: pr[key] for key in ("number", "title", "base", "base_sha", "head_branch", "head_sha", "checks",
                                      "checks_cover")}
         entry |= {"ticket": ticket, "design": design, "verdict": None, "verdict_sha": None, "tested_base_sha": None,
-                  "takes_out": bool(removed)}
+                  "takes_out": bool(removed), "drawn_readers": drawn_for(events or [], pr["number"], pr["head_sha"])}
         # Capacity uses only the ledger. A conflicting number cannot fall
         # back to a branch. Keep the ordinary review and merge lookup separate.
         if not (route or whole_feature or removed) and ":" not in (head or ""):
@@ -883,6 +883,7 @@ def assemble(profile, readings, now):
              and isinstance(e.get("tickets"), list) for key in e["tickets"] if isinstance(key, str)}
     rated, started_for = ratings(events or []), worker_levels(events or [])
     needs, history = seat_needs(events or []), coding_history(events or [])
+    wrote = by_codex(events or [], profile)
     split_work = {e["ticket"] for e in events or [] if e["event"] == "ticket_started"
                   and e.get("provider") == "codex" and e.get("codex_without_xcode") is True
                   and isinstance(e.get("ticket"), str)}
@@ -903,6 +904,7 @@ def assemble(profile, readings, now):
             "needs_xcode": needs.get(key),
             "worker_provider": history[key][-1] if key in history else None,
             "coded_on_codex": key in split_work,
+            "codex_wrote": key in wrote,
             "codex_checker": codex_checker(events, key) if key in split_work else None,
             "review_provider": reviews.get(key),
             "reopened": key not in quick and bool(designs.get(known[key], NEW_DESIGN)["reopened"]),

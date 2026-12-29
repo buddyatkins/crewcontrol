@@ -20,7 +20,7 @@ EVENT = re.compile(r'\{[^{}\n]*"event"[^\n]*?\}(?=[`\s\'|]|$)')
 FIELD = re.compile(r'"(\w+)":\s*("[^"]*"|\[[^\]]*\]|[^,}\]]+)')
 # What a placeholder stands for, by its field. Any other one is a few words.
 SAMPLES = {"design": "dark-mode", "designs": "dark-mode"} | dict.fromkeys(("head", "sha", "base_sha", "from"), "a" * 40) \
-    | dict.fromkeys(("ticket", "tickets", "setup", "followup", "parent"), "APP-1") | {"step": "planning"}
+    | dict.fromkeys(("ticket", "tickets", "setup", "followup", "parent"), "APP-1") | {"step": "planning", "readers": "tests"}
 EXTRA = {"design", "event", "action"}       # action: which start or merge was refused, for people
 
 
