@@ -1785,7 +1785,7 @@ Once the owner has said yes to a part (milestone) of a feature, `next_milestone`
 
 - **Only as far as the 👍 frees the place** (D-064): in an app without a production copy, or while releases are paused. In an app that is online, the place is free once the release has merged into `main`, as before.
 - **The old 👍 counts for nothing else.** The next part takes the place again as soon as it's `staged`, and needs its own final OK. A release still needs that OK too.
-- **What the owner reopened or cancelled, and what was undone or broke staging, holds the place,** also after `next_milestone`.
+- **What the owner reopened or cancelled, and what was undone or broke staging, holds the place once `next_milestone` is recorded,** whichever came first. A later OK doesn't free it then, because it may be a late answer about the old work. Only new work on staging, with its own OK, does. Until `next_milestone`, a 👍 frees the place as before.
 
 The rule is worked out from the ledger as it is, so nothing has to be recorded again.
 

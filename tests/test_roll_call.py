@@ -616,6 +616,7 @@ class NotAStall(Case):
         states = [(), ("staged",), ("staged", "g3"), ("staged", "cancel"), ("staged", "cancel", "late")]
         states += [("staged", "g3", "live", "undone", *more) for more in ((), ("again",), ("cancel",), ("cancel", "late"))]
         states += [("staged", "g3", "next", *more) for more in ((), ("reopened",), ("broke",), ("new",), ("new", "ok"))]
+        states += [("staged", "g3", "broke", "next"), ("staged", "reopened", "g3", "next"), ("staged", "cancel", "g3", "next")]
         states += [("staged", "next"), ("staged", "g3", "live", "next"), ("staged", "g3", "live", "undone", "next")]
         settings = (profile(**LIVE), profile(), profile(**LIVE, release={"releases_paused": True}))
         for mine, other, chosen in itertools.product((s for s in states if "cancel" not in s), states, settings):

@@ -482,6 +482,7 @@ def slot_approved(design):
 def design_states(events):
     """Slug -> the thumbs-up, staging, cancelled, undone and reopened facts, replayed from the ledger."""
     designs, releases, staged, unplanned = {}, {}, set(), set()     # unplanned: waiting for its plan's approval
+    holding = set()     # reopened, cancelled or undone since it was last staged: no `next_milestone` frees its slot
 
     def of(slug):
         return designs.setdefault(slug, dict(NEW_DESIGN))
@@ -493,6 +494,7 @@ def design_states(events):
             # Still on staging, but broken until its fix is there too.
             if one in staged:
                 of(one).update(on_staging=True, g3_approved=False, part_approved=False, undone=True)
+                holding.add(one)
         if kind == "released":
             for one in shipped_designs(event):
                 of(one).update(on_staging=False, part_approved=False, undone=False)
@@ -501,23 +503,28 @@ def design_states(events):
         design = of(slug)
         if kind in ("design_reopened", "g2_approved", "bug_accepted", "dropped"):
             design["reopened"] = kind == "design_reopened"      # until a new plan is approved
+        if kind in ("design_reopened", "cancel_requested", "dropped") \
+                or kind == "rolled_back" and event.get("env") != "production":
+            holding.add(slug)       # a later thumbs-up may be a late one, so only new work on staging ends this
+            design["part_approved"] = False
         if kind == "staged":        # new work on staging needs a new thumbs-up
             staged.add(slug)
+            holding.discard(slug)
             design.update(on_staging=True, g3_approved=False, part_approved=False, undone=False)
         elif kind == "g3_approved":
             design["g3_approved"] = True
         elif kind in ("design_reopened", "next_milestone"):     # what's on staging stays there
             # An approved part keeps its OK for the staging slot, and for nothing else (D-107).
-            design["part_approved"] = kind == "next_milestone" and design["on_staging"] and slot_approved(design)
+            design["part_approved"] = design["on_staging"] and slug not in holding and slot_approved(design)
             design["g3_approved"] = False
             unplanned.add(slug)
         elif kind == "dropped":     # nothing the owner approved for it counts any more
-            design.update(g3_approved=False, part_approved=False, hotfix_approved=False, cancelled=True)
+            design.update(g3_approved=False, hotfix_approved=False, cancelled=True)
             if takes_effect(event, events):
                 staged.discard(slug)
                 design.update(on_staging=False, undone=False)
         elif kind == "cancel_requested":
-            design.update(g3_approved=False, part_approved=False, hotfix_approved=False, cancelled=True)
+            design.update(g3_approved=False, hotfix_approved=False, cancelled=True)
         elif kind == "g1_approved":
             unplanned.add(slug)
         elif kind == "bug_accepted":
@@ -530,8 +537,6 @@ def design_states(events):
             design["hotfix_approved"] = kind == "hotfix_approved"
         elif kind == "rolled_back" and event.get("env") == "production":
             design["hotfix_approved"] = False
-        elif kind == "rolled_back":     # an approved part that broke staging holds the slot again
-            design["part_approved"] = False
     return designs
 
 

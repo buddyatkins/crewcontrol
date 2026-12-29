@@ -791,6 +791,28 @@ class Designs(AssembleCase):
             self.assertEqual(self.part(*ledger), (True, False, False))
             self.assertTrue(reader.design_states(ledger)["dark-mode"]["undone"])
 
+    def test_next_milestone_after_trouble_doesnt_free_the_slot(self):
+        """The same as last line: a late OK says nothing about what was reopened, cancelled or broken before it."""
+        staged, approved, following = self.PART
+        again, broke = event("g2_approved"), event("rolled_back", env="staging", **{"from": B, "to": A})
+        reopened, cancel = event("design_reopened", reason="Bigger"), event("cancel_requested", reason="x")
+        dropped = event("dropped", pr=None, stage="build")
+        undone = [event("released", sha=B, designs=["dark-mode"]), event("rolled_back", env="production", **{"from": B, "to": A})]
+        for lines in ([approved, broke], [broke, approved], [reopened, approved], [approved, reopened, approved],
+                      [reopened, approved, again], [cancel, approved, again], [dropped, approved, again],
+                      [cancel, dropped, approved, again], [approved, *undone, approved]):
+            with self.subTest([e["event"] for e in lines]):
+                self.assertEqual(self.part(staged, *lines, following), (True, False, False))
+                self.assertEqual(self.part(staged, *lines, following, again), (True, False, False))
+                self.take(ledger=[staged, *lines, following, again, event("verdict", design="export", pr=20, head=A, base_sha=D,
+                                                                         verdict="PASS")],
+                          github=github(pr(20, base="develop", head_branch="feature/export")))
+                self.assertFalse(self.merge(20).eligible)
+                # New work on staging, with its own OK, ends it.
+                self.assertEqual(self.part(staged, *lines, staged, approved, following), (True, False, True))
+        for late in (cancel, dropped):      # the OK, `next_milestone`, and only then wanted after all
+            self.assertEqual(self.part(staged, late, approved, following, again), (True, False, False))
+
     def test_a_quick_fix_leaves_an_approved_part_as_it_is(self):
         fix = [event("tickets_created", tickets=["T-9"], quick_fix=True), event("hotfix_approved", pr=9, head=A),
                event("merged", pr=9, head=A, into="main"), event("hotfix_released", pr=9, sha=B),
