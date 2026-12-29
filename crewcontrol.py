@@ -146,6 +146,7 @@ DEFAULT_STALE_SECONDS = 300
 # The plan usage figure alone may be this old when it decides, whatever the age of the snapshot it came in (D-096).
 PLAN_USAGE_STALE_SECONDS = 11 * 60
 DEFAULT_REVIEW_ROUNDS = 2
+STEPS_AFTER_CALL = 3    # with step_up: a round each for medium, high and stuck (D-105)
 DEFAULT_CI_ATTEMPTS = 3
 DEFAULT_HEAVY_RUNS = 2
 DEFAULT_STALL_MINUTES = 20
@@ -166,7 +167,7 @@ PROFILE_KEYS = {
     "spend": {"plan_usage_cap_percent", "stale_after_seconds"},
     "limits": {"max_builders", "max_open_prs", "max_review_rounds", "max_ci_attempts",
                "max_heavy_runs", "stall_minutes"},
-    "models": set(DEFAULT_MODELS) | {*LEVELS, "with_xcode_lock", "codex_without_xcode", "codex_review_at_cap"},
+    "models": set(DEFAULT_MODELS) | {*LEVELS, "with_xcode_lock", "codex_without_xcode", "codex_review_at_cap", "step_up"},
     "models.with_xcode_lock": set(READERS),
     **{f"models.{level}": set(LEVEL_ROLES) for level in LEVELS},
     "merge": {"who_merges"},
@@ -268,6 +269,17 @@ class Profile:
     linear: Linear | None = None  # None: tickets aren't shown in Linear
     codex_without_xcode: bool = False
     codex_review_at_cap: bool = False
+    step_up: bool = False  # the easy team codes first, and the team steps up from the round after the Architect's look
+
+    @property
+    def rounds_after_call(self):
+        """How often a ticket may still fail after the Architect's call, before the owner decides."""
+        return STEPS_AFTER_CALL if self.step_up else 1
+
+    @property
+    def rounds(self):
+        """The n in "round 1 of n". Without step_up the one round after the call isn't in it."""
+        return self.max_review_rounds + (STEPS_AFTER_CALL if self.step_up else 0)
 
     def builders(self):
         return {self.levels[level][WORKER].agent for level in LEVELS} | ({"codex"} if self.codex_without_xcode else set())
@@ -420,6 +432,12 @@ def parse_profile(data, xcode_lock=False):
                  _table(models_in.get("with_xcode_lock", {}), "models.with_xcode_lock").items()}
     split = _switch(models_in.get("codex_without_xcode", False), "models.codex_without_xcode")
     fallback = _switch(models_in.get("codex_review_at_cap", False), "models.codex_review_at_cap")
+    step_up = _switch(models_in.get("step_up", False), "models.step_up")
+    if step_up:
+        for lower, higher in zip(LEVELS, LEVELS[1:]):
+            if levels[lower][WORKER] == levels[higher][WORKER]:
+                raise PolicyError(f"With step_up each team needs its own {WORKER}, but models.{lower} and models.{higher} "
+                                  "have the same one. Take those lines out to use the standard ones")
     if fallback and not split:
         raise PolicyError("codex_review_at_cap needs codex_without_xcode")
     if split:
@@ -546,6 +564,7 @@ def parse_profile(data, xcode_lock=False):
         levels=levels,
         codex_without_xcode=split,
         codex_review_at_cap=fallback,
+        step_up=step_up,
         who_merges=who,
         branches=branches,
         environments=environments,
@@ -573,7 +592,7 @@ def load_profile(path, xcode_lock=None):
 
 @dataclass(frozen=True)
 class Ticket:
-    review_rounds: int | None
+    review_rounds: int | None        # rounds behind it: scripts/ledger.py, rounds_used
     ci_attempts: int | None
     architect_call_recorded: bool
     cancelled: bool = False
@@ -588,6 +607,7 @@ class Ticket:
     review_provider: str | None = None
     builder_workspace: str | None = None  # counted in builders_without_pr (D-103)
     design: str | None = None
+    block_unanswered: bool = False   # its last verdict is a BLOCK, with no Architect's call after it
 
 
 @dataclass(frozen=True)
@@ -720,6 +740,7 @@ def parse_snapshot(data):
             reopened=bool(_maybe(entry, "reopened", _switch, f"{where}.reopened")),
             rating=_maybe(entry, "rating", _choice(RATINGS), f"{where}.rating"),
             design=_maybe(entry, "design", _text, f"{where}.design"),
+            block_unanswered=bool(_maybe(entry, "block_unanswered", _switch, f"{where}.block_unanswered")),
             needs_xcode=_maybe(entry, "needs_xcode", _switch, f"{where}.needs_xcode"),
             worker_provider=_maybe(entry, "worker_provider", _choice(AGENTS), f"{where}.worker_provider"),
             coded_on_codex=bool(_maybe(entry, "coded_on_codex", _switch, f"{where}.coded_on_codex")),
@@ -938,14 +959,14 @@ def _round_reasons(profile, snapshot, key):
                               (ticket.ci_attempts, profile.max_ci_attempts, "automated check attempts")):
         if used is None:
             reasons.append(f"The number of {what} for ticket {key} is unknown")
-        elif called and used >= limit + 1:
+        elif called and used >= limit + profile.rounds_after_call:
             reasons.append(f"Ticket {key} still isn't passing after the Architect's decision "
                            f"({used} {what}), so it needs the owner")
         elif not called and used >= limit:
             reasons.append(f"Ticket {key} has used all {limit} {what}, "
                            "so it's waiting for the Architect's decision")
     blocked = any(pr.ticket == key and pr.verdict == "BLOCK" for pr in snapshot.prs.values())
-    if blocked and not called:
+    if blocked and (not called or profile.step_up and ticket.block_unanswered and not reasons):
         reasons.append(f"The reviewer found a design-level problem with ticket {key}, "
                        "so it's waiting for the Architect's decision")
     return reasons
@@ -973,6 +994,15 @@ def level_of(ticket):
     return RATINGS[min(RATINGS.index(_rating(ticket)) + (ticket.review_rounds or 0 if ticket else 0), len(RATINGS) - 1)]
 
 
+def worker_level_of(profile, ticket):
+    """The team that codes a ticket now. With step_up (D-105) its own level doesn't matter: the easy team until the
+    Architect's look, then one team up each round. The review keeps to level_of."""
+    if not profile.step_up:
+        return level_of(ticket)
+    step = (ticket.review_rounds or 0 if ticket else 0) - profile.max_review_rounds + 1
+    return LEVELS[min(max(step, 0), len(LEVELS) - 1)]
+
+
 def _serious_incident(snapshot, stale):
     """The open P0 or P1 severity, if a fresh snapshot reports one."""
     if stale is None and snapshot.incident_open in SERIOUS:
@@ -987,7 +1017,7 @@ def evaluate_start(profile, snapshot, request, now):
     """May this worker start? Pure: same inputs, same answer."""
     role = resolve_role(request)
     ticket = snapshot.tickets.get(request.ticket)
-    level = level_of(ticket)
+    level = worker_level_of(profile, ticket) if role == WORKER else level_of(ticket)
     model = profile.model_for(role, level)
     if role == WORKER and profile.codex_without_xcode and ticket and ticket.needs_xcode is False:
         model = parse_model(CODEX_WORKERS[level], WORKER)
@@ -1024,9 +1054,13 @@ def evaluate_start(profile, snapshot, request, now):
         details.update(fresh_worker=True, note="Start a fresh Codex worker. The Claude Reviewer runs the full check and posts")
     if role in LEVEL_ROLES:
         details["level"] = level
-    if role == WORKER and ticket and level != (ticket.worker_level or _rating(ticket)):
+    if profile.step_up and role in LEVEL_ROLES and ticket and ticket.review_rounds is not None \
+            and ticket.review_rounds < profile.rounds:
+        details["round"] = f"{ticket.review_rounds + 1} of {profile.rounds}"
+    if role == WORKER and ticket and level != (ticket.worker_level or (LEVELS[0] if profile.step_up else _rating(ticket))):
         details["fresh_worker"] = True
-        details["note"] = f"It moved up to {level}: start a fresh worker, not the one that had it"
+        details["note"] = (f"The {level} team codes it now" if profile.step_up else f"It moved up to {level}") + \
+            ": start a fresh worker, not the one that had it"
     if role == WORKER and ticket and model.agent != (ticket.worker_provider or "claude") and (
             ticket.worker_provider or profile.codex_without_xcode and ticket.worker_level):
         details["fresh_worker"] = True
@@ -1414,6 +1448,7 @@ def _run(args):
         decision = evaluate(profile, snapshot, request, now)
         d = decision.details
         level = f", {d['level']}" if "level" in d else ""
+        level += f", round {d['round']}" if "round" in d else ""
         ticket = f" for {d['ticket']}" if "ticket" in d else ""
         headline = f"{profile.project} {args.crew} crew, {d['role']}{level}{ticket} ({d['model']})"
     else:

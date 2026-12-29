@@ -641,7 +641,10 @@ class RollCall:
         if again:
             verdict = -1
         short = (head or "")[:7]
-        out_of_checks = pr["checks"] == "failing" and (pr["failed_versions"] or 0) >= self.profile.max_ci_attempts
+        tries = self.profile.max_ci_attempts
+        if self.profile.step_up and 0 <= called < max(asked, began, verdict):    # they went on after the call (D-105)
+            tries += self.profile.rounds_after_call
+        out_of_checks = pr["checks"] == "failing" and (pr["failed_versions"] or 0) >= tries
         if verdict >= 0 and self.events[verdict].get("verdict") == "PASS":
             if pr["base"] == self.branches.production:
                 approved = any(e["event"] == "hotfix_approved" and ledger.whole(e.get("pr")) == number
@@ -657,15 +660,17 @@ class RollCall:
             if called > event:
                 return row("rebuilding", maker, f"The Architect's call is recorded. {ask}", max(called, started),
                            running=running(called))
-            failed = ledger.failed_versions([e for _, e in lines], key)
-            if out_of_checks or self.events[verdict].get("verdict") != "FIX" \
-                    or ledger.out_of_rounds([e for _, e in lines], key, self.profile.max_review_rounds):
+            mine = [e for _, e in lines]
+            turn = ("owner" if called >= 0 else "architect") if out_of_checks else \
+                ledger.next_after(self.events[verdict], mine, key, self.profile)
+            if turn != "maker":
                 why = f"checks keep failing on #{number}" if out_of_checks else \
-                    f"#{number} didn't pass review, round {len(failed)}"
+                    f"#{number} didn't pass review, round {ledger.rounds_used(mine, key, self.profile)}"
                 text = f"Ask the Architect again for a call: {why}"
-                if called >= 0:
+                if turn == "owner":
                     text = f"It failed again after the Architect's call ({why}). Send the Product Owner a Blocked card"
-                return row("with_architect", "Architect", text, event if event >= 0 else max(started, 0))
+                return row("with_architect", "Architect", text, event if event >= 0 else max(started, 0),
+                           for_owner=turn == "owner")
             text = f"Ask the Builder to send the verdict on #{number} to its worker again"
             if ticket["setup"] or started > verdict or worker is None or worker["liveness"] != "live":
                 text = f"{ask}. It needs the verdict on #{number}"

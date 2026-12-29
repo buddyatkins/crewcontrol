@@ -173,6 +173,21 @@ The same ladder applies to failing automated checks (`max_ci_attempts`, default 
 
 The round after the Architect's call is labelled "Round 3 (after Architect call)".
 
+**The easy team first (D-105).** An app can choose this with `step_up = true` under `[models]`. The round then picks the coding worker, whatever the ticket's level, quick fixes included:
+
+| Round | Coding worker | If it isn't a pass |
+|---|---|---|
+| 1 | `low` | The same worker fixes it |
+| 2 | `low` | The Architect decides, once per ticket |
+| 3 | `medium`, fresh | On to round 4 |
+| 4 | `high`, fresh | On to round 5 |
+| 5 | `stuck`, fresh | Blocked card to you |
+
+- The review keeps to the ticket's own level, as in the steps above, and to "stuck" from the Architect's call on. Every new version after the call gets all of its readers.
+- A `BLOCK` goes to the Architect at once, also after an earlier call. After a call the ticket goes on at round 3, or at the next round if it was further.
+- Failed checks don't change the team. After the call there may be three more of them instead of one.
+- Verdicts are numbered "round *n* of 5". `crewcontrol.py check` prints the round and the worker.
+
 A `FIX` found in a retest, on a version that had already passed, isn't a failed review (D-065). It says "Found in a retest", keeps its round number, and the same worker fixes it.
 
 ### Two copies of your app
@@ -401,7 +416,7 @@ The scripts and these files are read straight from the repository, so a change t
 - **Out.**
   - A verdict per head from the [verdict template](#verdict), with its round number, sent to the Builder.
   - On `PASS`, it messages the Project Manager instead.
-  - On round 2 without a pass, it messages the Architect.
+  - On round 2 without a pass, it messages the Architect. With `step_up`, rounds 3 and 4 go back to the Builder.
   - For the whole feature's pull request into `develop`, an **integration verdict**: the full check on the whole feature, and a check that nothing else in the app broke.
   - For an app that isn't online, a walk through every acceptance example on a local copy, with screenshots, as part of the integration verdict. For one that's online, the Monitor owns the checklist and the Reviewer may add screenshots from staging.
 - **Up to five readers.** Read-only workers, each in its own workspace made from the pull request's branch, look at one subject each: correctness, tests, maintainability, design and docs, and security. Outside D-101 and the lock, from level medium, correctness runs on Codex, so not every check has the same blind spots. A change gets the ones it needs. Correctness and tests look at every code change, and maintainability at none on level low. In a later round only the readers with an open blocker, or whose subject the fix touches, look again. After a ticket moved up, all of its new level's readers do. Security looks at the changes that touch sign-in or permissions, keeping households or accounts apart, private data, calls to a server or another service, text or files from outside, AI calls, secrets, packages, or the rules and build files the crew works by, and at every finished feature as a whole (D-086). A change to text alone gets one reader. If one is refused or can't run, the judge reads that subject itself and says so.
@@ -520,6 +535,7 @@ Without Codex, or while the Xcode lock is on (D-087), correctness runs on Sonnet
 **[Optional review at the Claude limit](codex.md) (D-102).** A fresh reading at the cap can select Codex for a new round on a D-101 ticket coded entirely by Codex and still marked no. Fresh readers and judge use a different model from every writer. A round keeps one provider, subject to its own plan limit. The Claude Reviewer runs the queued full check and posts the judge's verdict for the exact commits. Finished features stay on Claude.
 
 - **The Architect rates each ticket** by how hard it is, not by how long. **Low:** one obvious place, copies a pattern the app already has, easy to check. **Medium:** normal work with a clear plan. **High:** a new pattern, several parts of the app at once, tricky timing or syncing, sign-in, private data or data changes. Not sure: the higher one.
+- **With `step_up`** (D-105) the coding worker follows the [round](#when-the-team-gets-stuck-the-escalation-ladder) instead of the level. The rest of this list still holds for the review.
 - **It only goes up.** Each failed review moves a ticket up one level, to high at most. After the Architect's call it is on "stuck". The review moves up with it. A failed retest or full check doesn't move it.
 - **The Architect or the Reviewer can raise it earlier,** when the work turns out harder or touches more than the rating allows.
 - **Always high:** a quick fix, a finished feature, and a ticket without a rating.
@@ -582,15 +598,15 @@ Orca bots act as you. **Your own Linear changes never start a bot rule, and your
 | Project Manager → Architect | A call or fix tickets it still owes, a ticket to replace after your answer, or a cancelled ticket | Direct message |
 | Reviewer → Architect | Second failed review: `@Architect` | Direct message |
 | Architect → Project Manager | "Needs the owner": `@ProjectManager` | Direct message |
-| Builder ⇄ Architect | Checks still failing after `max_ci_attempts`, or an unclear ticket: `@Architect`. A corrected ticket comes back, and doesn't count as an escalation call. | Direct message |
+| Builder ⇄ Architect | Checks still failing after `max_ci_attempts` and no Architect's call yet, or an unclear ticket: `@Architect`. A corrected ticket comes back, and doesn't count as an escalation call. | Direct message |
 | Architect → Project Manager | A call that splits, drops or adds tickets | Direct message |
-| Architect → Builder, or Release for a set-up ticket | A technical call, for one more round | Direct message |
+| Architect → Builder, or Release for a set-up ticket | A technical call, for one more round, or rounds 3 to 5 with `step_up` | Direct message |
 | Architect → Reviewer | A call that accepts the work: check the same version against it | Direct message |
 | Release ⇄ Reviewer | A set-up ticket, a quick fix to retest, or a feature to take out; the verdict goes back | Direct message |
 | Reviewer → Monitor | Acceptance screenshots from staging are added | Direct message |
 | Release → Architect | An undo or a deploy that failed, a data change that can't be undone, or drift it can't fix | Direct message |
 | Release → Project Manager | A set-up step for you or a ticket done; a release refused; an undo done; a feature taken out; a quick fix copied back | Direct message |
-| Builder → Project Manager | Parked, stopped or cancelled as asked, or checks still failing after the Architect's extra round | Reply, or direct message |
+| Builder → Project Manager | Parked, stopped or cancelled as asked, or checks still failing after the Architect's extra round, or its extra rounds with `step_up` | Reply, or direct message |
 | Monitor → Release, no incident | A certificate or domain that's about to expire, a pipeline problem, or "Weekly drift check". Release answers that one with the result. | Direct message |
 | Project Manager ⇄ Reviewer | Asks for acceptance evidence; Reviewer replies with the link | Direct message |
 | Designer ⇄ Architect | Rough size, if unsure | Direct message |
@@ -634,7 +650,7 @@ Every handoff is a save point (D-044). If everything stops, the records on disk 
 | `waiting_review` | Pull request open; nobody has started reviewing this version, or a retest was asked for | Reviewer | Asking the Reviewer again |
 | `in_review` | The review started; no verdict yet | Reviewer | Asking for the review again, from its beginning |
 | `fixing` | `FIX` on this version, with rounds left | Builder | Sending the verdict to the worker again |
-| `with_architect` | A round or check limit, or a `BLOCK`, with no call yet | Architect | Asking the Architect again |
+| `with_architect` | A round or check limit, or a `BLOCK`, with no call yet | Architect | Asking the Architect again. After the last round, a Blocked card |
 | `rebuilding` | The Architect made its call; no new version yet | Builder | Starting the fresh worker |
 | `passed` | `PASS` on this version | Project Manager | A retest if needed, then the merge |
 | `merged` | In the feature branch, or in `develop` for a tweak. A set-up ticket with no code counts as merged once it's done. | – | – |
@@ -860,7 +876,7 @@ Each app has its own Linear workspace, with the one team it comes with (D-055). 
 
 Written by the judge and posted once per pull request head: in full as a pull request comment, and as one line plus a link in the `crew` room.
 
-- `PASS`, `FIX` or `BLOCK`, pinned to the full head SHA, with **round *n* of 2** and the ticket's level
+- `PASS`, `FIX` or `BLOCK`, pinned to the full head SHA, with **round *n* of 2**, or of 5 with `step_up`, and the ticket's level
 - The target-branch commit it was tested with
 - Blockers, each with what goes wrong, for whom, how to see it, file:line and a concrete fix
 - The readers' findings that held up when checked against the code. Rejected ones are listed briefly with the reason.
@@ -958,7 +974,7 @@ Add `.crewcontrol/` to the project's `.gitignore`.
 - **Capacity.** `max_builders`, and `max_open_prs` counting builders that don't have a pull request yet. A correction reuses its ticket’s verified place even above either limit (D-103). One quick fix may start beyond `max_builders`.
 - **Computer load.** `max_heavy_runs` (default 2) full checks, app builds or simulator runs at once on this computer, across every crew and project. `scripts/heavy_run.py` makes the rest wait their turn, and with the gate for tests on, nothing new starts above a load of 3 for each core (D-100). It works only for what is started through it, so the souls and the workers' rules require that.
 - **Code limits.** `[quality]` in the profile. The policy doesn't decide on them: the Reviewer's score does, and for an app whose checks run on this Mac the checks fail over a limit.
-- **Review rounds.** `max_review_rounds` (default 2) and `max_ci_attempts` (default 3). Past the limit, a new worker start for that ticket is refused until the Architect records a call. A `FIX` found in a retest doesn't count, and one that only failed the full check counts as a check attempt instead. A check run that was cancelled or went stale counts as nothing, though it still blocks a merge.
+- **Review rounds.** `max_review_rounds` (default 2) and `max_ci_attempts` (default 3). Past the limit, a new worker start for that ticket is refused until the Architect records a call. A `FIX` found in a retest doesn't count, and one that only failed the full check counts as a check attempt instead. A check run that was cancelled or went stale counts as nothing, though it still blocks a merge. With `step_up`, three more of each are allowed after the call instead of one (D-105).
 - **Merge rules.**
   - Nothing cancelled is merged, whether it's a ticket or a whole idea.
   - Nothing of a reopened idea is merged until a new plan is approved, and no worker or set-up step starts on its tickets. Taking it out of staging, a quick fix to the live app and copying that fix back still go ahead (D-062).
@@ -1199,7 +1215,7 @@ These are technical checks the crew runs. They aren't decisions for you.
 | Nothing enforces the limits yet | The bots check the policy before they act. The plugin is planned. Orca's plugins are Alpha, so it will refuse when it fails (`onError: deny`). |
 | Tool hook only blocks Claude Code | Capacity is also enforced at launch and worktree creation. The merging bot runs on Claude. |
 | Bots act as you everywhere, with full access | Block list, least connectors, required checks |
-| Review loops never converge | Small tickets, a clear bar for what blocks, two rounds, then the Architect and a fresh builder, then a Blocked card |
+| Review loops never converge | Small tickets, a clear bar for what blocks, two rounds, then the Architect and a fresh builder (three with `step_up`, each stronger), then a Blocked card |
 | A change is opened or fixed and nobody reviews it | The Builder always asks for the review, and the sweep catches a miss within about 40 minutes |
 | Two changes pass alone but break together | Each is tested with the latest version, and again if other work lands before the merge |
 | Too many test runs overload the computer | Workers test only their own change, heavy tickets go one at a time, and `max_heavy_runs` with the shared queue covers app builds too |

@@ -50,7 +50,7 @@ Check again before each start. Compare the provider with the recorded one and th
 
 ## Levels
 
-The Architect rates each ticket `low`, `medium` or `high`, and the level picks the models of the coding worker, the readers and the judge. `crewcontrol.py check` works it out and prints it. A ticket goes up after a failed review, and is `stuck` on its last one. Never work it out yourself. Something without a ticket, such as a whole feature, is `high`.
+The Architect rates each ticket `low`, `medium` or `high`, and the level picks the models of the coding worker, the readers and the judge. `crewcontrol.py check` works it out and prints it. A ticket goes up after a failed review, and is `stuck` after the Architect's call. With `step_up = true` under `[models]` (D-105) the coding worker follows the round instead. The review still follows the ticket's level, so it is never lighter. Never work it out yourself. Something without a ticket, such as a whole feature, is `high`.
 
 Before you start the readers, compare what the change does with its rating, whatever its title says:
 
@@ -119,7 +119,7 @@ Read-only workers, one subject each. What they all follow is in `<crewcontrol>/b
 | A quick fix | `correctness` and `tests`. Also `security` if it touches a security area |
 | A whole feature into `develop`, its tickets already reviewed | `correctness` and `design`, for how the parts work together, and always `security`, for the whole change: most of its tickets had no security reader. Say that in its brief |
 | Takes a feature out | `correctness` and `tests` |
-| A later round after it went up a level | All that the new level needs, as in a first round |
+| A later round after it went up a level, and with `step_up` every new version after the Architect's call | All that the new level needs, as in a first round |
 | Any other later round | Those whose blockers are open, and those whose subject the fix touches. `security` only if its blocker is open or the fix touches a security area |
 
 **Security areas:** sign-in or permissions, keeping households or accounts apart, private data, calls to a server or another service, text or files from outside, AI calls, secrets, packages, or the rules and build files the crew works by. Go by what the change does, not by its title. A change outside them gets no `security` reader before the whole feature: write "security: not needed" in the verdict, with the reason in a few words. That isn't a subject left out in silence.
@@ -147,6 +147,11 @@ The same for each reader and the judge:
 - A ticket listed under `setup` in `tickets_created` is built by the Release bot.
 - `BLOCK` for a design-level problem (the plan or ticket is wrong, not the code): bring in the Architect at once, whatever the round.
 - After the Architect's call there is one more round, numbered "round 3 (after Architect call)".
+- **With `step_up = true`** (D-105) there are five rounds, numbered "round n of 5". `check` prints the round.
+  - Round 2 ends without `PASS`: bring in the Architect, once per ticket. After the call it goes on at round 3, also when the call came in round 1.
+  - `FIX` in round 3 or 4: back to the Builder, not to the Architect.
+  - `BLOCK` in rounds 1 to 4: the Architect at once, also after an earlier call.
+  - Round 5 ends without `PASS`: the Project Manager, "needs the owner".
 
 ## Inputs (what wakes you)
 
@@ -187,7 +192,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 - Round 2 without a pass, or design-level `BLOCK`:
   `@Architect`
   with the ticket link and links to every verdict for it.
-- Still not passing after the Architect's extra round:
+- Still not passing after the Architect's extra round, or with `step_up` after round 5:
   `@ProjectManager`
   "needs the owner", with the ticket and verdict links.
 - Retest passed:
@@ -206,7 +211,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 
 ## Limits
 
-- `max_review_rounds` = 2 unless the project profile says otherwise.
+- `max_review_rounds` = 2 unless the project profile says otherwise. With `step_up` three more follow the Architect's call.
 - On any policy or tool refusal, stop and tell the Project Manager. Never work around it.
 
 ## Ledger

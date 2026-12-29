@@ -1734,6 +1734,28 @@ Rejected: a glow, stripes, rings, words, capes and other extras on every robot. 
 
 Affects: `crew_view/`, its README, design.md, design.html. Extends D-060, D-091, D-101 and D-102.
 
+### D-105 · The easy team first, and one team up from round 3
+Accepted · 2026-12-29 · owner
+
+An app can choose this with `step_up = true` under `[models]`. The round then picks the coding worker, whatever the ticket's level: `low` in rounds 1 and 2, `medium` in round 3, `high` in round 4 and `stuck` in round 5. Each new team starts with a fresh worker. Only when round 5 fails does the owner get a Blocked card. Without the setting nothing changes.
+
+- **The Architect still looks once, after round 2,** and can split, drop, accept or change the approach. Rounds 3 and 4 don't go back there. A `BLOCK` does, at once, also after an earlier call.
+- **After a call the ticket goes on at round 3,** also when the call came in round 1, for a `BLOCK` or for failed checks. If it was further already, it goes on at the next round. Work the Architect accepted and that fails again has used a round.
+- **The review isn't lighter.** The judge and the readers follow the ticket's own level as before, and "stuck" after the Architect's call. Every new version after the call gets all the readers of that level, as in today's round 3.
+- **Failed checks** don't change the team. After the call three more are allowed instead of one, so that they don't end the ladder early.
+- **Quick fixes too.** They start with the easy team like everything else. Their review stays high.
+- **Set-up tickets** have the same five rounds, but the Release bot makes them all itself.
+- **With Codex coding on** (D-101) the Codex worker of the same step does the work. High and stuck are the same Codex model, so round 5 is only a fresh worker there.
+- **Every step has to be a step.** A profile where two neighbouring levels have the same `builder_worker` is refused while this is on.
+
+**Switching it on or off in the middle.** The count comes from the ledger, so no ticket loses it. A running worker finishes what it is on, and the next start follows the new rule. A ticket in round 2 that needs a new worker gets the easy one. One in round 3 after the Architect's call goes on to rounds 4 and 5 if it fails, where it would have gone to the owner. A Blocked card that is already out keeps waiting for its answer. Before switching off, let tickets in rounds 4 and 5 finish. The old rule has no such rounds, so a ticket still in one needs the owner at once: the roll call asks for a Blocked card even while its worker is busy with the fix, and the policy can refuse a restart of that worker.
+
+Why: the owner wants the cheapest team to try everything, and to pay for a stronger one only where that fails. The price is more rounds on hard tickets. Watch how many tickets pass in rounds 1 and 2, and what each merged ticket costs.
+
+Rejected: a lighter review for work of the easy team, because a cheap worker needs a strong check; calling the Architect after every round, because the approach was looked at once; and overriding the workers of `medium` and `high` in the profile, because then no team ever steps up.
+
+Affects: `crewcontrol.py`, `scripts/ledger.py`, `scripts/snapshot.py`, `scripts/roll_call.py`, crew view, `examples/profile.toml`, the Architect's, Builder's, Reviewer's, Project Manager's and Release bot's instructions, the verdict template, design.md, design.html, codex.md, crew.md, policy.md, snapshot.md. Extends D-026, D-054 and D-091 for apps that choose it.
+
 ### D-106 · Every bot keeps its own chat small
 Accepted · 2026-12-29 · owner
 

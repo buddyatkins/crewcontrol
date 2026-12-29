@@ -16,6 +16,8 @@ Design, planning including the critic, and coordination use Claude. Readers and 
 
 **If a ticket needs Xcode after all**, the Builder stops the Codex worker, confirms it stopped and gets the Architect to correct the mark, ticket and plan. The Builder checks again, then starts a fresh Claude worker with the saved work. The seat waits for the Claude start record. The old Codex worker cannot take the seat even with the new mark. The full check still decides from the changed files.
 
+**With `step_up`** (D-105) the level in this table is the round's, not the ticket's: low in rounds 1 and 2, then medium, high and stuck. High and stuck are the same Codex model, so round 5 is a fresh worker on the same model as round 4.
+
 ## Switching on
 
 Times are estimates. Allow extra time for running work to finish. **Prepare steps 1 to 3 before asking for a wrap-up.** Landing and activation can be separate short pauses. Keep the profile switch off through step 5.
