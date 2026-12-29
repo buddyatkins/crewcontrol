@@ -631,6 +631,7 @@ class PullRequest:
 @dataclass(frozen=True)
 class Design:
     g3_approved: bool | None = None      # the owner's "Ship it"
+    part_approved: bool | None = None    # what's on staging has that, and the next part is on its way. Only for the slot
     on_staging: bool | None = None       # merged into staging, not yet released
     hotfix_approved: bool | None = None  # the owner's one-tap thumbs-up for a quick fix
     cancelled: bool | None = None        # the owner cancelled it; only taking it out may still merge
@@ -781,7 +782,7 @@ def parse_snapshot(data):
     for slug, entry in _object(data.get("designs") or {}, "designs").items():
         _object(entry, f"designs.{slug}")
         designs[slug] = Design(**{key: _maybe(entry, key, _switch, f"designs.{slug}.{key}")
-                                  for key in ("g3_approved", "on_staging", "hotfix_approved", "cancelled",
+                                  for key in ("g3_approved", "part_approved", "on_staging", "hotfix_approved", "cancelled",
                                               "undone", "shipping", "reopened")})
 
     staging = data.get("staging")
@@ -1162,7 +1163,7 @@ def _staging_slot_reasons(profile, snapshot, pr, staging):
             leaving.append(slug)
         elif design.on_staging and design.undone:
             undone.append(slug)
-        elif design.on_staging and design.g3_approved is not True:
+        elif design.on_staging and design.g3_approved is not True and design.part_approved is not True:
             waiting.append(slug)
         elif design.on_staging and not design.shipping and not frees_slot_early(profile):
             approved.append(slug)

@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-29 · An approved part frees the staging place (D-107)
+
+- In an app that isn't online yet, the next finished feature can go to staging once you've said yes to a part of the one before it, while its next part is built. That next part takes the place again when it's there, and needs its own final OK.
+- **Do this:** run `./setup --yes`, because the instructions of the Project Manager changed. Run `./crew-view` again if the page is open.
+
 ## 2026-12-29 · Every bot keeps its own chat small (D-106)
 
 - Every bot's chat is now shortened by itself at about 145,000 tokens. Before, the Product Owner, Designer, Architect and Reviewer had no limit. Long command output goes to a file, and long reading to a helper with a chat of its own.

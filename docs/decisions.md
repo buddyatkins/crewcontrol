@@ -1778,6 +1778,25 @@ Not proven yet: how much the helpers save, since each one uses some of the plan 
 
 Affects: `scripts/install_bots.py`, every soul, design.md The crews, crew.md, runbook. From I-062. Extends D-075 and D-076.
 
+### D-107 · An approved part frees the staging place while the next part is built
+Accepted · 2026-12-29 · owner
+
+Once the owner has said yes to a part (milestone) of a feature, `next_milestone` no longer takes the place on staging back. The next finished feature can go there while the following part is built.
+
+- **Only as far as the 👍 frees the place** (D-064): in an app without a production copy, or while releases are paused. In an app that is online, the place is free once the release has merged into `main`, as before.
+- **The old 👍 counts for nothing else.** The next part takes the place again as soon as it's `staged`, and needs its own final OK. A release still needs that OK too.
+- **What the owner reopened or cancelled, and what was undone or broke staging, holds the place,** also after `next_milestone`.
+
+The rule is worked out from the ledger as it is, so nothing has to be recorded again.
+
+Why: an app that wasn't online yet got stuck. The approved part counted as waiting for a 👍 until the feature's next part was approved, and that part needed a feature that was waiting for the place.
+
+Rejected: leaving the final OK standing after `next_milestone`, because a release would then go by an old 👍. Recording `next_milestone` later, because the next part would be planned later for no reason.
+
+Limit: if the app goes online between two parts, its first release waits until the next part is approved too, as before.
+
+Affects: `crewcontrol.py`, `scripts/snapshot.py`, `scripts/roll_call.py`, Project Manager soul, design.md Branches, environments and releases, design.html, policy.md, snapshot.md. Refines D-052 and D-064.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

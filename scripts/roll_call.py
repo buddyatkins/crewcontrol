@@ -706,7 +706,7 @@ class RollCall:
         there = states.get(idea.slug, {}).get("on_staging")
         taken = [slug for slug, d in states.items() if d["on_staging"] and slug != idea.slug and (
                  d["cancelled"] or not (there if d["undone"] else
-                                        d["g3_approved"] and (early or slug in shipping or there)))]
+                                        reader.slot_approved(d) and (early or slug in shipping or there)))]
         return f"{taken[0]} is on staging first" if taken else None
 
     def without_its_fix(self, idea):

@@ -27,6 +27,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | Whether a cancelled design is still in staging | It is if the ledger or GitHub shows any of its merges into staging, even without a `staged` line, until it goes live or a take-out is merged. A `dropped` line only counts as taking it out when it has the stage `staging` and the take-out's own pull request number |
 | Taking a feature out of staging | A pull request into staging titled exactly "Take out `<slug>`" (backticks optional), for a design that is cancelled and still in staging. It can't come from a feature branch or belong to a ticket. It isn't builder work, so it doesn't count in `open_prs` |
 | A design whose final OK was withdrawn (`design_reopened`) | Still on staging, without a final thumbs-up |
+| A part the owner approved, and then `next_milestone` | `g3_approved` is false again, so nothing of the next part can be released on the old thumbs-up. `part_approved` keeps the slot as free as the thumbs-up made it, until the design's next `staged`, or until it is reopened, cancelled or undone, on staging or live (D-107) |
 | A retest that was asked for (`review_requested` with `"retest": true`) | The earlier `PASS` on that version doesn't count until a newer `PASS` or `retested` line comes back |
 | Several verdicts on one pull request | The newest one on the current version. A late one on an older version changes nothing |
 | A bug (`bug_accepted`, then `tickets_created`) | Treated like any design. The policy never asks for a design or plan approval, only the final one |
@@ -93,6 +94,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | Field | Type | Meaning |
 |---|---|---|
 | `g3_approved` | `true`/`false` or `null` | The owner's final thumbs-up ("Ship it") |
+| `part_approved` | `true`/`false`; missing or `null` counts as `false` | The owner approved the part that is on staging, and the next one is on its way. Counts for the staging slot only, never for a release |
 | `on_staging` | `true`/`false` or `null` | Merged into the staging branch and not yet released. Released or never-merged designs are `false`. |
 | `hotfix_approved` | `true`/`false` or `null` | The owner's one-tap thumbs-up for the version the quick fix is on now |
 | `cancelled` | `true`/`false`; missing or `null` counts as `false` | The owner cancelled it. Only taking it out of staging may still merge |
@@ -168,7 +170,7 @@ A pull request whose ticket is cancelled is refused. So is one whose design is c
 |---|---|---|
 | A feature branch (`branches.feature_prefix`) | Anything | Reviewed and checks |
 | Staging (`branches.staging`) | Production (`branches.production`): bringing a quick fix back | Checks |
-| Staging | Any other branch except staging itself and hotfix branches: a feature or tweak | Reviewed, checks, a `design`, and a free staging slot: no other design has `on_staging: true` (an unknown `on_staging` counts as taken). One that is approved and `shipping` doesn't count. Without a production copy (`[environments.production]`), or with `release.releases_paused`, `g3_approved: true` is enough. An undone or approved design doesn't hold up another design that is already on staging |
+| Staging | Any other branch except staging itself and hotfix branches: a feature or tweak | Reviewed, checks, a `design`, and a free staging slot: no other design has `on_staging: true` (an unknown `on_staging` counts as taken). One that is approved and `shipping` doesn't count. Without a production copy (`[environments.production]`), or with `release.releases_paused`, `g3_approved: true` or `part_approved: true` is enough. An undone or approved design doesn't hold up another design that is already on staging |
 | Staging | A pull request with `takes_out: true`, for a cancelled design with `on_staging: true` | Reviewed and checks. No free slot needed, because it frees one |
 | Production | Staging: a release | The crew isn't wrapping up; `merge.who_merges` is `"crew"`; `release.releases_paused` is false; `incident_open` is known and not `P0` or `P1`; every design with `on_staging: true` has `g3_approved: true` and is neither cancelled nor undone, and no design's `on_staging` is unknown; `staging.sha` equals the pull request's `head_sha` and `staging.live_checks` is `"pass"`; checks. No review verdict is needed. |
 | Production | A hotfix branch (`branches.hotfix_prefix`): a quick fix | Reviewed and checks, plus `designs[design].hotfix_approved` is `true` when `release.hotfix_needs_owner` is true. Not blocked by `releases_paused`, incidents or `who_merges`. |

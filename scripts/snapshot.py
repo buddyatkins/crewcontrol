@@ -470,8 +470,13 @@ def record_release(event, releases):
     return []
 
 
-NEW_DESIGN = {"g3_approved": False, "on_staging": False, "hotfix_approved": False, "cancelled": False,
-              "undone": False, "reopened": False}
+NEW_DESIGN = {"g3_approved": False, "part_approved": False, "on_staging": False, "hotfix_approved": False,
+              "cancelled": False, "undone": False, "reopened": False}
+
+
+def slot_approved(design):
+    """Has the owner approved what this design has on staging? Only for the staging slot: a release needs g3_approved."""
+    return design["g3_approved"] or design["part_approved"]
 
 
 def design_states(events):
@@ -487,10 +492,10 @@ def design_states(events):
         for one in record_release(event, releases):
             # Still on staging, but broken until its fix is there too.
             if one in staged:
-                of(one).update(on_staging=True, g3_approved=False, undone=True)
+                of(one).update(on_staging=True, g3_approved=False, part_approved=False, undone=True)
         if kind == "released":
             for one in shipped_designs(event):
-                of(one).update(on_staging=False, undone=False)
+                of(one).update(on_staging=False, part_approved=False, undone=False)
         if not slug:
             continue
         design = of(slug)
@@ -498,19 +503,21 @@ def design_states(events):
             design["reopened"] = kind == "design_reopened"      # until a new plan is approved
         if kind == "staged":        # new work on staging needs a new thumbs-up
             staged.add(slug)
-            design.update(on_staging=True, g3_approved=False, undone=False)
+            design.update(on_staging=True, g3_approved=False, part_approved=False, undone=False)
         elif kind == "g3_approved":
             design["g3_approved"] = True
         elif kind in ("design_reopened", "next_milestone"):     # what's on staging stays there
+            # An approved part keeps its OK for the staging slot, and for nothing else (D-107).
+            design["part_approved"] = kind == "next_milestone" and design["on_staging"] and slot_approved(design)
             design["g3_approved"] = False
             unplanned.add(slug)
         elif kind == "dropped":     # nothing the owner approved for it counts any more
-            design.update(g3_approved=False, hotfix_approved=False, cancelled=True)
+            design.update(g3_approved=False, part_approved=False, hotfix_approved=False, cancelled=True)
             if takes_effect(event, events):
                 staged.discard(slug)
                 design.update(on_staging=False, undone=False)
         elif kind == "cancel_requested":
-            design.update(g3_approved=False, hotfix_approved=False, cancelled=True)
+            design.update(g3_approved=False, part_approved=False, hotfix_approved=False, cancelled=True)
         elif kind == "g1_approved":
             unplanned.add(slug)
         elif kind == "bug_accepted":
@@ -523,6 +530,8 @@ def design_states(events):
             design["hotfix_approved"] = kind == "hotfix_approved"
         elif kind == "rolled_back" and event.get("env") == "production":
             design["hotfix_approved"] = False
+        elif kind == "rolled_back":     # an approved part that broke staging holds the slot again
+            design["part_approved"] = False
     return designs
 
 
@@ -540,7 +549,7 @@ def shipping_designs(events, production):
                 and number not in quick:
             release = line
     return {slug for slug, design in design_states(events).items()
-            if design["on_staging"] and design["g3_approved"] and staged.get(slug, release) < release}
+            if design["on_staging"] and slot_approved(design) and staged.get(slug, release) < release}
 
 
 def titled_take_out(pr, events, branches):
@@ -1081,7 +1090,8 @@ def describe(profile, snapshot):
         if design["on_staging"]:
             state = "cancelled, to be taken out" if design["cancelled"] \
                 else "undone, waiting for its fix" if design["undone"] \
-                else "approved" if design["g3_approved"] else "waiting for your thumbs-up"
+                else "approved" if design["g3_approved"] \
+                else "approved, the next part is still to come" if design["part_approved"] else "waiting for your thumbs-up"
             lines.append(f"On staging: {slug}, {state}")
     lines.append(f"Open incident: {(snapshot['incident_open'] or 'none') if 'incident_open' in snapshot else 'unknown'}")
     return "\n".join(lines + [f"Unknown: {problem}" for problem in snapshot["problems"]])

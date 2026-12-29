@@ -725,6 +725,86 @@ class Designs(AssembleCase):
         done = [event("staged", pr=3), event("g3_approved"), event("released", sha=B, designs=["dark-mode"])]
         self.assertEqual(self.state(*done, event("live_announced"), event("next_milestone")), (False, False))
 
+    PART = [event("staged", pr=3), event("g3_approved"), event("next_milestone")]
+
+    def part(self, *events):
+        """What the ledger says of dark-mode: is it on staging, approved for a release, approved for the slot?"""
+        found = reader.design_states(events)["dark-mode"]
+        return found["on_staging"], found["g3_approved"], bool(reader.slot_approved(found))
+
+    def test_an_approved_part_frees_the_slot_until_the_next_one_is_staged(self):
+        """The whole way: a part approved, another feature on staging, and then the next part."""
+        whole = {"head_sha": A, "base_sha": D, "base": "develop"}
+        merges = github(pr(20, head_branch="feature/export", title="Export", **whole),
+                        pr(21, head_branch="feature/dark-mode", title="Dark mode, part two", **whole),
+                        pr(22, head_branch="feature/search", title="Search", **whole),
+                        pr(9, base="main", head_branch="develop", head_sha=C, title="Release"))
+        passed = [event("verdict", design=slug, pr=number, head=A, base_sha=D, verdict="PASS")
+                  for number, slug in ((20, "export"), (21, "dark-mode"), (22, "search"))]
+        ledger = [*passed, event("tickets_created", tickets=["T-1"]), event("g2_approved", milestone="One")]
+
+        def goes(*more):
+            """Which of the three features, and the release, may merge once these lines are added too."""
+            ledger.extend(more)
+            self.take(ledger=ledger, github=merges, plans=({}, set()))
+            return [self.merge(number).eligible for number in (20, 21, 22, 9)]
+        self.assertEqual(goes(event("staged", pr=3, sha=C)), [False, True, False, False])
+        self.assertEqual(goes(event("g3_approved", milestone="One")), [True, True, True, True])
+        self.assertEqual(goes(event("next_milestone")), [True, True, True, False])      # no release on the old OK
+        plan = [event("tickets_created", tickets=["T-2"]), event("g2_approved", milestone="Two", last=True)]
+        self.assertEqual(goes(*plan), [True, True, True, False])
+        self.assertIn("On staging: dark-mode, approved, the next part is still to come",
+                      reader.describe(PROFILE, self.snapshot | {"problems": []}))
+        self.assertEqual(goes(event("staged", design="export", pr=20, sha=C)), [True, False, False, False])
+        self.assertIn("for your thumbs-up (export)", self.merge(21).reasons[0])
+        self.assertEqual(goes(event("g3_approved", design="export")), [True, True, True, False])
+        self.assertIn("for the dark-mode design", self.merge(9).reasons[0])
+        self.assertEqual(goes(event("staged", pr=21, sha=C)), [False, True, False, False])
+        self.assertIn("for your thumbs-up (dark-mode)", self.merge(22).reasons[0])
+        self.assertEqual(goes(event("g3_approved", milestone="Two")), [True, True, True, True])
+
+    def test_the_next_part_takes_the_slot_before_anybody_recorded_it(self):
+        merged = {"number": 21, "title": "Dark mode", "head_branch": "feature/dark-mode", "merged_at": "2026-12-23T14:30:00Z"}
+        self.take(ledger=self.PART, github=github(pr(20, base="develop", head_branch="feature/export"), into_staging=[merged]))
+        self.assertIn("unknown whether these designs are on develop", self.merge(20).reasons[-1])
+
+    def test_an_old_ok_never_counts_for_new_work(self):
+        self.assertEqual(self.part(*self.PART), (True, False, True))
+        self.assertEqual(self.part(*self.PART, event("next_milestone")), (True, False, True))   # recorded twice
+        self.assertEqual(self.part(*self.PART, event("staged", pr=5)), (True, False, False))
+        self.assertEqual(self.part(*self.PART, event("staged", pr=5), event("next_milestone")), (True, False, False))
+        self.assertEqual(self.part(event("staged", pr=3), event("next_milestone")), (True, False, False))
+        self.assertEqual(self.part(event("g3_approved"), event("next_milestone"), event("staged", pr=3)), (True, False, False))
+
+    def test_what_was_reopened_cancelled_or_undone_holds_the_slot_after_a_next_milestone(self):
+        reopened, approved = event("design_reopened", reason="Bigger"), event("g2_approved")
+        cancel, dropped = event("cancel_requested", reason="x"), event("dropped", pr=None, stage="build")
+        broke = event("rolled_back", env="staging", **{"from": B, "to": A})
+        for more in ([reopened], [reopened, approved], [reopened, event("next_milestone")], [cancel], [cancel, approved],
+                     [dropped], [dropped, approved], [broke], [broke, event("next_milestone")]):
+            with self.subTest([e["event"] for e in more]):
+                self.assertEqual(self.part(*self.PART, *more), (True, False, False))
+        self.assertEqual(self.part(*self.PART, event("dropped", pr=9, stage="staging")), (False, False, False))
+        live = event("released", sha=B, designs=["dark-mode"])
+        undo = event("rolled_back", env="production", **{"from": B, "to": A})
+        for ledger in ([*self.PART[:2], live, self.PART[2], undo], [*self.PART, live, undo], [*self.PART, undo]):
+            self.assertEqual(self.part(*ledger), (True, False, False))
+            self.assertTrue(reader.design_states(ledger)["dark-mode"]["undone"])
+
+    def test_a_quick_fix_leaves_an_approved_part_as_it_is(self):
+        fix = [event("tickets_created", tickets=["T-9"], quick_fix=True), event("hotfix_approved", pr=9, head=A),
+               event("merged", pr=9, head=A, into="main"), event("hotfix_released", pr=9, sha=B),
+               event("rolled_back", env="production", **{"from": B, "to": A})]
+        for lines in range(len(fix) + 1):
+            self.assertEqual(self.part(*self.PART, *fix[:lines]), (True, False, True))
+        self.assertEqual(reader.shipping_designs([*self.PART, *fix[:3]], "main"), set())
+
+    def test_online_an_approved_part_waits_for_its_release_as_before(self):
+        self.assertEqual(reader.shipping_designs(self.PART, "main"), set())
+        release = event("merged", pr=9, head=C, into="main")
+        self.assertEqual(reader.shipping_designs([*self.PART[:2], release, self.PART[2]], "main"), {"dark-mode"})
+        self.assertEqual(reader.shipping_designs([*self.PART[:2], release, self.PART[2], event("staged", pr=5)], "main"), set())
+
     def test_late_tickets_dont_revive_an_unapproved_plan(self):
         late = event("tickets_created", tickets=["T-1"])
         dropped = event("dropped", pr=None, stage="plan")
