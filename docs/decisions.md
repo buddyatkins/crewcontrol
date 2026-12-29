@@ -1802,8 +1802,8 @@ Accepted · 2026-12-29 · owner
 
 For every review round, a number of its readers are drawn at random and run on the OpenAI model that matches what Claude would use. An app chooses this with `random_codex_readers` under `[models]`. The owner's number is two. Off by default, and then nothing changes. The rules and the table of models are in [codex.md](codex.md#readers-drawn-at-random-d-108).
 
-- **A script draws, once a round,** among the readers that really start, and the ledger keeps it. An AI that picks isn't chance, and a second draw could be a second try. So a higher round number draws only after a verdict or the Architect's call.
-- **`check` goes by the record.** Without one for the version under review, no reader starts.
+- **A script draws, once a round,** among the readers that really start, and the ledger keeps it. An AI that picks isn't chance, and a second draw could be a second try. So another round number draws only after a verdict or the Architect's call.
+- **`check` goes by the record.** Without one for the version under review, no reader starts, and nor does one that the record doesn't list.
 - **Independence comes first.** Code that Codex wrote is never read by Codex because of the draw.
 - **The judge stays on the model the profile gives it,** checks every finding as before, and reads a subject itself when its reader is refused.
 

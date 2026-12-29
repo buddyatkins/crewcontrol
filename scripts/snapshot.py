@@ -846,8 +846,9 @@ def assemble(profile, readings, now):
             open_prs += 1
         entry = {key: pr[key] for key in ("number", "title", "base", "base_sha", "head_branch", "head_sha", "checks",
                                      "checks_cover")}
+        draw = drawn_for(events or [], pr["number"], pr["head_sha"])
         entry |= {"ticket": ticket, "design": design, "verdict": None, "verdict_sha": None, "tested_base_sha": None,
-                  "takes_out": bool(removed), "drawn_readers": drawn_for(events or [], pr["number"], pr["head_sha"])}
+                  "takes_out": bool(removed), "listed_readers": draw.get("readers"), "drawn_readers": draw.get("drawn")}
         # Capacity uses only the ledger. A conflicting number cannot fall
         # back to a branch. Keep the ordinary review and merge lookup separate.
         if not (route or whole_feature or removed) and ":" not in (head or ""):

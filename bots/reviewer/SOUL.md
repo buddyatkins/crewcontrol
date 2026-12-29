@@ -37,7 +37,8 @@ Check again before each start. Compare the provider with the recorded one and th
 **When the profile has `random_codex_readers` under `[models]` (D-108),** that many of each round's readers run on Codex:
 
 - Once you know which readers this review starts, and before the first one, record `readers_drawn` with all of them (see Ledger). The script draws, never you. Then take a fresh snapshot: `check` prints each reader's model, and refuses while no draw is recorded.
-- Record it again after a restart and for a new head. Within a round the draw stays the same, and a new round gets a new one. A reader that a raised level adds later isn't drawn: start it as `check` says.
+- Record it again after a restart and for a new head. Within a round the draw stays the same, and a new round gets a new one. When a raised level adds readers, record it again with all of them: `check` refuses a reader that isn't listed, and what was drawn stays.
+- If the draw is refused, record it with the round number the refusal names. That number is only for the draw: the verdict and everything else keep the real round.
 - Not in a D-102 round, and not without readers. The script draws none when Codex wrote some of the code.
 - A drawn reader is an ordinary one, with the ordinary brief. When Codex's plan is full or its reading is missing, it's refused like any other, and the judge reads that subject. Never pick another reader or model in its place.
 - Say in the verdict line who read each subject (see Ledger).

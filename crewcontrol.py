@@ -657,6 +657,7 @@ class PullRequest:
     tested_base_sha: str | None = None  # target-branch commit it was last tested with
     capacity_ticket: str | None = None  # ledger proof for capacity only (D-103)
     takes_out: bool = False             # takes its design back out of staging
+    listed_readers: tuple | None = None  # subjects its latest draw was made for
     drawn_readers: tuple | None = None  # subjects drawn to run on Codex for this head; None = no draw recorded (D-108)
     checks_cover: str | None = None     # "everything", or "part": only the side of the app it changes
 
@@ -815,6 +816,7 @@ def parse_snapshot(data):
             tested_base_sha=_maybe(entry, "tested_base_sha", _sha, f"{where}.tested_base_sha"),
             capacity_ticket=_maybe(entry, "capacity_ticket", _text, f"{where}.capacity_ticket"),
             takes_out=bool(_maybe(entry, "takes_out", _switch, f"{where}.takes_out")),
+            listed_readers=_maybe(entry, "listed_readers", _subjects, f"{where}.listed_readers"),
             drawn_readers=_maybe(entry, "drawn_readers", _subjects, f"{where}.drawn_readers"),
             checks_cover=_maybe(entry, "checks_cover", _choice(CHECKS_COVER), f"{where}.checks_cover"),
         )
@@ -1052,7 +1054,7 @@ def _serious_incident(snapshot, stale):
     return None
 
 
-def _draw(snapshot, request):
+def _draw(snapshot, request, subject):
     """(the subjects drawn for the version under review, why nobody can tell). Only the record counts (D-108)."""
     if not request.ticket and not request.feature:
         return (), ["Say what is reviewed, so that its draw can be found: add --ticket <KEY>, or --feature <slug>"]
@@ -1063,6 +1065,9 @@ def _draw(snapshot, request):
     if found[0].drawn_readers is None:
         return (), ["No draw of the readers is recorded for this version. Record readers_drawn, and take a fresh snapshot "
                     "before starting any of them"]
+    if subject not in (found[0].listed_readers or ()):
+        return (), [f"The recorded draw doesn't list {subject}. Record readers_drawn again with every reader of this review, "
+                    "and take a fresh snapshot. What was drawn stays"]
     return found[0].drawn_readers, []
 
 
@@ -1108,8 +1113,9 @@ def evaluate_start(profile, snapshot, request, now):
                 model = Model("codex", ticket.codex_checker, effort)
     if role in READERS and profile.random_codex_readers and not review_errors \
             and not any(t.coded_on_codex or t.codex_wrote for t in reviewed):     # D-102 only reviews what Codex wrote
-        drawn, review_errors = _draw(snapshot, request)
-        if role.removeprefix("reader_") in drawn:
+        subject = role.removeprefix("reader_")
+        drawn, review_errors = _draw(snapshot, request, subject)
+        if subject in drawn:
             model = profile.drawn[level][role]
     details = {"project": profile.project, "crew": request.crew, "role": role, "model": str(model)}
     if role in (*READERS, JUDGE) and ticket and model.agent == "codex" and ticket.coded_on_codex:

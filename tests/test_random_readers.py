@@ -167,20 +167,44 @@ class Drawing(unittest.TestCase):
             self.assertEqual(self.draw(head=B), first)
             self.verdict(head=B, check_failed=True)
             self.assertEqual(self.draw("tests", "design", head=C), first)
+            self.assertEqual(self.draw(head=C), first)
         self.pulls = [pr(head_sha=C)]
         self.assertEqual(sorted(self.on_codex()), sorted({*first, "correctness"}))
 
     def test_a_new_round_is_a_new_draw_and_no_second_try(self):
         with mock.patch.object(ledger.random, "sample", side_effect=[["tests"], ["design"], ["correctness"]]):
             self.assertEqual(self.draw(), ["tests"])
-            self.assertIn("no verdict yet", self.draw(round=2, code=2))
+            self.assertIn('Record it with "round": 1', self.draw(round=2, code=2))
             self.verdict()
             self.assertEqual(self.draw(head=B, round=2), ["design"])
-            self.assertIn("Not drawn", self.draw(head=B, round=1, code=2))
+            self.assertIn('Record it with "round": 2', self.draw(head=B, round=1, code=2))      # an earlier one neither
             self.record("architect_call", ticket=KEY, call="change_approach")       # after failed checks, without a verdict
             self.assertEqual(self.draw(head=C, round=3), ["correctness"])
         self.pulls = [pr(head_sha=B)]
         self.assertEqual(self.on_codex(subjects=["tests", "design"]), ["design"])
+
+    def test_a_wrong_round_number_blocks_nothing_for_long(self):
+        for number, wrong in ((7, 12), (8, 1)):         # too high in round 1, and too low in round 2
+            with mock.patch.object(ledger.random, "sample", side_effect=[["tests"], ["design"], ["correctness"]]):
+                self.assertEqual(self.draw(pr=number, round=wrong), ["tests"])
+                if number == 8:
+                    self.verdict(pr=number)
+                    self.assertEqual(self.draw(pr=number, head=B, round=wrong), ["tests"])
+                self.assertIn(f'Record it with "round": {wrong}', self.draw(pr=number, head=B, round=2, code=2))
+                self.assertEqual(self.draw(pr=number, head=B, round=wrong), ["tests"])      # what it says works
+                self.verdict(pr=9)                      # another pull request's
+                self.assertIn("Not drawn", self.draw(pr=number, head=B, round=2, code=2))
+                self.verdict(pr=number, head=B, round=2)
+                self.assertEqual(self.draw(pr=number, head=C, round=3), ["design"])
+                self.verdict(pr=number, head=C, round=3)
+                self.assertEqual(self.draw(pr=number, head=D, round=2), ["correctness"])    # an earlier one, after a verdict
+
+    def test_a_reader_that_isnt_listed_waits_until_it_is(self):
+        self.draw("correctness", "tests")
+        self.assertIn("doesn't list security", self.check("reader_security", code=1))
+        with mock.patch.object(ledger.random, "sample", side_effect=AssertionError("drawn again")):
+            self.assertEqual(self.draw("correctness", "tests", "security"), ["correctness", "tests"])
+        self.assertEqual(self.on_codex(subjects=["correctness", "tests", "security"]), ["correctness", "tests"])
 
     def test_the_line_is_checked(self):
         for wrong in ({"drawn": ["tests"]}, {"readers": []}, {"readers": ["tests", "tests"]}, {"readers": ["judge"]},
@@ -205,7 +229,8 @@ class Drawing(unittest.TestCase):
         self.assertIn("2 open pull requests", self.check("reader_tests", code=1))
 
     def test_codexs_limit_and_an_unknown_reading(self):
-        self.draw("tests")
+        with mock.patch.object(ledger.random, "sample", return_value=["tests"]):
+            self.draw("tests", "design")
         late = (datetime.now(timezone.utc) - timedelta(minutes=12)).isoformat()
         for used, read_at, words in ((80, {}, "has reached its limit"), (None, {}, "usage is unknown"),
                                      (10, {"codex": late}, "out of date")):
@@ -234,6 +259,20 @@ class Drawing(unittest.TestCase):
         self.profile.write_text(re.sub("builder_worker = .*", 'builder_worker = "codex gpt-6.2-sol high"', text))
         self.assertEqual(self.draw("tests"), [])
         self.assertTrue(self.model("reader_tests").startswith("claude"))
+
+    def test_a_start_that_is_marked_or_may_be_codexs(self):
+        self.settings("random_codex_readers = 2\ncodex_without_xcode = true")
+        self.coded(None)                                        # D-101 is on, so it may be Codex's
+        self.assertEqual(self.draw("tests"), [])
+        self.assertTrue(self.model("reader_tests").startswith("claude"))
+        self.settings("random_codex_readers = 2")               # and off again
+        self.assertEqual(self.draw("tests", pr=8), ["tests"])
+        self.coded(None, codex_without_xcode=True)              # the mark says it
+        self.assertEqual(self.draw("tests", pr=10), [])
+        self.assertTrue(self.model("reader_tests").startswith("claude"))
+        self.record("tickets_created", tickets=["T-2"], by="architect")
+        self.coded(None, "T-2")                                 # Codex has coded here before, so it may be Codex's
+        self.assertEqual(self.draw("tests", ticket="T-2", pr=9), [])
 
     def test_a_whole_feature(self):
         self.record("tickets_created", tickets=["T-2"], by="architect")

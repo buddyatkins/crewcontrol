@@ -80,7 +80,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | `builder_workspace` | Text or absent | The workspace counted in `builders_without_pr` where the ticket’s latest recorded dispatch is running. A dispatch recorded for two tickets proves neither. Branch names, workspace names and linked issues cannot change the match. |
 | `worker_provider` | `claude`, `codex` or `null` | Provider on the latest coding dispatch in `ticket_started`. A changed provider needs a fresh worker. |
 | `coded_on_codex` | Boolean | A Codex dispatch recorded with `codex_without_xcode = true` keeps checks on Claude after a handoff or undo, except for a round already assigned under D-102. Projects choosing their own Codex worker without this option retain their readers. |
-| `codex_wrote` | `true`/`false`; missing or `null` counts as `false` | Codex has coded on it, whatever setting chose that. A start without a provider counts if the profile has a coding worker on Codex. Its readers are then never drawn (D-108). |
+| `codex_wrote` | `true`/`false`; missing or `null` counts as `false` | Codex has coded on it, whatever setting chose that. A start marked `codex_without_xcode` counts, and so does one without a provider if the profile lets Codex code or Codex had coded before. Its readers are then never drawn (D-108). |
 | `codex_checker` | Model name or `null` | A model different from all D-101 writers, from the levels of their dispatches. Unknown or mixed coding history rules out fallback. |
 | `review_provider` | `claude`, `codex` or `null` | From the open pull request's head and recorded review round. D-102 pins it before the first reader. |
 | `worker_level` | `"low"`, `"medium"`, `"high"`, `"stuck"`, or `null` | The level its newest worker was started for (`level` in `ticket_started`). If the ticket is on another one now, a fresh worker takes over |
@@ -129,6 +129,7 @@ For the others, missing or `null` is unknown. The collector lists every design i
 | `capacity_ticket` | Ticket key or absent | For capacity only, the unique ticket the ledger links to this open pull request number. Until a number is recorded, the exact branch from the latest `ticket_started` may identify a single ticket. Titles, descriptions and workspace links never decide this. Forks and conflicting records give no credit. |
 | `ticket` | Text or `null` | Ticket key. Omit for feature, release and back-merge pull requests. |
 | `design` | Text or `null` | Design slug, the key into `designs`. Needed into staging and for quick fixes. |
+| `listed_readers` | List of subjects, or `null` | The readers that draw was made for. Any other is refused until `readers_drawn` is recorded again |
 | `drawn_readers` | List of subjects, or `null` | Which readers of `head_sha` were drawn to run on Codex, from `readers_drawn` in the ledger (D-108). `[]`: none, because Codex wrote some of the code. `null`: no draw for this head, and no reader starts while the profile has `random_codex_readers` |
 | `takes_out` | `true`/`false`; missing or `null` counts as `false` | It takes its cancelled design back out of staging |
 

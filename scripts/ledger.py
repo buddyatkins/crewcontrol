@@ -648,20 +648,28 @@ def bind_review(event, events, args):
 
 
 def by_codex(events, profile):
-    """The tickets with code from Codex. A start that doesn't say counts too where the profile has a coder on Codex."""
-    own = any(profile.levels[level][cc.WORKER].agent == "codex" for level in cc.LEVELS)
-    return {key for key, agents in coding_history(events).items() if "codex" in agents or own and None in agents}
+    """The tickets with code from Codex. A start that doesn't say counts too, where Codex can code or has done so before."""
+    may, found = "codex" in profile.builders(), set()
+    for e in events:
+        if e["event"] != "ticket_started" or not isinstance(e.get("ticket"), str):
+            continue
+        said = e.get("provider") == "codex" or e.get("codex_without_xcode") is True
+        may = may or said
+        if said or may and e.get("provider") not in cc.AGENTS and e.get("kind") != "setup":
+            found.add(e["ticket"])
+    return found
 
 
 def draws(events, number):
     """The usable draws of a pull request's readers, oldest first (D-108)."""
     return [e for e in events if e["event"] == "readers_drawn" and e.get("pr") == number and type(e.get("round")) is int
-            and isinstance(e.get("drawn"), list) and all(isinstance(one, str) and one in cc.SUBJECTS for one in e["drawn"])]
+            and all(isinstance(e.get(name), list) and all(isinstance(one, str) and one in cc.SUBJECTS for one in e[name])
+                    for name in ("readers", "drawn"))]
 
 
 def drawn_for(events, number, head):
-    """The subjects drawn for this version, or None. A new version needs a line of its own, also within a round."""
-    return next((e["drawn"] for e in reversed(draws(events, number)) if e.get("head") == head), None)
+    """The latest draw for this version, or nothing. A new version needs a line of its own, also within a round."""
+    return next((e for e in reversed(draws(events, number)) if e.get("head") == head), {})
 
 
 def bind_draw(event, events, args):
@@ -672,12 +680,13 @@ def bind_draw(event, events, args):
     if not profile.random_codex_readers:
         raise LedgerError("This app draws no readers: its profile has no random_codex_readers")
     key, turn, last = event["ticket"], event["round"], next(reversed(draws(events, event["pr"])), None)
-    if last and last["round"] != turn:      # or a higher number would be a second try
-        since = events[events.index(last) + 1:]
-        over = any(e["event"] == "verdict" and (e.get("pr"), e.get("round")) == (event["pr"], last["round"])
-                   or key and e["event"] == "architect_call" and e.get("ticket") == key for e in since)
-        if turn < last["round"] or not over:
-            raise LedgerError(f"Not drawn: round {last['round']} of this pull request has a draw, and no verdict yet")
+    if last and last["round"] != turn:      # or another number would be a second try
+        since = events[next(i for i, e in enumerate(events) if e is last) + 1:]
+        # Any verdict will do: the last draw may have had a wrong number.
+        if not any(e["event"] == "verdict" and e.get("pr") == event["pr"]
+                   or key and e["event"] == "architect_call" and e.get("ticket") == key for e in since):
+            raise LedgerError(f"Not drawn: the last draw of this pull request was for round {last['round']}, and there's no "
+                              f"verdict since. Record it with \"round\": {last['round']}")
     mine = {key} if key else {k for k, t in Board(events).tickets.items() if t["design"] == event["design"]}
     if mine & by_codex(events, profile):
         event["drawn"] = []                 # Codex never reads what it wrote because of a draw
