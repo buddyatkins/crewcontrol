@@ -37,7 +37,7 @@ const isThis=(s,x)=>s.id===(x.slug??x.id)||!x.slug&&String(s.id).endsWith('/'+x.
 const staleOf=x=>x&&M.stale.find(s=>isThis(s,x)), resting=()=>M.state==='stopped';
 const openStale=s=>open_('stale',s.id);
 const failed=t=>t.back-(t.cf||0);                                // failed reviews. A failed check isn't a round
-const roundOf=t=>{const r=failed(t)+1;return r>M.rounds?'last try':'round '+r+' of '+M.rounds};
+const roundOf=t=>{const r=t.round||failed(t)+1;return r>M.rounds?'last try':'round '+r+' of '+M.rounds};
 const mainDecisions=()=>[...M.decisions].sort((a,b)=>(b.kind==='Incident')-(a.kind==='Incident')||b.n-a.n||a.since-b.since);
 const isHeld=f=>M.decisions.some(d=>d.feature===f.name&&!d.at);
 const blocked=t=>!t.done&&!t.live&&(!!t.held||t.wait||t.after.some(a=>!a.done));

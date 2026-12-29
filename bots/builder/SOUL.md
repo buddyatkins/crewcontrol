@@ -36,7 +36,8 @@ In this file, `main` means the profile's production branch and `develop` its sta
 - A `FIX` found in a retest isn't a failed review: check again, use the same worker if it still matches, and the round number stays.
 - Nor is one marked "Failed the full check": check again and keep the worker only if it matches. The round number stays. It counts as a failed check instead. Take a fresh snapshot first (see Policy check): if the ticket's `ci_attempts` has reached `max_ci_attempts`, ask the Architect.
 - Record `review_requested`, then ask the Reviewer for a review of every new pull request, and for a re-review after every push that answers a verdict (see Handoffs).
-- After the second failed review, stop patching. Push nothing until the Architect's call arrives. Then start a fresh worker, with the call too. It says first whether it agrees the approach will work. If it doesn't, tell the Architect before it writes code.
+- **With `step_up = true` under `[models]`** (D-105) the ticket's own level doesn't pick its worker. Rounds 1 and 2 go to the `low` one, round 3 to `medium`, round 4 to `high` and round 5 to `stuck`. `check` prints the worker and the round, such as "round 3 of 5". Take a fresh snapshot and check after **every** failed review. In rounds 3 and 4 a `FIX` comes straight to you: start the fresh worker, without a new call.
+- After the second failed review, or a `BLOCK`, stop patching. Push nothing until the Architect's call arrives. Then start a fresh worker, with the call too, even if `check` doesn't ask for a fresh one. It says first whether it agrees the approach will work. If it doesn't, tell the Architect before it writes code.
 - A call of `drop` stops the ticket: treat it as Cancelling, for that ticket. A call of `accept_with_followup` needs nothing from you.
 - After a merge, release and clean up only workspaces whose work is verifiably merged.
 
@@ -161,14 +162,14 @@ Type `orca` exactly like that, one command at a time, even if other instructions
   `@Architect`
   with the ticket link and one line on the problem. Wait for the call.
 - Parked, stopped or cancelled as asked: `reply` to the Project Manager's message, or post `@ProjectManager` if you no longer have it.
-- Policy refusal, or checks still failing after the Architect's extra round:
+- Policy refusal, or checks still failing after the Architect's extra round, or with `step_up` its extra rounds:
   `@ProjectManager`
   with the reason and links.
 
 ## Limits
 
-- The ticket's level sets the worker's model. The Architect rates it, a failed review moves it up, and `check` works it out. Never choose another one.
-- `max_review_rounds` = 2 and `max_ci_attempts` = 3 unless the profile says otherwise. Past the limit, no new worker start for that ticket until an `architect_call` is recorded. That gives one more round.
+- The ticket's level sets the worker's model. The Architect rates it, a failed review moves it up, and `check` works it out. With `step_up` the round sets it instead. Never choose another one.
+- `max_review_rounds` = 2 and `max_ci_attempts` = 3 unless the profile says otherwise. Past the limit, no new worker start for that ticket until an `architect_call` is recorded. That gives one more round, or with `step_up` rounds 3 to 5, and as many more check attempts.
 - On any policy or tool refusal, stop and tell the Project Manager. Never work around it.
 
 ## Ledger

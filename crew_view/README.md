@@ -59,7 +59,7 @@ Only this computer can open the page, unless you switch on watching from your iP
 | Release | A flag | A bigger one | A giant one |
 | Monitor | A lamp, or a small telescope | With rays, or a bigger telescope | A full beam, or the biggest telescope |
 
-A Builder and a Reviewer go by the level of their ticket, so two Builders can hold different hammers. The others go by their own setting. The Reviewer's pile only shows while it works. Point at a robot to read exactly what it runs on.
+A Builder and a Reviewer go by the level of their ticket, so two Builders can hold different hammers. With the easy team first (`step_up`), a Builder goes by its team instead. The others go by their own setting. The Reviewer's pile only shows while it works. Point at a robot to read exactly what it runs on.
 
 ## The Originals
 

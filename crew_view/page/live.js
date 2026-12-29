@@ -61,7 +61,7 @@ async function pass(t,stage,[kind,pose],o={}){
 }
 async function handOver(t,n,decisions){
   t.runs=n.runs;                                                   // whoever comes up now already has the right tool
-  const next=doing(n,decisions), then={}; for(const k of ['stuck','held','note','fix','architect','fresh','back','cf','src','since','helper','holder','kind','health','healthSince','late','why','say','odd']) then[k]=n[k];
+  const next=doing(n,decisions), then={}; for(const k of ['stuck','held','note','fix','architect','fresh','back','cf','round','src','since','helper','holder','kind','health','healthSince','late','why','say','odd']) then[k]=n[k];
   if(n.back>t.back){
     const from=n.src===1?1:2;                                    // checks: the builder brings it back. Review: the Reviewer does
     if(t.stage!==from) await pass(t,from,[from===1?builderOf(t):'review','hold'],{end:''});

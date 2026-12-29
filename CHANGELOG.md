@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-29 · The easy team first, if you choose it (D-105)
+
+- With `step_up = true` under `[models]`, the easy team builds rounds 1 and 2 of every ticket. After the Architect's look the medium, high and strongest team get a round each, and only then does it come to you. Reviews stay as strong as they were. Off by default.
+- **Do this:** to switch it on, take out any `builder_worker` lines that give two levels the same worker, and refresh the bots' instructions with `./setup --yes`. Run `./crew-view` again if the page is open.
+
 ## 2026-12-28 · Crew view shows each ticket once
 
 - When two plans list the same ticket, it appears under the plan that created it if possible. Crew view skips comparison tables without a Title column.

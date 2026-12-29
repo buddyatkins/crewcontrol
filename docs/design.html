@@ -287,7 +287,7 @@
   </div>
   <div class="crew" style="--stage: var(--c-build)">
     <h3>Builder</h3><div class="model muted">Sonnet lead · workers by level</div>
-    <p>One worker and private workspace per ticket. Tests only what the ticket changes. Fixes what the Reviewer finds, then asks for another look. The ticket's level, low, medium or high, picks the worker's model. An app can use Codex for tickets explicitly marked as needing no Xcode. Low uses gpt-6.2-sol medium, medium uses gpt-6.2-sol xhigh, high and stuck use gpt-6.3-astra high. Codex commits locally and the Claude Builder publishes. Claude plans and normally checks the work. Fixes recheck the level, provider and plan. A change of level or provider needs a fresh worker. Crew view shows who coded each ticket.</p>
+    <p>One worker and private workspace per ticket. Tests only what the ticket changes. Fixes what the Reviewer finds, then asks for another look. The ticket's level, low, medium or high, picks the worker's model, or the round does if the app has the easy team first (D-105). An app can use Codex for tickets explicitly marked as needing no Xcode. Low uses gpt-6.2-sol medium, medium uses gpt-6.2-sol xhigh, high and stuck use gpt-6.3-astra high. Codex commits locally and the Claude Builder publishes. Claude plans and normally checks the work. Fixes recheck the level, provider and plan. A change of level or provider needs a fresh worker. Crew view shows who coded each ticket.</p>
     <div class="never">Never merges or changes the plan</div>
   </div>
   <div class="crew" style="--stage: var(--c-review)">
@@ -373,7 +373,8 @@
   <div class="rung" style="border-top:4px solid var(--c-plan)">
     <div class="step" style="color:var(--c-plan)">Round 3</div>
     <b>Architect makes the call</b>
-    Looks at the whole approach: change it, split the piece, accept it with a follow-up, or drop it. A fresh builder on the strongest level gets one more try. Accepted work is checked once more.
+    Looks at the whole approach: change it, split the piece, accept it with a follow-up, or drop it. A fresh builder on the strongest level gets one more try. Accepted work is checked once more.<br>
+    An app can choose the easy team first (D-105): it builds rounds 1 and 2 of everything, then medium, high and the strongest get a round each, up to round 5.
   </div>
   <div class="arrow">→</div>
   <div class="rung you">

@@ -71,7 +71,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `review_rounds` | Whole number ≥ 0, or `null` | Versions so far that failed review. One that had passed and fails a retest doesn't count, and nor does one that only failed the full check (`"check_failed": true` in its verdict): that's in `ci_attempts` |
+| `review_rounds` | Whole number ≥ 0, or `null` | Versions so far that failed review. One that had passed and fails a retest doesn't count, and nor does one that only failed the full check (`"check_failed": true` in its verdict): that's in `ci_attempts`. With `step_up` (D-105) the Architect's call moves it to at least `max_review_rounds`, and a version that fails again after a call counts again |
 | `ci_attempts` | Whole number ≥ 0, or `null` | Versions so far whose automated checks failed, in its open and closed pull requests. Running the same version again doesn't count, cancelled checks don't either, and versions replaced by a force-push aren't seen. Unknown for a pull request with more than 100 commits |
 | `rating` | `"low"`, `"medium"`, `"high"`; missing or `null` counts as `"high"` | How hard the Architect says it is (`levels` in `tickets_created`), or what `ticket_raised` made of it. Picks the models |
 | `design` | Slug or `null` | Which tickets belong to a whole feature check with `--feature` |
@@ -83,6 +83,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | `review_provider` | `claude`, `codex` or `null` | From the open pull request's head and recorded review round. D-102 pins it before the first reader. |
 | `worker_level` | `"low"`, `"medium"`, `"high"`, `"stuck"`, or `null` | The level its newest worker was started for (`level` in `ticket_started`). If the ticket is on another one now, a fresh worker takes over |
 | `architect_call_recorded` | `true`/`false`; missing or `null` counts as `false` | The Architect has recorded a decision for this ticket |
+| `block_unanswered` | `true`/`false`; missing or `null` counts as `false` | Its last verdict is a `BLOCK`, with no Architect's call after it. Only counts with `step_up` |
 | `cancelled` | `true`/`false`; missing or `null` counts as `false` | The ticket or its design was cancelled, or the Architect decided to drop it. It can't start or merge |
 | `reopened` | `true`/`false`; missing or `null` counts as `false` | The owner is changing its idea, and the new plan isn't approved yet. It can't start or merge |
 | `quick_fix` | `true`/`false`; missing or `null` counts as `false` | It fixes a P0 or P1 in the live app (`tickets_created` with `"quick_fix": true`), so one may start beyond the limits |
@@ -155,7 +156,7 @@ For the others, missing or `null` is unknown. The collector lists every design i
 - Build workers only (`--role builder_worker`, the default for `build`):
   - Either count is unknown, or a new start would take a place when `builders_without_pr` is at or above `max_builders` or `open_prs + builders_without_pr` is at or above `max_open_prs`. With known counts a ticket with its own counted builder or one confirmed open pull request may continue even above both limits. A ticket with `quick_fix: true` may go one beyond `max_builders` and isn't held up by `max_open_prs`, but an unknown count still refuses it.
   - `--ticket` is left out, because the ticket's rules can't be checked then.
-  - The ticket is missing from `tickets`, cancelled or `reopened` (this one goes for the Release bot's set-up tickets too); or, before an Architect call, `review_rounds` ≥ `max_review_rounds` or `ci_attempts` ≥ `max_ci_attempts`; or, after an Architect call, either count is ≥ its limit + 1 (one more round, then it needs the owner); or the ticket's pull request has a `BLOCK` verdict and no Architect call is recorded.
+  - The ticket is missing from `tickets`, cancelled or `reopened` (this one goes for the Release bot's set-up tickets too); or, before an Architect call, `review_rounds` ≥ `max_review_rounds` or `ci_attempts` ≥ `max_ci_attempts`; or, after an Architect call, either count is ≥ its limit + 1 (one more round, then it needs the owner), or its limit + 3 with `step_up`; or the ticket's pull request has a `BLOCK` verdict and no Architect call is recorded, or with `step_up` none after that verdict.
 
 **Incidents.** When a fresh snapshot has `incident_open` at `P0` or `P1`, the `monitor`, `monitor_watcher` and `release` roles may start even if the profile is paused, the crew is stopped, its state is unknown or a plan cap is reached, because watching and undoing an incident must never be blocked. Their crew switch and the staleness check still apply. `release.releases_paused` never blocks a start; it only blocks the release merge.
 

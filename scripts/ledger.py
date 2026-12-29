@@ -725,10 +725,46 @@ def out_of_rounds(events, ticket, limit):
     return len(failed) >= limit + (other and called)
 
 
+def rounds_used(events, ticket, profile):
+    """The review rounds behind a ticket: its next verdict is for the round after these. That's its failed versions.
+    With step_up (D-105) the Architect's call moves it on to the first round after their look, however early the call
+    came, and a version that fails again after a call is another round."""
+    if not profile.step_up:
+        return len(failed_versions(events, ticket))
+    used, since = 0, []         # since: its lines after the last call
+    for event in events:
+        if event["event"] == "architect_call" and event.get("ticket") == ticket:
+            used = max(used + len(failed_versions(since, ticket)), profile.max_review_rounds)
+            since = [e for e in since if e.get("verdict") == "PASS"]     # what passed can still be broken by other work
+        else:
+            since.append(event)
+    return used + len(failed_versions(since, ticket))
+
+
+def unanswered_block(events, ticket):
+    """Is its last verdict a BLOCK, with no Architect's call since?"""
+    last = next((e for e in reversed(events) if e["event"] in ("verdict", "architect_call") and e.get("ticket") == ticket), {})
+    return last.get("verdict") == "BLOCK"
+
+
+def next_after(verdict, events, ticket, profile):
+    """Who has the ticket after this verdict, its latest and not a PASS: "maker", "architect" or "owner"."""
+    called = any(e["event"] == "architect_call" and e.get("ticket") == ticket for e in events)
+    blocked = verdict.get("verdict") != "FIX"
+    if not profile.step_up:
+        stuck = blocked or out_of_rounds(events, ticket, profile.max_review_rounds)
+        return "maker" if not stuck else "owner" if called else "architect"
+    used = rounds_used(events, ticket, profile)
+    if called and used >= profile.rounds:
+        return "owner"
+    return "architect" if blocked or not called and used >= profile.max_review_rounds else "maker"
+
+
 def comment(event, ticket, events, profile, number=None, setup=False):
     """The save point in plain words for Linear, or None. events includes this one."""
     kind, pr = event["event"], f"pull request #{number}" if number else "the pull request"
-    maker, fresh = ("the Release bot", "makes the extra round") if setup else ("the Builder", "starts a fresh worker")
+    maker, fresh = ("the Release bot", f"makes the {'next' if profile.step_up else 'extra'} round") if setup else \
+        ("the Builder", "starts a fresh worker")
     if kind == "tickets_created":
         said = "the Architect wrote this ticket. Next: the Project Manager starts it when its turn comes"
     elif kind == "ticket_started":
@@ -740,9 +776,10 @@ def comment(event, ticket, events, profile, number=None, setup=False):
         said = f"{pr} has to be tested again with the latest work. Next: the Reviewer" if event.get("retest") else \
             f"the review of {pr} was asked for, round {event.get('round')}. Next: the Reviewer"
     elif kind == "verdict":
-        stuck = event.get("verdict") == "BLOCK" or out_of_rounds(events, ticket, profile.max_review_rounds)
+        turn = next_after(event, events, ticket, profile)
         said = f"the Reviewer passed {pr}. Next: the Project Manager merges it" if event.get("verdict") == "PASS" \
-            else f"the Reviewer found a problem in {pr} that needs a decision. Next: the Architect" if stuck \
+            else f"{pr} didn't pass its last round either. Next: the owner decides" if turn == "owner" and profile.step_up \
+            else f"the Reviewer found a problem in {pr} that needs a decision. Next: the Architect" if turn != "maker" \
             else f"the Reviewer asked for a fix in {pr}. Next: {maker}"
     elif kind == "retested":
         said = f"the Reviewer tested {pr} again with the latest work. Next: the Project Manager merges it"

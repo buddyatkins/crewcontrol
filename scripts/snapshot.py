@@ -30,7 +30,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol as cc  # noqa: E402
 import projects  # noqa: E402
-from ledger import HOLDS, Board, codex_checker, coding_history, failed_versions, round_provider, seat_needs  # noqa: E402
+from ledger import (HOLDS, Board, codex_checker, coding_history, round_provider, rounds_used, seat_needs,  # noqa: E402
+                    unanswered_block)
 
 TIMEOUT = 45                # seconds for one command
 STAGING_CONTEXT = "crewcontrol/staging-live-checks"     # set by templates/ci/deploy-staging.yml
@@ -874,10 +875,11 @@ def assemble(profile, readings, now):
     reviews = {pr["ticket"]: round_provider(events or [], pr["number"], pr["head_sha"]) for pr in prs if pr["ticket"]}
     for key in known:
         tickets[key] = {
-            "review_rounds": None if events is None else len(failed_versions(events, key)),
+            "review_rounds": None if events is None else rounds_used(events, key, profile),
             "ci_attempts": None if github is None else attempts.get(key, 0),
             "architect_call_recorded": any(e["event"] == "architect_call" and e.get("ticket") == key
                                            for e in events or []),
+            "block_unanswered": unanswered_block(events or [], key),
             # A quick fix mends the live app, so it goes on when its design is cancelled.
             "cancelled": key in cancelled or key not in quick and designs.get(known[key], NEW_DESIGN)["cancelled"],
             "quick_fix": key in quick,
