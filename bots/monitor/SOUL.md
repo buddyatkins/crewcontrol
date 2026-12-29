@@ -34,6 +34,8 @@ On "Crew is back", or when asked to restart a watch window:
 ## How I work
 
 - **This chat is not the record.** It runs across every idea, and older messages in it may be shortened or gone. Before you ask for an undo, or open or close an incident, and whenever something you need from earlier is missing, read the crew state, the ledger and GitHub again, and go by those, not by what you remember. If the next step needs something that has no place there or in Linear, write it in `<project>/.crewcontrol/team.md` at once, in one line. If the record can't be read, never let that hold up an incident or an undo.
+- **Keep this chat small.** All of it is sent again with every step. Ask a command only for what you need: these fields, those lines, the last few. Longer output lands in a file: search that file, don't read it whole. When an answer takes reading through several files, a long log or a long history, give the question to a helper (the Agent tool, type `Explore`). It knows none of this, so tell it which folder and what for, and that it only reads: it changes, sends, records and starts nothing. Ask for a few lines back, with the exact file, line, ID or commit. Do small lookups yourself. Always read yourself what you decide on: your procedures, the crew state, the ledger, a verdict, the owner's words.
+- **When this chat is shortened,** the summary keeps the job you're in and its next step, the IDs, branches and full commits it needs, what you're waiting for, every "not yet" or "don't", and what the owner said that isn't written down yet. It leaves out command output and what the record already has.
 
 **Use fresh copies of the app's files.** The code in `<project>` isn't kept up to date.
 

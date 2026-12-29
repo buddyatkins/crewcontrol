@@ -108,17 +108,20 @@ class InstallBotsTest(unittest.TestCase):
         self.assertNotIn("Bash(gh pr merge *)", release)
         self.assertIn("Bash(gh repo delete*)", release)
 
-    def test_one_chat_bots_get_a_limit_and_every_bot_rereads_its_soul(self):
+    def test_every_bot_gets_the_chat_limits_and_rereads_its_soul(self):
         folders = {name: self.make_bot(name, was("old")) for name in install_bots.BOTS}
         saved = {name: folder / ".claude" / "settings.json" for name, folder in folders.items()}
-        for name, mine in (("Builder", {"autoCompactWindow": 100_000}), ("Release", {"autoCompactWindow": 400_000})):
+        for name, mine in (
+                ("Builder", {"autoCompactWindow": 100_000, "bashOutputMaxChars": 8_000}),
+                ("Release", {"autoCompactWindow": 400_000, "bashOutputMaxChars": 30_000})):
             saved[name].parent.mkdir()
             other = {"matcher": "startup", "hooks": [{"type": "command", "command": "echo mine"}]}
             saved[name].write_text(json.dumps({**mine, "hooks": {"SessionStart": [other], "Stop": []}}))
         run("--bots-dir", str(self.bots), "install", "--yes")
         read = {name: json.loads(path.read_text()) for name, path in saved.items()}
-        self.assertEqual({name: s.get("autoCompactWindow") for name, s in read.items() if "autoCompactWindow" in s},
-                         {"ProjectManager": 180_000, "Builder": 100_000, "Release": 180_000, "Monitor": 180_000})
+        for key, ours, lower in (("autoCompactWindow", 180_000, 100_000), ("bashOutputMaxChars", 12_000, 8_000)):
+            self.assertEqual({name: s.get(key) for name, s in read.items()},
+                             dict.fromkeys(install_bots.BOTS, ours) | {"Builder": lower})
         for name, settings in read.items():
             hook = settings["hooks"]["SessionStart"][-1]
             self.assertEqual(hook["matcher"], "compact")
@@ -140,10 +143,10 @@ class InstallBotsTest(unittest.TestCase):
         folder = self.make_bot("Monitor", was("old"))
         run("--bots-dir", str(self.bots), "install", "--yes")
         path = folder / ".claude" / "settings.json"
-        settings = json.loads(path.read_text())
-        del settings["autoCompactWindow"]
-        path.write_text(json.dumps(settings))
-        self.assertIn("Monitor: chat settings missing", run("--bots-dir", str(self.bots), "check")[1])
+        whole = json.loads(path.read_text())
+        for key in ("autoCompactWindow", "bashOutputMaxChars"):
+            path.write_text(json.dumps({name: value for name, value in whole.items() if name != key}))
+            self.assertIn("Monitor: chat settings missing", run("--bots-dir", str(self.bots), "check")[1], key)
 
     def test_check_notices_a_missing_block_list(self):
         folder = self.make_bot("Builder", was("old"))

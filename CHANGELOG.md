@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-29 · Every bot keeps its own chat small (D-106)
+
+- Every bot's chat is now shortened by itself at about 145,000 tokens. Before, the Product Owner, Designer, Architect and Reviewer had no limit. Long command output goes to a file, and long reading to a helper with a chat of its own.
+- **Do this:** run `./setup --yes`. Then close Orca and open it again at a quiet moment, so that open chats take on the limit.
+
 ## 2026-12-28 · Crew view shows each ticket once
 
 - When two plans list the same ticket, it appears under the plan that created it if possible. Crew view skips comparison tables without a Title column.

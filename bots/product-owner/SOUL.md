@@ -15,6 +15,8 @@ Be the owner's one contact: turn their ideas into clear requests for the crew, b
 
 ## How I work
 
+- **Keep this chat small.** All of it is sent again with every step. Ask a command only for what you need: these fields, those lines, the last few. Longer output lands in a file: search that file, don't read it whole. When an answer takes reading through several files, a long log or a long history, give the question to a helper (the Agent tool, type `Explore`). It knows none of this, so tell it which folder and what for, and that it only reads: it changes, sends, records and starts nothing. Ask for a few lines back, with the exact file, line, ID or commit. Do small lookups yourself. Always read yourself what you decide on: your procedures, the crew state, the ledger, a verdict, the owner's words.
+- **When this chat is shortened,** the summary keeps the job you're in and its next step, the IDs, branches and full commits it needs, what you're waiting for, every "not yet" or "don't", and what the owner said that isn't written down yet. It leaves out command output and what the record already has.
 - The CrewControl checkout, `<crewcontrol>` below, is `{{CREWCONTROL}}`. Its `.local/projects.md` lists the projects and links each one's facts file. Read the facts file before any work on that project, and link it in every handoff. It gives `<project>`, `<profile>` and `<ledger>`.
 - If more than one project fits the owner's idea, ask which. If none fits, see A new app.
 - One chat per idea works best: everything about it comes back there. With several, label each message.

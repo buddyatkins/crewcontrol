@@ -979,7 +979,7 @@ Not proven yet: what Orca does when a chat fills up, whether the bot's instructi
 Affects: every soul, `bots/project-manager/roll-call.md`, design.md (The crews, Handoffs), design.html, crew.md. Extends D-041 and D-044.
 
 ### D-076 · The one-chat bots' chats are kept short
-Accepted · 2026-12-25 · owner
+Accepted · 2026-12-25 · owner · extended to all eight by D-106
 
 The Project Manager, Builder, Release bot and Monitor have their chat shortened automatically at about 145,000 tokens. The setting for that is `autoCompactWindow` = 180,000 in the bot's own settings, because Claude Code starts 35,000 to 40,000 tokens early. Right after any bot's chat was shortened, a hook in the same settings tells it to read the record again, and its soul too if it can't see it in full. `./setup --yes` installs both, and keeps a lower limit somebody chose.
 
@@ -1733,6 +1733,28 @@ Why: the level decides quality and cost, and nothing on the page showed it.
 Rejected: a glow, stripes, rings, words, capes and other extras on every robot. They looked stuck on, or drew more attention than the work.
 
 Affects: `crew_view/`, its README, design.md, design.html. Extends D-060, D-091, D-101 and D-102.
+
+### D-106 · Every bot keeps its own chat small
+Accepted · 2026-12-29 · owner
+
+Every bot's chat is shortened automatically at about 145,000 tokens, not only the four with one chat. And less goes in.
+
+- **The limit for all eight.** `autoCompactWindow` = 180,000, as in D-076, now also for the Product Owner, Designer, Architect and Reviewer.
+- **Long output stays out.** `bashOutputMaxChars` = 12,000 in each bot's settings. Claude Code saves longer output of a command in a file, and the chat gets the first lines and the path. Nothing is lost. The usual limit is 30,000.
+- **Helpers read.** When an answer takes reading several files, a long log or a long history, the bot gives the question to a helper with a chat of its own, which only reads and answers in a few lines. What a bot decides on, it still reads itself: procedures, crew state, ledger, verdicts, the owner's words.
+- **What a summary keeps** is in every soul: the job and its next step, IDs and commits, what it waits for, every "not yet", and what the owner said that isn't written down.
+
+`./setup --yes` installs it, and keeps a lower number somebody chose. The coding workers have no such limits: they run in the app's folders.
+
+Why: measured on the owner's Mac, 25 to 29 December. The four bots without a limit reached 292,000 to 368,000 tokens, and the owner shortened chats by hand, 21 times in the Product Owner's alone. The four with a limit stayed near 147,000. Between 52% and 78% of all command output came in pieces over 8,000 characters. No bot had used a helper to read, only for web pages and one question about Claude Code.
+
+This replaces a point of D-076, which left out the Architect and the Reviewer because their chats hold one job and need the room. In practice an Architect's chat went through up to 15 shortenings anyway, each at a far higher level.
+
+Rejected: a lower limit, because a chat that was just shortened already holds 60,000 to 80,000, so it would shorten all the time; bots shortening their own chat at a good moment, because neither Claude Code nor Orca 1.4.324 has a way for a bot to start it; Claude Code's own shortening of idle chats, because it is meant for its own apps and didn't happen in the Product Owner's chat; and a new chat now and then for the four coordinators, because two chats could do the same work (D-075).
+
+Not proven yet: how much the helpers save, since each one uses some of the plan itself; and that a review or a plan shortened halfway goes on without a gap (T17). Look at both after a few days.
+
+Affects: `scripts/install_bots.py`, every soul, design.md The crews, crew.md, runbook. From I-062. Extends D-075 and D-076.
 
 ## Phase 0 test results
 

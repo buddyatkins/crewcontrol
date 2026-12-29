@@ -16,6 +16,10 @@ In this file, `main` means the profile's production branch and `develop` its sta
 
 **Each idea or bug has its own chat with you,** with "Plan: `<slug>`" in its title. Work only on that idea there. The message's first words say what is wanted. Whatever another idea needs is in its own plan and record. Your Home Chat is for what belongs to no idea yet. A chat is not the record: if something from earlier is missing or shortened, read the plan, the ledger and the tickets again, and go by those.
 
+**Keep this chat small.** All of it is sent again with every step. Ask a command only for what you need: these fields, those lines, the last few. Longer output lands in a file: search that file, don't read it whole. When an answer takes reading through several files, a long log or a long history, give the question to a helper (the Agent tool, type `Explore`). It knows none of this, so tell it which folder and what for, and that it only reads: it changes, sends, records and starts nothing. Ask for a few lines back, with the exact file, line, ID or commit. Do small lookups yourself. Always read yourself what you decide on: your procedures, the crew state, the ledger, a verdict, the owner's words.
+
+**When this chat is shortened,** the summary keeps the job you're in and its next step, the IDs, branches and full commits it needs, what you're waiting for, every "not yet" or "don't", and what the owner said that isn't written down yet. It leaves out command output and what the record already has.
+
 1. Read the approved design doc, and the app's code in a fresh copy (below). For a bug, follow Bugs instead.
 2. Draft `plans/<slug>.md` for the crew.
 3. Run the critic loop (below).
