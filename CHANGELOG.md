@@ -4,7 +4,7 @@ Newest first. Each entry names the decisions it applies.
 
 ## 2026-12-29 · Failed checks are counted in large changes too (D-110)
 
-- A change with more than 100 commits no longer blocks every start on its ticket. Failed versions are counted up to the 250 commits that GitHub lists. In such a large change, failures of other work that was merged into it don't count.
+- A change with more than 100 commits no longer blocks every start on its ticket. Failed versions are counted up to the 250 commits that GitHub lists. In a change of any size, failures of other work that was merged into it no longer count.
 - **Do this:** run `./crew-view` again if the page is open.
 
 ## 2026-12-29 · Readers drawn at random run on OpenAI, if you choose it (D-108)

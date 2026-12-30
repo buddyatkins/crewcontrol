@@ -1202,8 +1202,8 @@ class Reading(unittest.TestCase):
         self.assertIn("context state description", reader.DETAIL)
 
     def test_a_check_cancelled_by_a_newer_push_is_no_failed_attempt(self):
-        def commit(sha, conclusion):
-            return {"commit": {"oid": sha, "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": [
+        def commit(sha, conclusion, parent=None):
+            return {"commit": {"oid": sha, "parents": {"nodes": [{"oid": parent}] if parent else []}, "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": [
                 {"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": conclusion,
                  "startedAt": "1", "isRequired": True, "checkSuite": None}]}}}}
 
@@ -1213,10 +1213,10 @@ class Reading(unittest.TestCase):
                 "isCrossRepository": False, "headRefOid": commits[-1]["commit"]["oid"],
                 "commits": {"nodes": list(commits), "totalCount": len(commits),
                             "pageInfo": {"hasPreviousPage": False}}}, "someone/app")
-        pushed = [commit(A, "CANCELLED"), commit(B, "STALE"), commit(C, "FAILURE")]
-        found = read(*pushed, commit(D, "SUCCESS"))
+        pushed = [commit(A, "CANCELLED"), commit(B, "STALE", A), commit(C, "FAILURE", B)]
+        found = read(*pushed, commit(D, "SUCCESS", C))
         self.assertEqual((found["checks"], found["failed_versions"]), ("passing", 1))
-        found = read(*pushed, commit(D, "CANCELLED"))      # nothing merges on it
+        found = read(*pushed, commit(D, "CANCELLED", C))      # nothing merges on it
         self.assertEqual((found["checks"], found["failed_versions"]), ("failing", 1))
 
     # A pull request on GitHub: commits "c0", "c1", ... with the newest last, in pages of 100.
@@ -1320,8 +1320,15 @@ class Reading(unittest.TestCase):
         # A pull of this branch itself puts its own versions on the merged side. They were pushed here, so they count.
         pushes = [(None, 20), (20, 150), (150, 199)]
         self.assertEqual(self.history(200, merged=others, failing=(5, 20, 30, 150), pushes=pushes), ("passing", 3, 1, 1))
-        # Up to 100 commits nothing more is asked, so there they still count.
-        self.assertEqual(self.history(100, merged=range(10, 80), failing=(5, 20)), ("passing", 2, 0, 0))
+        # The same on both sides of 100 commits, and the pushes are asked for only when such a commit failed.
+        for count, pages in ((90, 0), (100, 0), (101, 1)):
+            some = range(10, 80)
+            self.assertEqual(self.history(count, merged=some, failing=(5,)), ("passing", 1, pages, 0))
+            self.assertEqual(self.history(count, merged=some, failing=(5, 20, 70)), ("passing", 1, pages, 1))
+            self.assertEqual(self.history(count, merged=some, failing=(20,)), ("passing", 0, pages, 1))
+            pulled = [(None, 20), (20, count - 1)]
+            self.assertEqual(self.history(count, merged=some, failing=(5, 20, 30), pushes=pulled), ("passing", 2, pages, 1))
+            self.assertEqual(self.history(count, merged=some, failing=(5, 20), pushes=pulled[1:]), ("passing", None, pages, 1))
 
     def test_failed_versions_are_unknown_without_every_push(self):
         def count(**options):
