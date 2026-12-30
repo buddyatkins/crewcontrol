@@ -1211,12 +1211,135 @@ class Reading(unittest.TestCase):
             return reader.read_pull_request({
                 "number": 7, "title": "T-1", "state": "OPEN", "baseRefName": "feature/x", "headRefName": "t-1",
                 "isCrossRepository": False, "headRefOid": commits[-1]["commit"]["oid"],
-                "commits": {"nodes": list(commits), "pageInfo": {"hasPreviousPage": False}}})
+                "commits": {"nodes": list(commits), "totalCount": len(commits),
+                            "pageInfo": {"hasPreviousPage": False}}}, "someone/app")
         pushed = [commit(A, "CANCELLED"), commit(B, "STALE"), commit(C, "FAILURE")]
         found = read(*pushed, commit(D, "SUCCESS"))
         self.assertEqual((found["checks"], found["failed_versions"]), ("passing", 1))
         found = read(*pushed, commit(D, "CANCELLED"))      # nothing merges on it
         self.assertEqual((found["checks"], found["failed_versions"]), ("failing", 1))
+
+    # A pull request on GitHub: commits "c0", "c1", ... with the newest last, in pages of 100.
+    def history(self, count, failing=(), merged=(), pushes=None, unread=(), total=None, spoil=None):
+        """(checks, failed versions, how many pages, how many lists of pushes). merged: commits another branch brought
+        in. pushes: (before, after) by number, None for nothing; as a rule each own commit was pushed by itself.
+        spoil(kind, answer) changes one of GitHub's answers, or raises."""
+        def sha(number):
+            return "0" * 40 if number is None else f"{number + 1:040x}"
+
+        own, asked = [n for n in range(count) if n not in merged], []
+
+        def commit(number):
+            line = own if number in own else sorted(merged)
+            before = line[:line.index(number)]
+            return {"commit": {"oid": sha(number), "committedDate": "2026-07-01T10:00:00Z",
+                               "parents": {"nodes": [{"oid": sha(before[-1]) if before else "f" * 40}]},
+                               "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": number in unread}, "nodes": [
+                                   {"__typename": "StatusContext", "context": "test", "isRequired": True, "description": "",
+                                    "state": "FAILURE" if number in failing else "SUCCESS"}]}}}}
+
+        def page(end):
+            start = max(0, end - 100)
+            return {"headRefOid": sha(count - 1), "commits": {
+                "totalCount": total or count, "nodes": [commit(n) for n in range(start, end)],
+                "pageInfo": {"hasPreviousPage": start > 0, "startCursor": str(start)}}}
+
+        def answer(command, name):
+            if "graphql" not in command:
+                asked.append("pushes")
+                self.assertIn("repos/someone/app/activity", command)
+                self.assertIn("ref=refs/heads/t-1", command)
+                found = [{"before": sha(before), "after": sha(after), "timestamp": "2026-07-01T10:00:00Z"} for before, after
+                         in (zip([None, *own], own) if pushes is None else pushes)]
+            else:
+                before = [word.split("=")[1] for word in command if word.startswith("before=")]
+                asked.append("older" if before else "first")
+                pr = page(int(before[0]) if before else count)
+                if not before:
+                    pr |= {"number": 7, "title": "T-1", "state": "OPEN", "baseRefName": "feature/x", "headRefName": "t-1",
+                           "isCrossRepository": False, "createdAt": "2026-07-01T11:00:00Z"}
+                found = {"data": {"repository": {"pullRequest" if before else "p7": pr}}}
+            return (spoil and spoil(asked[-1], found)) or found
+
+        with mock.patch.object(reader, "run_json", side_effect=answer):
+            pr, = reader.read_pull_requests("someone/app", [7])
+        self.assertEqual(asked[0], "first")
+        return pr["checks"], pr["failed_versions"], asked.count("older"), asked.count("pushes")
+
+    def test_failed_versions_are_counted_over_every_page(self):
+        self.assertEqual(self.history(3, failing=(0, 1)), ("passing", 2, 0, 0))
+        self.assertEqual(self.history(100, failing=(0, 99)), ("failing", 2, 0, 0))      # one full page, nothing more to ask
+        self.assertEqual(self.history(101, failing=(0, 1, 100)), ("failing", 3, 1, 0))
+        self.assertEqual(self.history(209), ("passing", 0, 2, 0))
+        self.assertEqual(self.history(250, failing=(0, 60, 249)), ("failing", 3, 2, 0))
+
+    def test_failed_versions_are_unknown_when_a_page_is_missing(self):
+        def broken(kind, answer):
+            if kind == "older":
+                raise SourceError("GitHub didn't answer")
+
+        def older(change):
+            def spoil(kind, answer):
+                if kind == "older":
+                    change(answer["data"]["repository"]["pullRequest"])
+            return spoil
+
+        unknown = ("passing", None)     # the rest of the pull request is still known
+        for spoil in (broken, older(lambda pr: pr.update(headRefOid="e" * 40)),
+                      older(lambda pr: pr["commits"].update(totalCount=151)),
+                      older(lambda pr: pr["commits"].update(nodes=[])),
+                      older(lambda pr: pr["commits"]["nodes"].pop()),
+                      older(lambda pr: pr["commits"]["pageInfo"].update(hasPreviousPage=True)),
+                      older(lambda pr: pr.update(commits=None)),
+                      lambda kind, answer: {"data": {"repository": {"pullRequest": None}}} if kind == "older" else None,
+                      lambda kind, answer: {"errors": ["x"], **answer} if kind == "older" else None):
+            self.assertEqual(self.history(150, failing=(3, 120), spoil=spoil)[:2], unknown)
+        # The first page itself can be short, or its commits older than the branch.
+        self.assertEqual(self.history(3, failing=(0,), total=4)[:2], unknown)
+
+        def moved(kind, answer):
+            answer["data"]["repository"].get("p7", {}).update(headRefOid="e" * 40)
+            answer["data"]["repository"].get("pullRequest", {}).update(headRefOid="e" * 40)
+        self.assertEqual(self.history(150, failing=(3,), spoil=moved)[:2], (None, None))
+
+    def test_failed_versions_are_unknown_past_what_github_lists(self):
+        # GitHub stops at 250 and says there is nothing before them. Only the total shows it.
+        self.assertEqual(self.history(250, failing=(3,), total=251), ("passing", None, 0, 0))
+
+    def test_failed_versions_are_unknown_when_checks_went_unread(self):
+        self.assertEqual(self.history(3, unread=(1,))[1], None)
+        self.assertEqual(self.history(150, unread=(1,))[1], None)
+        self.assertEqual(self.history(3, unread=(1,), failing=(1,))[1], 1)      # it failed, whatever the rest says
+
+    def test_commits_another_branch_brought_in_are_no_versions_of_this_one(self):
+        others = range(10, 180)
+        self.assertEqual(self.history(200, merged=others), ("passing", 0, 1, 0))
+        self.assertEqual(self.history(200, merged=others, failing=(5, 199)), ("failing", 2, 1, 0))
+        self.assertEqual(self.history(200, merged=others, failing=(5, 20, 150, 199)), ("failing", 2, 1, 1))
+        self.assertEqual(self.history(200, merged=others, failing=(5,), unread=(20,)), ("passing", 1, 1, 1))
+        # A pull of this branch itself puts its own versions on the merged side. They were pushed here, so they count.
+        pushes = [(None, 20), (20, 150), (150, 199)]
+        self.assertEqual(self.history(200, merged=others, failing=(5, 20, 30, 150), pushes=pushes), ("passing", 3, 1, 1))
+        # Up to 100 commits nothing more is asked, so there they still count.
+        self.assertEqual(self.history(100, merged=range(10, 80), failing=(5, 20)), ("passing", 2, 0, 0))
+
+    def test_failed_versions_are_unknown_without_every_push(self):
+        def count(**options):
+            return self.history(200, merged=range(10, 180), failing=(5, 20), **options)[:2]
+
+        def spoil(change):
+            return lambda kind, answer: change(answer) if kind == "pushes" else None
+
+        def down(answer):
+            raise SourceError("GitHub didn't answer")
+        self.assertEqual(count(pushes=[(None, 3), (3, 199)]), ("passing", 1))
+        self.assertEqual(count(pushes=[(3, 199), (199, 3), (None, 3)]), ("passing", 1))     # in any order
+        for pushes in ([], [(3, 199)], [(None, 3), (4, 199)], [(None, 3), (3, 198)]):
+            self.assertEqual(count(pushes=pushes), ("passing", None), pushes)
+        for change in (down, lambda answer: {"message": "Not Found"}, lambda answer: [None],
+                       # Made after the pull request: the branch was renamed, and its older pushes aren't listed.
+                       lambda answer: [push | {"timestamp": "2026-07-01T12:00:00Z"} for push in answer]):
+            self.assertEqual(count(spoil=spoil(change)), ("passing", None))
 
     def test_only_the_crews_rules(self):
         def rules(*files, count=None):

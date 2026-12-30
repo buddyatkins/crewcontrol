@@ -50,6 +50,7 @@ READERS = re.compile(r"review-\d+-(second|correctness|tests|maintainability|desi
                      re.IGNORECASE)     # workspaces of the Reviewer's own workers and of critics
 BUILDER_BOTS = (None, "Builder")    # who owns a workspace a builder works in
 DETAIL_BATCH = 10           # pull requests per GitHub request
+COMMITS_LISTED = 250        # GitHub never lists more of a pull request's commits, and doesn't say that it stopped
 
 
 class SourceError(Exception):
@@ -235,13 +236,18 @@ LIST = """query($owner:String!,$name:String!,$staging:String!,$ref:String!,$afte
   staging:object(expression:$ref){... on Commit{oid status{context(name:"%s"){state}}}}
  }}""" % STAGING_CONTEXT
 
-DETAIL = """number title body state createdAt mergeable headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner{login}
- baseRef{target{oid}}
- commits(last:100){pageInfo{hasPreviousPage} nodes{commit{oid committedDate statusCheckRollup{contexts(first:50){
-  pageInfo{hasNextPage} nodes{__typename
+COMMITS = """totalCount pageInfo{hasPreviousPage startCursor} nodes{commit{oid committedDate parents(first:1){nodes{oid}}
+  statusCheckRollup{contexts(first:50){pageInfo{hasNextPage} nodes{__typename
    ... on StatusContext{context state description isRequired(pullRequestNumber:%d)}
    ... on CheckRun{name status conclusion startedAt isRequired(pullRequestNumber:%d)
-    checkSuite{workflowRun{event workflow{name}}}}}}}}}}"""
+    checkSuite{workflowRun{event workflow{name}}}}}}}}}"""
+
+DETAIL = """number title body state createdAt mergeable headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner{login}
+ baseRef{target{oid}}
+ commits(last:100){%s}""" % COMMITS
+
+OLDER = """query($owner:String!,$name:String!,$before:String!){repository(owner:$owner,name:$name){
+ pullRequest(number:%%d){headRefOid commits(last:100,before:$before){%s}}}}""" % COMMITS
 
 
 def graphql(query, **variables):
@@ -295,6 +301,12 @@ def check_state(commit):
     return next((state for state in ("pending", "passing") if state in states), None)
 
 
+def checks_unread(commit):
+    """Does a commit have more checks than were read? One that failed may be among them."""
+    contexts = (commit.get("statusCheckRollup") or {}).get("contexts")
+    return bool(contexts and contexts["pageInfo"]["hasNextPage"])
+
+
 def checks_cover(commit):
     """What passing checks covered: everything, part of the app, or None when that can't be told.
     Only the checks on the owner's Mac can cover a part, and their status says which."""
@@ -309,7 +321,74 @@ def checks_cover(commit):
     return "part" if all(re.match(r"Passed \S.* only on ", words) for words in said) else None
 
 
-def read_pull_request(node):
+def older_commits(repository, node):
+    """The commits before the newest 100, from as many more requests as that takes."""
+    owner, name = owner_and_name(repository)
+    listed, older = node["commits"], []
+    total, number = listed["totalCount"], node["number"]
+    if total > COMMITS_LISTED:
+        raise SourceError(f"GitHub doesn't list every commit of pull request #{number}")
+    while listed["pageInfo"]["hasPreviousPage"]:
+        page = graphql(OLDER % (number, number, number), owner=owner, name=name,
+                       before=listed["pageInfo"]["startCursor"])["pullRequest"]
+        listed = page["commits"]
+        if page["headRefOid"] != node["headRefOid"] or listed["totalCount"] != total \
+                or not listed["nodes"] or len(older) >= total:
+            raise SourceError(f"Pull request #{number} changed while it was read")
+        older = [commit["commit"] for commit in listed["nodes"]] + older
+    return older
+
+
+def pushed_versions(repository, node):
+    """Every commit that was ever the newest of this pull request's branch, from GitHub's list of pushes."""
+    pushes = run_json(["gh", "api", "--paginate", "-X", "GET", f"repos/{repository}/activity",
+                       "-f", f"ref=refs/heads/{node['headRefName']}", "-F", "per_page=100"], "GitHub")
+    nothing, opened = "0" * 40, moment(node["createdAt"])
+    versions = {push["after"] for push in pushes}
+    # Whole only if every push follows another one, back to a branch made before the pull request was opened.
+    # A branch that was renamed later has no pushes under its old name.
+    made = [moment(push["timestamp"]) for push in pushes if push["before"] == nothing]
+    if node["headRefOid"] not in versions or not all(push["before"] in versions | {nothing} for push in pushes) \
+            or not opened or not any(when and when <= opened for when in made):
+        raise SourceError(f"GitHub doesn't list every push to pull request #{node['number']}")
+    return versions
+
+
+def own_line(commits, head):
+    """The commits from the newest one back along first parents. What a merge brought in isn't on it."""
+    parents = {commit["oid"]: [parent["oid"] for parent in commit["parents"]["nodes"]] for commit in commits}
+    line = set()
+    while head in parents and head not in line:
+        line.add(head)
+        head = next(iter(parents[head]), None)
+    return line
+
+
+def failed_versions(repository, node):
+    """How many versions of a pull request failed their checks, or None when that can't be told. Never too few.
+
+    GitHub's list also holds the commits of other branches merged into this one, with the checks of their own pull
+    requests. Beyond 100 commits, those that were never this branch's newest aren't counted. That takes one more
+    request, only when one of them failed, so up to 100 commits they are still counted (D-110)."""
+    commits = [commit["commit"] for commit in node["commits"]["nodes"]]
+    more = node["commits"]["pageInfo"]["hasPreviousPage"]
+    try:
+        if more:
+            commits = older_commits(repository, node) + commits
+        if len({commit["oid"] for commit in commits}) != node["commits"]["totalCount"] \
+                or more and commits[-1]["oid"] != node["headRefOid"]:
+            return None         # some are missing
+        failed = {commit["oid"]: state for commit in commits
+                  if (state := check_state(commit)) == "failing" or state is None and checks_unread(commit)}
+        if more and failed.keys() - (line := own_line(commits, node["headRefOid"])):
+            own = line | pushed_versions(repository, node)
+            failed = {sha: state for sha, state in failed.items() if sha in own}
+    except (SourceError, KeyError, TypeError, IndexError, AttributeError):
+        return None         # the rest of the pull request is still known
+    return None if None in failed.values() else len(failed)
+
+
+def read_pull_request(node, repository):
     commits = node["commits"]["nodes"]
     states = [check_state(commit["commit"]) for commit in commits]
     current = commits and commits[-1]["commit"]["oid"] == node["headRefOid"]
@@ -321,8 +400,7 @@ def read_pull_request(node):
         # Nothing merges on a cancelled check, but a newer push cancels the one before it, so it's no failed attempt.
         "checks": ("failing" if states[-1] == "cancelled" else states[-1]) if current else None,
         "checks_cover": checks_cover(commits[-1]["commit"]) if current else None,
-        # One failed version is one attempt. Unknown if older versions weren't read.
-        "failed_versions": None if node["commits"]["pageInfo"]["hasPreviousPage"] else states.count("failing"),
+        "failed_versions": failed_versions(repository, node),       # one failed version is one attempt
         # For crew view only. The policy doesn't use these.
         "opened_at": node.get("createdAt"), "conflict": node.get("mergeable") == "CONFLICTING",
         "pushed_at": commits[-1]["commit"].get("committedDate") if commits else None,
@@ -343,7 +421,7 @@ def read_pull_requests(repository, numbers):
         fields = " ".join(f"p{n}:pullRequest(number:{n}){{{DETAIL % (n, n)}}}" for n in batch)
         answer = graphql("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
                          + fields + "}}", owner=owner, name=name)
-        return [read_pull_request(answer[f"p{n}"]) for n in batch]
+        return [read_pull_request(answer[f"p{n}"], repository) for n in batch]
 
     batches = [numbers[i:i + DETAIL_BATCH] for i in range(0, len(numbers), DETAIL_BATCH)]
     try:

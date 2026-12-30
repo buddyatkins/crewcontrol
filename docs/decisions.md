@@ -1817,6 +1817,22 @@ Watch: whether Codex's readers find what Claude's miss, and how many of their bl
 
 Affects: `crewcontrol.py`, `scripts/ledger.py`, `scripts/snapshot.py`, `examples/profile.toml`, the Reviewer's instructions, `bots/reviewer/readers.md`, codex.md, design.md, design.html, crew.md, policy.md, snapshot.md. Extends D-073, D-086 and D-087.
 
+### D-110 · Failed versions are counted in large pull requests too
+Accepted · 2026-12-29 · lead agent
+
+A pull request with more than 100 commits had an unknown number of failed versions for good, so nothing could start on its ticket. Now all its commits are read, page by page. The limits stay as they are.
+
+- **Up to 100 commits, nothing more is asked of GitHub.** Beyond that it's a request for every further 100.
+- **Unknown beats too low.** The count is unknown when a page can't be read, the pull request changed meanwhile, commits are missing, or a commit has more checks than were read and none that failed. GitHub lists at most 250 commits and doesn't say that it stopped. Only its total shows it, so beyond 250 the count stays unknown.
+- **Beyond 100 commits, a version of another pull request doesn't count here.** GitHub's list also holds what other branches brought in by a merge, and a check belongs to a commit, not to a pull request. A failed commit is left out only if it's off the branch's own line (first parents) and GitHub's list of pushes shows that it was never the newest of this branch. That list has to be whole, back to before the pull request was opened. Otherwise the count is unknown. It's asked for only when such a commit failed.
+- **Up to 100 commits, such a commit still counts,** as before: telling it apart would take another request. That can be too many, never too few.
+
+Why: bringing two large branches together makes such a pull request, and each of its merged tickets may have failed once on its own.
+
+Rejected: first parents alone, because pulling the same branch from another computer puts its own versions on the merged side. GitHub's list of pull requests for a commit, because it names every one that holds the commit, not the one whose version it was.
+
+Affects: `scripts/snapshot.py`, snapshot.md. Refines D-036.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
