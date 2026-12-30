@@ -1220,7 +1220,7 @@ class Reading(unittest.TestCase):
         self.assertEqual((found["checks"], found["failed_versions"]), ("failing", 1))
 
     # A pull request on GitHub: commits "c0", "c1", ... with the newest last, in pages of 100.
-    def history(self, count, failing=(), merged=(), pushes=None, unread=(), total=None, spoil=None):
+    def history(self, count, failing=(), merged=(), pushes=None, unread=(), cancelled=(), total=None, spoil=None):
         """(checks, failed versions, how many pages, how many lists of pushes). merged: commits another branch brought
         in. pushes: (before, after) by number, None for nothing; as a rule each own commit was pushed by itself.
         spoil(kind, answer) changes one of GitHub's answers, or raises."""
@@ -1236,7 +1236,10 @@ class Reading(unittest.TestCase):
                                "parents": {"nodes": [{"oid": sha(before[-1]) if before else "f" * 40}]},
                                "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": number in unread}, "nodes": [
                                    {"__typename": "StatusContext", "context": "test", "isRequired": True, "description": "",
-                                    "state": "FAILURE" if number in failing else "SUCCESS"}]}}}}
+                                    "state": "FAILURE" if number in failing else "SUCCESS"},
+                                   *[{"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "startedAt": "1",
+                                      "conclusion": "CANCELLED", "isRequired": True, "checkSuite": None}] * (number in cancelled)
+                               ]}}}}
 
         def page(end):
             start = max(0, end - 100)
@@ -1249,6 +1252,7 @@ class Reading(unittest.TestCase):
                 asked.append("pushes")
                 self.assertIn("repos/someone/app/activity", command)
                 self.assertIn("ref=refs/heads/t-1", command)
+                self.assertIn("--paginate", command)        # or only the newest pushes come back
                 found = [{"before": sha(before), "after": sha(after), "timestamp": "2026-07-01T10:00:00Z"} for before, after
                          in (zip([None, *own], own) if pushes is None else pushes)]
             else:
@@ -1310,6 +1314,11 @@ class Reading(unittest.TestCase):
         self.assertEqual(self.history(3, unread=(1,))[1], None)
         self.assertEqual(self.history(150, unread=(1,))[1], None)
         self.assertEqual(self.history(3, unread=(1,), failing=(1,))[1], 1)      # it failed, whatever the rest says
+        # A cancelled check among those read says nothing about the rest.
+        self.assertEqual(self.history(3, cancelled=(1,))[1], 0)
+        self.assertEqual(self.history(3, cancelled=(1,), unread=(1,))[1], None)
+        self.assertEqual(self.history(150, cancelled=(1,), unread=(1,))[1], None)
+        self.assertEqual(self.history(3, cancelled=(1,), unread=(1,), failing=(0,))[1], None)
 
     def test_commits_another_branch_brought_in_are_no_versions_of_this_one(self):
         others = range(10, 180)

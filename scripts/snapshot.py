@@ -368,8 +368,8 @@ def failed_versions(repository, node):
     """How many versions of a pull request failed their checks, or None when that can't be told. Never too few.
 
     GitHub's list also holds the commits of other branches merged into this one, with the checks of their own pull
-    requests. Those that were never this branch's newest aren't counted. Telling them apart takes one more request,
-    only when a commit off the branch's own line failed (D-110)."""
+    requests. Those that were never this branch's newest aren't counted. Telling them apart takes one more request for
+    every 100 pushes, only when a commit off the branch's own line failed or has unread checks (D-110)."""
     commits = [commit["commit"] for commit in node["commits"]["nodes"]]
     more = node["commits"]["pageInfo"]["hasPreviousPage"]
     try:
@@ -379,13 +379,13 @@ def failed_versions(repository, node):
                 or more and commits[-1]["oid"] != node["headRefOid"]:
             return None         # some are missing
         failed = {commit["oid"]: state for commit in commits
-                  if (state := check_state(commit)) == "failing" or state is None and checks_unread(commit)}
+                  if (state := check_state(commit)) == "failing" or checks_unread(commit)}
         if failed and failed.keys() - (line := own_line(commits, commits[-1]["oid"])):
             own = line | pushed_versions(repository, node)
             failed = {sha: state for sha, state in failed.items() if sha in own}
     except (SourceError, KeyError, TypeError, IndexError, AttributeError):
         return None         # the rest of the pull request is still known
-    return None if None in failed.values() else len(failed)
+    return len(failed) if set(failed.values()) <= {"failing"} else None
 
 
 def read_pull_request(node, repository):
