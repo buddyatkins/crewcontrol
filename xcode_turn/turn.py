@@ -4,13 +4,23 @@
     turn.py start <settings.toml> [--line check|fix|screen] [--profile <profile> --ticket <KEY> | --feature <slug>]
                                                                 waits for the seat, and prints the turn's number
     turn.py picture <turn> <file.swift> --device <name> [--preview <n>] [--variant <group>=<name>]
-    turn.py try <turn> run [--device <simulator>] [-- <launch argument>...]     starts the app in a simulator
+    turn.py try <turn> run [--device iphone|ipad|<simulator>] [-- <launch argument>...]     starts the app in a simulator
     turn.py try <turn> do "<command>"               such as "t 100 200" for a tap. Without one, it only looks
     turn.py try <turn> mac                          starts the Mac app
     turn.py try <turn> stop                         stops the app
     turn.py end <turn>
     turn.py state                                   whether a turn is going on, and how many wait
     turn.py remove-simulators                       deletes the simulators that turns and the short test made
+
+`try run` takes `iphone` or `ipad` (any case; without `--device` it's `iphone`), a simulator's identifier, or its
+exact name, when only one available simulator has that name. Which simulators `iphone` and `ipad` are stands in the
+settings' second file, <settings>-turn.toml, each as an identifier or such a name:
+
+    [simulators]
+    iphone = "<identifier>"
+    ipad = "<identifier>"
+
+The table can be left out. Without a simulator that's certain, nothing is opened (D-111).
 
 `picture` and `try run` use the last commit of the folder they are typed in, so commit first. It's brought into
 the crew's one fixed copy of the app. Each picture is saved with its commit, device and time. The answer is
@@ -78,6 +88,8 @@ STOP = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 SETTINGS_CHANGED = re.compile("the fixed copy's settings file isn't the one this was built with$")
 GONE = re.compile(r"(no answer within \d+ seconds|the helper ended|Apple's connection ended)$")
 WRONG_SCHEME = ("PreviewBlockedReason: Active scheme does not build this file", "Current scheme cannot be run")
+IDENTIFIER = re.compile(r"[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{8}-[0-9a-f]{16}", re.I)  # or a real device's
+WORDS = ("iphone", "ipad")      # for `try run`: the simulator that the settings name under [simulators]
 APPLES_ERROR = re.compile(r"(?m)^[|\s]*(\w+Error): *(.*)$")      # a line of its own, perhaps behind the bars of a nested one
 
 
@@ -95,11 +107,14 @@ def load(path):
     try:
         table = tomllib.loads(more.read_text())
         turn = {"target": table["target"], "expected": dict(table["expected"]), "devices": dict(table["devices"]),
-                "scheme": table.get("scheme", table["target"])}         # Xcode names an app's own scheme after its target
+                "scheme": table.get("scheme", table["target"]),         # Xcode names an app's own scheme after its target
+                "simulators": dict(table.get("simulators", {}))}
     except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError, ValueError) as error:
         raise build_helper.SettingsError(f"{more} needs target, [expected] and [devices] ({error})") from error
     if not turn["expected"]:
         raise build_helper.SettingsError(f"{more}: [expected] can't be empty")
+    if any(word not in WORDS or not isinstance(one, str) or not one for word, one in turn["simulators"].items()):
+        raise build_helper.SettingsError(f"{more}: [simulators] takes only {' and '.join(WORDS)}, each with an identifier or a name")
     return copy, turn
 
 
@@ -671,14 +686,40 @@ class Turn:
         return self.keep(name, source, commit=commit, device=device, drawn_on=drawn, **other,
                          preview=said.get("displayName"), variants=variants or {}, seconds=seconds, errors=errors)
 
+    def simulator(self, asked):
+        """(identifier, name) of the one simulator that `try run` was asked for. Refused when that isn't certain, because
+        Apple's service opens one of its own choice for a word such as "iPhone"."""
+        word = asked.lower() if asked.lower() in WORDS else None
+        wanted = self.table["simulators"].get(word) if word else asked
+        if not word and IDENTIFIER.fullmatch(asked):
+            return asked, asked
+        try:
+            done = subprocess.run([*seat.XCRUN, "simctl", "list", "devices", "available", "--json"], capture_output=True,
+                                  text=True, timeout=60)
+            there = [(one["udid"], one["name"], system.split(".")[-1])
+                     for system, group in json.loads(done.stdout)["devices"].items() for one in group]
+        except (OSError, subprocess.TimeoutExpired, ValueError, LookupError, TypeError, AttributeError):
+            raise Refused("the simulators can't be listed, so none is opened. Ask again in a minute") from None
+        found = [one for one in there if wanted and (one[0].lower() == wanted.lower() or one[1] == wanted)]
+        if len(found) == 1:
+            return found[0][:2]
+        if word and not wanted:
+            why = f"no simulator is set for {word} under [simulators] in the settings"
+        else:
+            why = f"{'several simulators are' if found else 'no available simulator is'} called {wanted}"
+            why += f", which the settings have for {word}" if word else ""
+        usable = [*sorted(self.table["simulators"]), *(f"{udid} ({name}, {system})" for udid, name, system in found or there)]
+        raise Refused(f"{why}, so none is opened. --device can be: {'; '.join(usable) or 'nothing, there is no simulator'}")
+
     def run_app(self, folder, device, arguments):
         """The session's name is new each time: Apple's service refuses one that was used shortly before."""
+        device, name = self.simulator(device)       # first, so a refusal leaves the app that runs alone
         commit = self.bring(folder)
         self.stop_app()
         failed = None
         if not self.builds:
-            self.choose({"deviceModelName": device})
-            failed = self.get_ready({"deviceModelName": device})
+            self.choose({"deviceModelName": name})
+            failed = self.get_ready({"deviceModelName": name})
         self.make_room(app=device)
         self.chosen = None      # it may switch to that simulator
         said, start = self.heavy(lambda: self.helper.tool("DeviceInteractionStartWorkspaceSession", RUN,
@@ -985,7 +1026,7 @@ def main(argv=None):
     one.add_argument("turn")
     one.add_argument("what", choices=("run", "do", "mac", "stop"))
     one.add_argument("rest", nargs="*")
-    one.add_argument("--device", default="iPhone")
+    one.add_argument("--device", default="iphone")
     commands.add_parser("end").add_argument("turn")
     commands.add_parser("state")
     commands.add_parser("remove-simulators")

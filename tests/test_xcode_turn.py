@@ -23,6 +23,7 @@ import seat  # noqa: E402
 import turn  # noqa: E402
 from tests.test_xcode_seat import until  # noqa: E402
 
+PHONE, PAD = "11111111-0000-0000-0000-111111111111", "22222222-0000-0000-0000-222222222222"       # invented
 IDENTITY = ["APP_PREFIX = local.example", "APP_SERVER = http:/$()/127.0.0.1:1"]
 # Draws by copying the page's text into the "picture", so a test sees which version was drawn.
 BRIDGE = '''#!{python}
@@ -94,7 +95,14 @@ import json, sys
 here = {here!r}
 with open(here + "/xcrun-heard", "a") as file:
     file.write(" ".join(sys.argv[1:]) + "\\n")
-if "-showBuildSettings" in sys.argv:
+if "simctl" in sys.argv:
+    made = [("26-0", "1", "Crew Phone"), ("26-0", "2", "Crew Pad"), ("18-0", "3", "Twin"), ("26-0", "4", "Twin")]
+    found = dict()
+    for system, number, name in made:
+        udid = number * 8 + "-0000-0000-0000-" + number * 12
+        found.setdefault("com.apple.CoreSimulator.SimRuntime.iOS-" + system, []).append(dict(udid=udid, name=name))
+    print(json.dumps(dict(devices=found)))
+elif "-showBuildSettings" in sys.argv:
     text = open(here + "/copy/app/Base.xcconfig").read()
     prefix = "com.real" if "hard" in text else "local.example"
     print(json.dumps([dict(buildSettings=dict(PRODUCT_BUNDLE_IDENTIFIER=prefix + ".app"))]))
@@ -134,7 +142,8 @@ class ATurn(unittest.TestCase):
                                 'bundle_ids = ["local.example.app"]\nlaunch_arguments = ["-invented"]\n')
         (cls.home / "xcode-turn.toml").write_text(
             'target = "Example"\n[expected]\nPRODUCT_BUNDLE_IDENTIFIER = "local.example.app"\n[devices]\n'
-            'iphone = {platformName = "iOS", deviceModelName = "Phone"}\nmac = {platformName = "macOS"}\n')
+            'iphone = {platformName = "iOS", deviceModelName = "Phone"}\nmac = {platformName = "macOS"}\n'
+            f'[simulators]\niphone = "{PHONE}"\nipad = "Crew Pad"\n')
 
     def setUp(self):
         for name in ("copy", "pictures", "line", "slots"):
@@ -299,6 +308,40 @@ class ATurn(unittest.TestCase):
         over = json.loads(self.lines("turns.jsonl")[-1])
         self.assertIsNone(over["left"])
         self.assertGreater(over["longest_gap"], 0)
+
+    def test_the_app_is_tried_only_in_the_simulator_that_is_meant(self):
+        number = self.start()
+
+        def opened(*words):
+            said = self.turn("try", number, "run", *words)
+            self.assertNotIn("refused", said)
+            return [given["deviceIdentifier"] for tool, given in map(json.loads, self.lines("heard"))
+                    if tool == "DeviceInteractionStartWorkspaceSession"][-1]
+        other = "99999999-0000-0000-0000-999999999999"
+        for words, identifier in (((), PHONE), (("--device", "iPhone"), PHONE), (("--device", "IPAD"), PAD),
+                                  (("--device", "Crew Phone"), PHONE), (("--device", other), other)):
+            self.assertEqual(opened(*words), identifier, words)
+        before = len(self.lines("heard"))
+        for device, why in (("Twin", "several simulators are called Twin"), ("crew phone", "no available simulator"),
+                            ("iPhone 99", "no available simulator")):
+            said = self.turn("try", number, "run", "--device", device)["refused"]
+            self.assertIn(why, said)
+            self.assertIn("--device can be: ipad; iphone; ", said)
+        self.assertEqual(len(self.lines("heard")), before)
+
+    def test_without_a_simulator_in_the_settings_a_word_opens_nothing(self):
+        more = self.home / "xcode-turn.toml"
+        text = more.read_text()
+        self.addCleanup(more.write_text, text)
+        more.write_text(text.split("[simulators]")[0])
+        number = self.start()
+        said = self.turn("try", number, "run", "--device", "iPhone")["refused"]
+        self.assertIn("no simulator is set for iphone", said)
+        self.assertIn(f"{PHONE} (Crew Phone, iOS-26-0)", said)
+        self.assertNotIn("DeviceInteractionStartWorkspaceSession", str(self.lines("heard")))
+        more.write_text(text.replace('ipad = "Crew Pad"', 'watch = "Crew Pad"'))
+        with self.assertRaisesRegex(build_helper.SettingsError, "takes only iphone and ipad"):
+            turn.load(self.settings)
 
     def test_a_second_agent_waits_and_gets_its_own_turn(self):
         number = self.start()

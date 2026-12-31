@@ -493,7 +493,7 @@ class InATurn(Folder):
         self.one.helper.tool, self.one.bring, self.one.interact = tool, lambda _folder: "c", lambda _what: {}
         self.one.builds = 1
         for _ in range(3):
-            self.one.run_app("f", "Phone", [])
+            self.one.run_app("f", "33333333-0000-0000-0000-333333333333", [])
         self.assertEqual(len(set(names)), 3)
         self.assertTrue(all(name.startswith("Crew Try ") for name in names))
         self.assertEqual(ended, ["key 1", "key 2"])

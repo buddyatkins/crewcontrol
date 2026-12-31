@@ -1833,6 +1833,17 @@ Rejected: first parents alone, because pulling the same branch from another comp
 
 Affects: `scripts/snapshot.py`, snapshot.md. Refines D-036.
 
+### D-111 · The app is tried only in a simulator that is certain
+Accepted · 2026-12-31 · owner
+
+`try <turn> run` with `iphone` or `ipad`, in any case, opens the simulator that the app's settings name under `[simulators]`. A simulator's exact name works when only one available simulator has it, and an identifier works as before. Otherwise it's refused, with what can be used, and nothing is opened.
+
+Why: the word went to Apple's service as it was typed. It then opened an iPhone of its own choice, and refused a model's name that more than one simulator has.
+
+Rejected: taking the model from the settings' `[devices]`, because several simulators can stand for one model.
+
+Affects: `xcode_turn/turn.py`. Extends D-081.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |

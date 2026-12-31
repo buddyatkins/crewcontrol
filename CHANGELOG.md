@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-31 · The app is tried in the simulator you chose (D-111)
+
+- Trying an app on "iphone" or "ipad" no longer opens whichever device Apple picks. It opens the simulator set in the app's picture settings, and otherwise says what can be used.
+- **Do this:** for each app that needs Xcode, have the simulators for iPhone and iPad added to those settings. Until then, a try that names no exact simulator is refused.
+
 ## 2026-12-29 · Failed checks are counted in large changes too (D-110)
 
 - A change with more than 100 commits no longer blocks every start on its ticket. Failed versions are counted up to the 250 commits that GitHub lists. In a change of any size, failures of other work that was merged into it no longer count.
