@@ -57,6 +57,8 @@ Check again before each start. Compare the provider with the recorded one and th
    - Any other "No verdict": tell the Project Manager what is broken, with the pull request. If it's the Mac, use the words "The Mac is too busy for the full check": it clears the way and asks again.
 7. **Clean up** once the verdict is recorded, and not before: release each worker and remove its workspace with `orca worktree rm --worktree path:<path>`, without `--force`. Only the judge's, which has the merge in it, gets `--force`.
 
+A stop alert for a worker with an open question means it is waiting. Answer the question; do not retry or replace it. On "Stop now.", stop it all the same.
+
 ## Levels
 
 The Architect rates each ticket `low`, `medium` or `high`, and the level picks the models of the coding worker, the readers and the judge. `crewcontrol.py check` works it out and prints it. A ticket goes up after a failed review, and is `stuck` after the Architect's call. With `step_up = true` under `[models]` (D-105) the coding worker follows the round instead. The review still follows the ticket's level, so it is never lighter. Never work it out yourself. Something without a ticket, such as a whole feature, is `high`.
@@ -145,9 +147,11 @@ The brief: "Read `<crewcontrol>/bots/reviewer/readers.md` and `<crewcontrol>/bot
 
 The same for each reader and the judge:
 
+Write each brief with your file tool. Start each reader with its own short command, never several in one. If a command is refused, report it.
+
 1. Run `python3 <crewcontrol>/scripts/snapshot.py <profile> <project>/.crewcontrol/ledger.jsonl`, then `python3 <crewcontrol>/crewcontrol.py check <profile> review --role <role> --ticket <KEY> --snapshot <project>/.crewcontrol/snapshot.json`, with `reader_<subject>` or `judge` as the role. Leave `--ticket` out only for something that has no ticket. For a whole feature give `--feature <slug>` instead so checks keep their independence even after a switch back to Claude coding. With `random_codex_readers`, do that for anything without a ticket, with the slug in its ledger lines. Exit 0 means go. It also prints the level and the model.
 2. Fetch, then make its workspace with `python3 <crewcontrol>/xcode_turn/workspace.py new <project> --name review-<pr number>-<subject or judge> --base-branch origin/<pull request branch>`, which prints its path. If that fails, the worker can't run. Never use `--worktree new-child` in its place: that worker would have no fence, and nobody could use Xcode while it runs.
-3. Start it there, with its brief on standard input: `orca orchestration worker-start --spec-file - --worktree path:<that path> --keep-open --agent <agent> --model <model> --effort <effort>`, with the model that `check` just printed. Don't take it from the profile yourself: it depends on the level, and while the Xcode lock is on another one can stand in.
+3. Start it there, with the file of its brief: `orca orchestration worker-start --spec-file <that file> --worktree path:<that path> --keep-open --agent <agent> --model <model> --effort <effort>`, with the model that `check` just printed. Don't take it from the profile yourself: it depends on the level, and while the Xcode lock is on another one can stand in.
 
 **A judge that is refused, or can't run:** no verdict. Tell the Project Manager why. Never judge in its place, and never start it on another model.
 

@@ -8,6 +8,8 @@ For the Architect. `<crewcontrol>`, `<project>` and `<profile>` are in the proje
 
 It can be built by someone who reads nothing else. Give exact names, values and messages, never "handle errors properly". Say what must *not* change. If two builders could read a line differently, rewrite it.
 
+List what must happen when a save or call fails, on restart, when the signed-in person changes, and when the shared group whose data is shown changes, where the app has them. Write none where it cannot apply.
+
 Give its **Level**, `low`, `medium` or `high` (see Ticket level in your soul).
 
 Say under **Mac load** whether it's light or heavy (see Light and heavy tickets in your soul), and give the exact tests to run while building: only those of what it changes. Never list the full check there.

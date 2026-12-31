@@ -10,5 +10,5 @@ For whoever builds or reviews. Everything here goes through the queue, `python3 
 - A run that breaks this is stopped with "heavy_run: stopped, because…". Correct the command. It says nothing about the change.
 - Shut down the simulator you started when you're done. Never one that was on before.
 - The tests of a Swift package that need no app are light: they need no simulator and no `--exclusive`.
-- **Pictures** come from a simulator: build and start the app in one run, then `xcrun simctl io <device> screenshot <file>` in the same run. Invented data only.
+- **Pictures** come from a simulator: build and start the app in one run, then `xcrun simctl io <device> screenshot <file>` in the same run. Invented data only. Under the one-Xcode lock, do not call `simctl`; take pictures as components/one-xcode/rules.md says.
 - **An app divided into sides** (`checks.sides` in its facts): a ticket for a screen changes at least one file of a side that needs Xcode. If it doesn't, its check leaves the app out.

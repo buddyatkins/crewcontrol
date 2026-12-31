@@ -68,8 +68,8 @@ Before starting, continuing or fixing anything, run `python3 <crewcontrol>/scrip
 - `stopped`: start nothing and send workers nothing except to park them. Leave the message that woke you: its save point keeps the work.
 
 **Park a worker:**
-1. `orca orchestration send --to dispatch:<id> --interrupt --subject 'Park <KEY>' --body 'Commit everything now. <Push the branch. | Do not push.> Reply with the commit, then wait. Do not report the task as done.'` D-101 always gets “Do not push.” Other workers push only if the ticket has no open pull request.
-2. When it answers, or after 5 minutes (`sleep 300` in the background), `orca orchestration worker-stop --dispatch <id>`. Uncommitted work stays in the worktree.
+1. `orca orchestration send --to dispatch:<id> --interrupt --subject 'Park <KEY>' --body 'Commit everything now. <Push the branch. | Do not push.> Send the commit with orca orchestration ask, then end your turn. Do not report the task as done.'` D-101 always gets “Do not push.” Other workers push only if the ticket has no open pull request.
+2. When its question with the commit arrives, or after 5 minutes (`sleep 300` in the background), `orca orchestration worker-stop --dispatch <id>`. Uncommitted work stays in the worktree.
 3. If that says `stop_unknown`, tell the Project Manager that the worker may still be running.
 
 Keep the worktree, the branch and the task.
@@ -88,6 +88,7 @@ After a restart, on "Carry on: `<KEY>`" from the Project Manager, or when a tick
 2. **Look at GitHub:** `gh pr list --repo <repository> --head <branch> --state all --json number,state,headRefOid`. If it is merged, tell the Project Manager and start nothing. If the ledger has `ticket_cancelled` for the ticket and no `tickets_created` naming it after that, or for its design `cancel_requested`, or `design_reopened` without a later `g2_approved`, start nothing. The same while `python3 <crewcontrol>/scripts/hold.py list <project>/.crewcontrol/ledger.jsonl` shows an `active` hold on it, on its design or on the whole project, unless it's the quick fix for an open incident.
 3. **Look at the worker:** `orca orchestration worker-show --dispatch <id> --json`, with the newest dispatch ID from `ticket_started` or `worker-list`.
    - `live` and on its task: leave it alone, and record `ticket_started` if that is missing. If it has run for two hours, read it with `orca orchestration worker-read --dispatch <id>` and help it on.
+   - A stop alert for a worker with an open question means it is waiting. Answer the question; do not retry or replace it. A parked worker's question only hands you its commit: stop it as in Park a worker.
    - `unverifiable`: don't touch it. Tell the Project Manager.
    - `exited`, or `live` with its task finished and only waiting: go on.
 4. **Do what the save point needs:**

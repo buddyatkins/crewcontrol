@@ -6,7 +6,7 @@ For the worker that a Reviewer starts once the readers are done. The Reviewer ru
 
 **Only for a D-102 brief.** Use the local copy and the context supplied by the Reviewer. Run `python3 <crewcontrol>/scripts/codex_worker.py <profile> <KEY>` before work, tests and handoff. On refusal or missing evidence stop and tell the Reviewer. Never use GitHub, credentials, Xcode, the seat or a simulator.
 
-For that brief these rules override the posting and full check steps below. Keep the same standard, local tests and queue. Write no ledger line. When ready for the full check, ask the Reviewer with `orca orchestration ask --from <your session id> --question 'Ready for the full check of <PR> at <head>'` and wait for the result. Verify the exact head and tested base. No confirmed result means no pass. You alone decide. Send the complete verdict from the template in your final report in place of a comment link. The Reviewer posts it unchanged.
+For that brief these rules override the posting and full check steps below. Keep the same standard, local tests and queue. Write no ledger line. When ready for the full check, ask the Reviewer with `orca orchestration ask --from <your session id> --question 'Ready for the full check of <PR> at <head>'` then end your turn. The answer wakes you. Verify the exact head and tested base. No confirmed result means no pass. You alone decide. Send the complete verdict from the template in your final report in place of a comment link. The Reviewer posts it unchanged.
 
 ## Your brief
 
@@ -58,6 +58,7 @@ For an app divided into sides, such as server and app, `local_checks.py` runs on
 - **Give a container you start a name of its own, and remove it yourself when you're done,** also after a stopped run: stopping the run leaves it on. Never remove one that isn't yours.
 - **Never search the whole disk or the home folder,** such as with `find /`, `find ~` or `grep -r` there. It takes several processors for minutes, and goes on after your command has ended. Search in your workspace, `<project>` or `<crewcontrol>`.
 - **Never read a running command's own output file from inside a command,** such as with `cat` or `tail -f`: that can go on for good. Use your Read tool, or wait for the notice that it's done.
+- Never put clean-up in the same command as real work.
 
 ## A ticket with screens
 
@@ -88,7 +89,7 @@ Then report once and end your turn. Start your last message with one of these, o
 - `Verdict: PASS`, `Verdict: FIX` or `Verdict: BLOCK`
 - `No verdict: <reason>`, such as "Level too low", "New head" or "The Mac is too busy for the full check"
 
-After a verdict: the comment's link, the full head SHA and `base_sha`, and for a failed full check whether its result was posted. After "Level too low": the level it needs, and why. Then any critical security finding in one line, without secret values. The Reviewer records the verdict and tells the others. Don't do that yourself.
+After a verdict: the comment's link, the full head SHA and `base_sha`, and for a failed full check whether its result was posted. After "Level too low": the level it needs, and why. With either, one line outside the verdict: `Minutes spent: own tries <n>, waiting in the queue <n>, full check <n>`. Then any critical security finding in one line, without secret values. The Reviewer records the verdict and tells the others. Don't do that yourself.
 
 ## Record
 

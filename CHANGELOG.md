@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-31 · Clearer rules for waiting, cards and tickets (D-112)
+
+- A worker that asks now ends its turn and is woken by the answer, and the coordinator answers instead of replacing it. A Blocked card says what you lose by leaving it, and why the team can't settle it. Tickets say what happens when something fails or the signed-in person changes, and the judge reports the minutes it spent.
+- **Do this:** run `./setup --yes`, because the instructions of the Builder and the Reviewer changed.
+
 ## 2026-12-31 · The app is tried in the simulator you chose (D-111)
 
 - Trying an app on "iphone" or "ipad" no longer opens whichever device Apple picks. It opens the simulator set in the app's picture settings, and otherwise says what can be used.
