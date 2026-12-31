@@ -979,7 +979,7 @@ Not proven yet: what Orca does when a chat fills up, whether the bot's instructi
 Affects: every soul, `bots/project-manager/roll-call.md`, design.md (The crews, Handoffs), design.html, crew.md. Extends D-041 and D-044.
 
 ### D-076 · The one-chat bots' chats are kept short
-Accepted · 2026-12-25 · owner
+Accepted · 2026-12-25 · owner · extended to all eight by D-106
 
 The Project Manager, Builder, Release bot and Monitor have their chat shortened automatically at about 145,000 tokens. The setting for that is `autoCompactWindow` = 180,000 in the bot's own settings, because Claude Code starts 35,000 to 40,000 tokens early. Right after any bot's chat was shortened, a hook in the same settings tells it to read the record again, and its soul too if it can't see it in full. `./setup --yes` installs both, and keeps a lower limit somebody chose.
 
@@ -1733,6 +1733,105 @@ Why: the level decides quality and cost, and nothing on the page showed it.
 Rejected: a glow, stripes, rings, words, capes and other extras on every robot. They looked stuck on, or drew more attention than the work.
 
 Affects: `crew_view/`, its README, design.md, design.html. Extends D-060, D-091, D-101 and D-102.
+
+### D-105 · The easy team first, and one team up from round 3
+Accepted · 2026-12-29 · owner
+
+An app can choose this with `step_up = true` under `[models]`. The round then picks the coding worker, whatever the ticket's level: `low` in rounds 1 and 2, `medium` in round 3, `high` in round 4 and `stuck` in round 5. Each new team starts with a fresh worker. Only when round 5 fails does the owner get a Blocked card. Without the setting nothing changes.
+
+- **The Architect still looks once, after round 2,** and can split, drop, accept or change the approach. Rounds 3 and 4 don't go back there. A `BLOCK` does, at once, also after an earlier call.
+- **After a call the ticket goes on at round 3,** also when the call came in round 1, for a `BLOCK` or for failed checks. If it was further already, it goes on at the next round. Work the Architect accepted and that fails again has used a round.
+- **The review isn't lighter.** The judge and the readers follow the ticket's own level as before, and "stuck" after the Architect's call. Every new version after the call gets all the readers of that level, as in today's round 3.
+- **Failed checks** don't change the team. After the call three more are allowed instead of one, so that they don't end the ladder early.
+- **Quick fixes too.** They start with the easy team like everything else. Their review stays high.
+- **Set-up tickets** have the same five rounds, but the Release bot makes them all itself.
+- **With Codex coding on** (D-101) the Codex worker of the same step does the work. High and stuck are the same Codex model, so round 5 is only a fresh worker there.
+- **Every step has to be a step.** A profile where two neighbouring levels have the same `builder_worker` is refused while this is on.
+
+**Switching it on or off in the middle.** The count comes from the ledger, so no ticket loses it. A running worker finishes what it is on, and the next start follows the new rule. A ticket in round 2 that needs a new worker gets the easy one. One in round 3 after the Architect's call goes on to rounds 4 and 5 if it fails, where it would have gone to the owner. A Blocked card that is already out keeps waiting for its answer. Before switching off, let tickets in rounds 4 and 5 finish. The old rule has no such rounds, so a ticket still in one needs the owner at once: the roll call asks for a Blocked card even while its worker is busy with the fix, and the policy can refuse a restart of that worker.
+
+Why: the owner wants the cheapest team to try everything, and to pay for a stronger one only where that fails. The price is more rounds on hard tickets. Watch how many tickets pass in rounds 1 and 2, and what each merged ticket costs.
+
+Rejected: a lighter review for work of the easy team, because a cheap worker needs a strong check; calling the Architect after every round, because the approach was looked at once; and overriding the workers of `medium` and `high` in the profile, because then no team ever steps up.
+
+Affects: `crewcontrol.py`, `scripts/ledger.py`, `scripts/snapshot.py`, `scripts/roll_call.py`, crew view, `examples/profile.toml`, the Architect's, Builder's, Reviewer's, Project Manager's and Release bot's instructions, the verdict template, design.md, design.html, codex.md, crew.md, policy.md, snapshot.md. Extends D-026, D-054 and D-091 for apps that choose it.
+
+### D-106 · Every bot keeps its own chat small
+Accepted · 2026-12-29 · owner
+
+Every bot's chat is shortened automatically at about 145,000 tokens, not only the four with one chat. And less goes in.
+
+- **The limit for all eight.** `autoCompactWindow` = 180,000, as in D-076, now also for the Product Owner, Designer, Architect and Reviewer.
+- **Long output stays out.** `bashOutputMaxChars` = 12,000 in each bot's settings. Claude Code saves longer output of a command in a file, and the chat gets the first lines and the path. Nothing is lost. The usual limit is 30,000.
+- **Helpers read.** When an answer takes reading several files, a long log or a long history, the bot gives the question to a helper with a chat of its own, which only reads and answers in a few lines. What a bot decides on, it still reads itself: procedures, crew state, ledger, verdicts, the owner's words.
+- **What a summary keeps** is in every soul: the job and its next step, IDs and commits, what it waits for, every "not yet", and what the owner said that isn't written down.
+
+`./setup --yes` installs it, and keeps a lower number somebody chose. The coding workers have no such limits: they run in the app's folders.
+
+Why: measured on the owner's Mac, 25 to 29 December. The four bots without a limit reached 292,000 to 368,000 tokens, and the owner shortened chats by hand, 21 times in the Product Owner's alone. The four with a limit stayed near 147,000. Between 52% and 78% of all command output came in pieces over 8,000 characters. No bot had used a helper to read, only for web pages and one question about Claude Code.
+
+This replaces a point of D-076, which left out the Architect and the Reviewer because their chats hold one job and need the room. In practice an Architect's chat went through up to 15 shortenings anyway, each at a far higher level.
+
+Rejected: a lower limit, because a chat that was just shortened already holds 60,000 to 80,000, so it would shorten all the time; bots shortening their own chat at a good moment, because neither Claude Code nor Orca 1.4.324 has a way for a bot to start it; Claude Code's own shortening of idle chats, because it is meant for its own apps and didn't happen in the Product Owner's chat; and a new chat now and then for the four coordinators, because two chats could do the same work (D-075).
+
+Not proven yet: how much the helpers save, since each one uses some of the plan itself; and that a review or a plan shortened halfway goes on without a gap (T17). Look at both after a few days.
+
+Affects: `scripts/install_bots.py`, every soul, design.md The crews, crew.md, runbook. From I-062. Extends D-075 and D-076.
+
+### D-107 · An approved part frees the staging place while the next part is built
+Accepted · 2026-12-29 · owner
+
+Once the owner has said yes to a part (milestone) of a feature, `next_milestone` no longer takes the place on staging back. The next finished feature can go there while the following part is built.
+
+- **Only as far as the 👍 frees the place** (D-064): in an app without a production copy, or while releases are paused. In an app that is online, the place is free once the release has merged into `main`, as before.
+- **The old 👍 counts for nothing else.** The next part takes the place again as soon as it's `staged`, and needs its own final OK. A release still needs that OK too.
+- **What the owner reopened or cancelled, and what was undone or broke staging, holds the place once `next_milestone` is recorded,** whichever came first. A later OK doesn't free it then, because it may be a late answer about the old work. Only new work on staging, with its own OK, does. Until `next_milestone`, a 👍 frees the place as before.
+
+The rule is worked out from the ledger as it is, so nothing has to be recorded again.
+
+Why: an app that wasn't online yet got stuck. The approved part counted as waiting for a 👍 until the feature's next part was approved, and that part needed a feature that was waiting for the place.
+
+Rejected: leaving the final OK standing after `next_milestone`, because a release would then go by an old 👍. Recording `next_milestone` later, because the next part would be planned later for no reason.
+
+Limit: if the app goes online between two parts, its first release waits until the next part is approved too, as before.
+
+Affects: `crewcontrol.py`, `scripts/snapshot.py`, `scripts/roll_call.py`, Project Manager soul, design.md Branches, environments and releases, design.html, policy.md, snapshot.md. Refines D-052 and D-064.
+
+### D-108 · Readers drawn at random run on OpenAI's matching model
+Accepted · 2026-12-29 · owner
+
+For every review round, a number of its readers are drawn at random and run on the OpenAI model that matches what Claude would use. An app chooses this with `random_codex_readers` under `[models]`. The owner's number is two. Off by default, and then nothing changes. The rules and the table of models are in [codex.md](codex.md#readers-drawn-at-random-d-108).
+
+- **A script draws, once a round,** among the readers that really start, and the ledger keeps it. An AI that picks isn't chance, and a second draw could be a second try. So another round number draws only after a verdict or the Architect's call.
+- **`check` goes by the record.** Without one for the version under review, no reader starts, and nor does one that the record doesn't list.
+- **Independence comes first.** Code that Codex wrote is never read by Codex because of the draw.
+- **The judge stays on the model the profile gives it,** checks every finding as before, and reads a subject itself when its reader is refused.
+
+Why: the owner wants two of the small checks on the equivalent OpenAI model, chosen at random for every review. Another company's model has other blind spots, and with the reader changing each time, both can be compared on every subject.
+
+Rejected: a fixed pair in the profile, because the owner asked for a new draw every time. Drawing by a formula from the pull request's number, because it could be worked out beforehand. Loosening the fence so that a Codex reader can open GitHub. In the first real reviews with readers behind it `gh` was refused, and what they missed was the pull request's description, which the Reviewer can put in the brief.
+
+Crew view keeps showing the readers, without which of them run on Codex.
+
+Watch: whether Codex's readers find what Claude's miss, and how many of their blockers the judge rejects. Two readers of every review now use the Codex plan.
+
+Affects: `crewcontrol.py`, `scripts/ledger.py`, `scripts/snapshot.py`, `examples/profile.toml`, the Reviewer's instructions, `bots/reviewer/readers.md`, codex.md, design.md, design.html, crew.md, policy.md, snapshot.md. Extends D-073, D-086 and D-087.
+
+### D-110 · Failed versions are counted in large pull requests too, and only a pull request's own
+Accepted · 2026-12-29 · lead agent
+
+A pull request with more than 100 commits had an unknown number of failed versions for good, so nothing could start on its ticket. Now all its commits are read, page by page. The limits stay as they are.
+
+- **Reading up to 100 commits takes no extra request.** Beyond that it's one for every further 100.
+- **Unknown beats too low.** The count is unknown when a page can't be read, the pull request changed meanwhile, commits are missing, or a commit has more checks than were read and none that failed. GitHub lists at most 250 commits and doesn't say that it stopped. Only its total shows it, so beyond 250 the count stays unknown.
+- **A version of another pull request doesn't count here,** whatever the size. GitHub's list also holds what other branches brought in by a merge, and a check belongs to a commit, not to a pull request. A failed commit is left out only if it's off the branch's own line (first parents) and GitHub's list of pushes shows that it was never the newest of this branch. That list has to be whole, back to before the pull request was opened. Otherwise the count is unknown. It's one more request for every 100 pushes, made only when a commit off that line failed or has unread checks.
+- **What this no longer counts:** a failed version of the same ticket on another branch, once that branch is merged in, if that branch has no pull request that is read (open, or among the 50 closed ones changed last). Before, it counted here from the merge on.
+
+Why: bringing two large branches together makes such a pull request, and each of its merged tickets may have failed once on its own. Smaller ones counted such failures as their own attempts.
+
+Rejected: first parents alone, because pulling the same branch from another computer puts its own versions on the merged side. GitHub's list of pull requests for a commit, because it names every one that holds the commit, not the one whose version it was.
+
+Affects: `scripts/snapshot.py`, snapshot.md. Refines D-036.
 
 ## Phase 0 test results
 

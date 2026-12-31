@@ -27,6 +27,7 @@ import contextlib
 import fcntl
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -49,7 +50,7 @@ IDEA_STEPS = ("designing", "planning", "plan_waiting", "building", "ready_for_st
 ANSWERED = "answered"       # the owner answered a card and nothing followed
 CLOSED = ("merged", "cancelled")
 HOLDS = ("hold_started", "hold_extended", "hold_ended")     # hold.py writes and reads these
-ASIDE = ("ticket_marked", "ticket_raised", "early_look", *HOLDS)     # says something about the work, and moves none of it
+ASIDE = ("ticket_marked", "ticket_raised", "early_look", "readers_drawn", *HOLDS)     # says something about the work, and moves none of it
 LINEAR_TIMEOUT = 20         # seconds for one command
 HOPELESS = ("linear_rate_limited", "linear_not_connected", "linear_auth_expired", "linear_network_error",
             "linear_timeout", "linear_invalid_workspace")       # Orca's error codes after which the next command fails too
@@ -258,6 +259,17 @@ def _ratings(value):
         f"must give {', '.join(cc.RATINGS)} for each key, such as {{\"APP-12\": \"low\"}}"
 
 
+def _subjects(value):
+    return None if isinstance(value, list) and value and all(isinstance(one, str) and one in cc.SUBJECTS for one in value) \
+        and len(set(value)) == len(value) else f"must be a list of the readers that start: {', '.join(cc.SUBJECTS)}"
+
+
+def _read_by(value):
+    return None if isinstance(value, dict) and set(value) <= set(cc.SUBJECTS) \
+        and all(isinstance(one, str) and one in (*cc.AGENTS, cc.JUDGE) for one in value.values()) else \
+        'must say who read each subject, claude, codex or judge, such as {"tests": "codex"}'
+
+
 def _switch(value):
     return None if type(value) is bool else "must be true or false"
 
@@ -295,6 +307,7 @@ FIELDS = {
     "ticket_done": {"ticket": _key, "by": _one("release"), "note": _text},
     "review_requested": {"ticket": _maybe(_key), "pr": _number, "head": _sha, "round": _number},
     "review_started": {"pr": _number, "head": _sha},
+    "readers_drawn": {"ticket": _maybe(_key), "pr": _number, "head": _sha, "round": _number, "readers": _subjects},
     "verdict": {"ticket": _maybe(_key), "pr": _number, "head": _sha, "base_sha": _sha,
                 "verdict": _one(*cc.VERDICTS), "round": _number},
     "retested": {"pr": _number, "head": _sha, "base_sha": _sha},
@@ -327,14 +340,15 @@ OPTIONAL = {
     "ticket_marked": {"screen": _one("yes", "no"), "xcode": _one("yes", "no"), "for": _text},     # one of the first two
     "review_requested": {"integration": _switch, "retest": _switch}, "merged": {"merge_back": _switch},
     "review_started": {"ticket": _key, "round": _number, "provider": _one(*cc.AGENTS)},
-    "verdict": {"provider": _one(*cc.AGENTS), "integration": _switch, "check_failed": _switch, "level": _one(*cc.LEVELS)},
+    "verdict": {"provider": _one(*cc.AGENTS), "integration": _switch, "check_failed": _switch, "level": _one(*cc.LEVELS),
+                "readers": _read_by},
     "released": {"backup": _maybe(_text)}, "rolled_back": {"incident": _maybe(_text)},
     "hotfix_released": {"incident": _maybe(_text)}, "policy_refused": {"ticket": _maybe(_key)},
 }
 SETUP_START = {"branch": _maybe(_text), "dispatch": _maybe(_text)}     # the Release bot has no worker
 # Readers look things up by these. On a line that doesn't check them, a list there would stop them all.
 SINGLE = {name for fields in (*FIELDS.values(), *OPTIONAL.values()) for name in fields} \
-    - {"tickets", "setup", "designs", "levels"} | {"card"}
+    - {"tickets", "setup", "designs", "levels", "readers"} | {"card"}
 NO_DESIGN = ("wrapped_up",)
 MAYBE_NO_DESIGN = ("live_checks", "incident_opened", "incident_closed", "all_clear", "policy_refused", "released",
                    "rolled_back", "hotfix_released")
@@ -385,6 +399,8 @@ def checked(text):
         problems.append('ticket can only be null with "integration": true')
     if kind in ("review_started", "verdict") and "provider" in event:
         problems.append("the policy chooses the provider, leave it out")
+    if kind == "readers_drawn" and "drawn" in event:
+        problems.append("the script draws, leave drawn out")
     if kind == "review_started" and ("round" in event) != ("ticket" in event):
         problems.append("give the ticket and round together")
     if kind == "ticket_marked" and ("screen" in event) == ("xcode" in event):
@@ -631,6 +647,55 @@ def bind_review(event, events, args):
     event["provider"] = decision.details["model"].split()[0]
 
 
+def by_codex(events, profile):
+    """The tickets with code from Codex. A start that doesn't say counts too, where Codex can code or has done so before."""
+    may, found = "codex" in profile.builders(), set()
+    for e in events:
+        if e["event"] != "ticket_started" or not isinstance(e.get("ticket"), str):
+            continue
+        said = e.get("provider") == "codex" or e.get("codex_without_xcode") is True
+        may = may or said
+        if said or may and e.get("provider") not in cc.AGENTS and e.get("kind") != "setup":
+            found.add(e["ticket"])
+    return found
+
+
+def draws(events, number):
+    """The usable draws of a pull request's readers, oldest first (D-108)."""
+    return [e for e in events if e["event"] == "readers_drawn" and e.get("pr") == number and type(e.get("round")) is int
+            and all(isinstance(e.get(name), list) and all(isinstance(one, str) and one in cc.SUBJECTS for one in e[name])
+                    for name in ("readers", "drawn"))]
+
+
+def drawn_for(events, number, head):
+    """The latest draw for this version, or nothing. A new version needs a line of its own, also within a round."""
+    return next((e for e in reversed(draws(events, number)) if e.get("head") == head), {})
+
+
+def bind_draw(event, events, args):
+    """Draw once a round, under the ledger lock. A restart, or a new version in the round, keeps what was drawn."""
+    if not args.profile:
+        raise LedgerError("A draw needs --profile")
+    profile = cc.load_profile(args.profile)
+    if not profile.random_codex_readers:
+        raise LedgerError("This app draws no readers: its profile has no random_codex_readers")
+    key, turn, last = event["ticket"], event["round"], next(reversed(draws(events, event["pr"])), None)
+    if last and last["round"] != turn:      # or another number would be a second try
+        since = events[next(i for i, e in enumerate(events) if e is last) + 1:]
+        # Any verdict will do: the last draw may have had a wrong number.
+        if not any(e["event"] == "verdict" and e.get("pr") == event["pr"]
+                   or key and e["event"] == "architect_call" and e.get("ticket") == key for e in since):
+            raise LedgerError(f"Not drawn: the last draw of this pull request was for round {last['round']}, and there's no "
+                              f"verdict since. Record it with \"round\": {last['round']}")
+    mine = {key} if key else {k for k, t in Board(events).tickets.items() if t["design"] == event["design"]}
+    if mine & by_codex(events, profile):
+        event["drawn"] = []                 # Codex never reads what it wrote because of a draw
+    elif last and last["round"] == turn:
+        event["drawn"] = last["drawn"]
+    else:
+        event["drawn"] = sorted(random.sample(event["readers"], min(profile.random_codex_readers, len(event["readers"]))))
+
+
 def seat_needs(events):
     """Only an explicit, current Architect mark can send work to Codex (D-101)."""
     needs, designs = {}, {}
@@ -725,10 +790,46 @@ def out_of_rounds(events, ticket, limit):
     return len(failed) >= limit + (other and called)
 
 
+def rounds_used(events, ticket, profile):
+    """The review rounds behind a ticket: its next verdict is for the round after these. That's its failed versions.
+    With step_up (D-105) the Architect's call moves it on to the first round after their look, however early the call
+    came, and a version that fails again after a call is another round."""
+    if not profile.step_up:
+        return len(failed_versions(events, ticket))
+    used, since = 0, []         # since: its lines after the last call
+    for event in events:
+        if event["event"] == "architect_call" and event.get("ticket") == ticket:
+            used = max(used + len(failed_versions(since, ticket)), profile.max_review_rounds)
+            since = [e for e in since if e.get("verdict") == "PASS"]     # what passed can still be broken by other work
+        else:
+            since.append(event)
+    return used + len(failed_versions(since, ticket))
+
+
+def unanswered_block(events, ticket):
+    """Is its last verdict a BLOCK, with no Architect's call since?"""
+    last = next((e for e in reversed(events) if e["event"] in ("verdict", "architect_call") and e.get("ticket") == ticket), {})
+    return last.get("verdict") == "BLOCK"
+
+
+def next_after(verdict, events, ticket, profile):
+    """Who has the ticket after this verdict, its latest and not a PASS: "maker", "architect" or "owner"."""
+    called = any(e["event"] == "architect_call" and e.get("ticket") == ticket for e in events)
+    blocked = verdict.get("verdict") != "FIX"
+    if not profile.step_up:
+        stuck = blocked or out_of_rounds(events, ticket, profile.max_review_rounds)
+        return "maker" if not stuck else "owner" if called else "architect"
+    used = rounds_used(events, ticket, profile)
+    if called and used >= profile.rounds:
+        return "owner"
+    return "architect" if blocked or not called and used >= profile.max_review_rounds else "maker"
+
+
 def comment(event, ticket, events, profile, number=None, setup=False):
     """The save point in plain words for Linear, or None. events includes this one."""
     kind, pr = event["event"], f"pull request #{number}" if number else "the pull request"
-    maker, fresh = ("the Release bot", "makes the extra round") if setup else ("the Builder", "starts a fresh worker")
+    maker, fresh = ("the Release bot", f"makes the {'next' if profile.step_up else 'extra'} round") if setup else \
+        ("the Builder", "starts a fresh worker")
     if kind == "tickets_created":
         said = "the Architect wrote this ticket. Next: the Project Manager starts it when its turn comes"
     elif kind == "ticket_started":
@@ -740,9 +841,10 @@ def comment(event, ticket, events, profile, number=None, setup=False):
         said = f"{pr} has to be tested again with the latest work. Next: the Reviewer" if event.get("retest") else \
             f"the review of {pr} was asked for, round {event.get('round')}. Next: the Reviewer"
     elif kind == "verdict":
-        stuck = event.get("verdict") == "BLOCK" or out_of_rounds(events, ticket, profile.max_review_rounds)
+        turn = next_after(event, events, ticket, profile)
         said = f"the Reviewer passed {pr}. Next: the Project Manager merges it" if event.get("verdict") == "PASS" \
-            else f"the Reviewer found a problem in {pr} that needs a decision. Next: the Architect" if stuck \
+            else f"{pr} didn't pass its last round either. Next: the owner decides" if turn == "owner" and profile.step_up \
+            else f"the Reviewer found a problem in {pr} that needs a decision. Next: the Architect" if turn != "maker" \
             else f"the Reviewer asked for a fix in {pr}. Next: {maker}"
     elif kind == "retested":
         said = f"the Reviewer tested {pr} again with the latest work. Next: the Project Manager merges it"
@@ -901,6 +1003,8 @@ def add(args):
     def build(events):
         if event["event"] in ("review_started", "verdict") and event.get("ticket"):
             bind_review(event, events, args)
+        elif event["event"] == "readers_drawn":
+            bind_draw(event, events, args)
         if event["event"] == "ticket_done" and not Board(events).tickets.get(event["ticket"], {}).get("setup"):
             raise LedgerError(f"Not recorded, ticket_done: {event['ticket']} isn't a set-up ticket. "
                               "Any other ticket is finished by merging its pull request")
@@ -914,6 +1018,8 @@ def add(args):
     event = append(args.ledger, build)
     if event["event"] == "review_started" and event.get("provider"):
         print("Review provider for this round is " + cc.PROVIDER_NAMES[event["provider"]])
+    if event["event"] == "readers_drawn":
+        print("On Codex this round: " + (", ".join(event["drawn"]) or "no reader, because Codex wrote some of this code"))
     print(f"Recorded {event['event']}", flush=True)     # Linear can take a while, and the line is safe already
     if args.profile:
         try:

@@ -27,6 +27,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | Whether a cancelled design is still in staging | It is if the ledger or GitHub shows any of its merges into staging, even without a `staged` line, until it goes live or a take-out is merged. A `dropped` line only counts as taking it out when it has the stage `staging` and the take-out's own pull request number |
 | Taking a feature out of staging | A pull request into staging titled exactly "Take out `<slug>`" (backticks optional), for a design that is cancelled and still in staging. It can't come from a feature branch or belong to a ticket. It isn't builder work, so it doesn't count in `open_prs` |
 | A design whose final OK was withdrawn (`design_reopened`) | Still on staging, without a final thumbs-up |
+| A part the owner approved, and then `next_milestone` | `g3_approved` is false again, so nothing of the next part can be released on the old thumbs-up. `part_approved` keeps the slot as free as the thumbs-up made it, until the design's next `staged`, or until it is reopened, cancelled or undone, on staging or live. If one of those came since its last `staged`, `next_milestone` doesn't set it, whatever was approved in between (D-107) |
 | A retest that was asked for (`review_requested` with `"retest": true`) | The earlier `PASS` on that version doesn't count until a newer `PASS` or `retested` line comes back |
 | Several verdicts on one pull request | The newest one on the current version. A late one on an older version changes nothing |
 | A bug (`bug_accepted`, then `tickets_created`) | Treated like any design. The policy never asks for a design or plan approval, only the final one |
@@ -71,18 +72,20 @@ How it settles the unclear cases ([D-036](decisions.md)):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `review_rounds` | Whole number ≥ 0, or `null` | Versions so far that failed review. One that had passed and fails a retest doesn't count, and nor does one that only failed the full check (`"check_failed": true` in its verdict): that's in `ci_attempts` |
-| `ci_attempts` | Whole number ≥ 0, or `null` | Versions so far whose automated checks failed, in its open and closed pull requests. Running the same version again doesn't count, cancelled checks don't either, and versions replaced by a force-push aren't seen. Unknown for a pull request with more than 100 commits |
+| `review_rounds` | Whole number ≥ 0, or `null` | Versions so far that failed review. One that had passed and fails a retest doesn't count, and nor does one that only failed the full check (`"check_failed": true` in its verdict): that's in `ci_attempts`. With `step_up` (D-105) the Architect's call moves it to at least `max_review_rounds`, and a version that fails again after a call counts again |
+| `ci_attempts` | Whole number ≥ 0, or `null` | Versions so far whose automated checks failed, in its open and closed pull requests. Running the same version again doesn't count, cancelled checks don't either, and versions replaced by a force-push aren't seen. All commits of a pull request are read, up to the 250 that GitHub lists. Unknown beyond that, or when a page, a commit's checks or the list of pushes is incomplete. A commit that a merge brought in and that was never the newest of this branch doesn't count (D-110) |
 | `rating` | `"low"`, `"medium"`, `"high"`; missing or `null` counts as `"high"` | How hard the Architect says it is (`levels` in `tickets_created`), or what `ticket_raised` made of it. Picks the models |
 | `design` | Slug or `null` | Which tickets belong to a whole feature check with `--feature` |
 | `needs_xcode` | Boolean or `null` | Only false selects Codex in an app with D-101 enabled. The current Architect mark after ticket creation decides. |
 | `builder_workspace` | Text or absent | The workspace counted in `builders_without_pr` where the ticket’s latest recorded dispatch is running. A dispatch recorded for two tickets proves neither. Branch names, workspace names and linked issues cannot change the match. |
 | `worker_provider` | `claude`, `codex` or `null` | Provider on the latest coding dispatch in `ticket_started`. A changed provider needs a fresh worker. |
 | `coded_on_codex` | Boolean | A Codex dispatch recorded with `codex_without_xcode = true` keeps checks on Claude after a handoff or undo, except for a round already assigned under D-102. Projects choosing their own Codex worker without this option retain their readers. |
+| `codex_wrote` | `true`/`false`; missing or `null` counts as `false` | Codex has coded on it, whatever setting chose that. A start marked `codex_without_xcode` counts, and so does one without a provider if the profile lets Codex code or Codex had coded before. Its readers are then never drawn (D-108). |
 | `codex_checker` | Model name or `null` | A model different from all D-101 writers, from the levels of their dispatches. Unknown or mixed coding history rules out fallback. |
 | `review_provider` | `claude`, `codex` or `null` | From the open pull request's head and recorded review round. D-102 pins it before the first reader. |
 | `worker_level` | `"low"`, `"medium"`, `"high"`, `"stuck"`, or `null` | The level its newest worker was started for (`level` in `ticket_started`). If the ticket is on another one now, a fresh worker takes over |
 | `architect_call_recorded` | `true`/`false`; missing or `null` counts as `false` | The Architect has recorded a decision for this ticket |
+| `block_unanswered` | `true`/`false`; missing or `null` counts as `false` | Its last verdict is a `BLOCK`, with no Architect's call after it. Only counts with `step_up` |
 | `cancelled` | `true`/`false`; missing or `null` counts as `false` | The ticket or its design was cancelled, or the Architect decided to drop it. It can't start or merge |
 | `reopened` | `true`/`false`; missing or `null` counts as `false` | The owner is changing its idea, and the new plan isn't approved yet. It can't start or merge |
 | `quick_fix` | `true`/`false`; missing or `null` counts as `false` | It fixes a P0 or P1 in the live app (`tickets_created` with `"quick_fix": true`), so one may start beyond the limits |
@@ -92,6 +95,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | Field | Type | Meaning |
 |---|---|---|
 | `g3_approved` | `true`/`false` or `null` | The owner's final thumbs-up ("Ship it") |
+| `part_approved` | `true`/`false`; missing or `null` counts as `false` | The owner approved the part that is on staging, and the next one is on its way. Counts for the staging slot only, never for a release |
 | `on_staging` | `true`/`false` or `null` | Merged into the staging branch and not yet released. Released or never-merged designs are `false`. |
 | `hotfix_approved` | `true`/`false` or `null` | The owner's one-tap thumbs-up for the version the quick fix is on now |
 | `cancelled` | `true`/`false`; missing or `null` counts as `false` | The owner cancelled it. Only taking it out of staging may still merge |
@@ -125,6 +129,8 @@ For the others, missing or `null` is unknown. The collector lists every design i
 | `capacity_ticket` | Ticket key or absent | For capacity only, the unique ticket the ledger links to this open pull request number. Until a number is recorded, the exact branch from the latest `ticket_started` may identify a single ticket. Titles, descriptions and workspace links never decide this. Forks and conflicting records give no credit. |
 | `ticket` | Text or `null` | Ticket key. Omit for feature, release and back-merge pull requests. |
 | `design` | Text or `null` | Design slug, the key into `designs`. Needed into staging and for quick fixes. |
+| `listed_readers` | List of subjects, or `null` | The readers that draw was made for. Any other is refused until `readers_drawn` is recorded again |
+| `drawn_readers` | List of subjects, or `null` | Which readers of `head_sha` were drawn to run on Codex, from `readers_drawn` in the ledger (D-108). `[]`: none, because Codex wrote some of the code. `null`: no draw for this head, and no reader starts while the profile has `random_codex_readers` |
 | `takes_out` | `true`/`false`; missing or `null` counts as `false` | It takes its cancelled design back out of staging |
 
 ## How the policy reads it
@@ -155,7 +161,7 @@ For the others, missing or `null` is unknown. The collector lists every design i
 - Build workers only (`--role builder_worker`, the default for `build`):
   - Either count is unknown, or a new start would take a place when `builders_without_pr` is at or above `max_builders` or `open_prs + builders_without_pr` is at or above `max_open_prs`. With known counts a ticket with its own counted builder or one confirmed open pull request may continue even above both limits. A ticket with `quick_fix: true` may go one beyond `max_builders` and isn't held up by `max_open_prs`, but an unknown count still refuses it.
   - `--ticket` is left out, because the ticket's rules can't be checked then.
-  - The ticket is missing from `tickets`, cancelled or `reopened` (this one goes for the Release bot's set-up tickets too); or, before an Architect call, `review_rounds` ≥ `max_review_rounds` or `ci_attempts` ≥ `max_ci_attempts`; or, after an Architect call, either count is ≥ its limit + 1 (one more round, then it needs the owner); or the ticket's pull request has a `BLOCK` verdict and no Architect call is recorded.
+  - The ticket is missing from `tickets`, cancelled or `reopened` (this one goes for the Release bot's set-up tickets too); or, before an Architect call, `review_rounds` ≥ `max_review_rounds` or `ci_attempts` ≥ `max_ci_attempts`; or, after an Architect call, either count is ≥ its limit + 1 (one more round, then it needs the owner), or its limit + 3 with `step_up`; or the ticket's pull request has a `BLOCK` verdict and no Architect call is recorded, or with `step_up` none after that verdict.
 
 **Incidents.** When a fresh snapshot has `incident_open` at `P0` or `P1`, the `monitor`, `monitor_watcher` and `release` roles may start even if the profile is paused, the crew is stopped, its state is unknown or a plan cap is reached, because watching and undoing an incident must never be blocked. Their crew switch and the staleness check still apply. `release.releases_paused` never blocks a start; it only blocks the release merge.
 
@@ -167,7 +173,7 @@ A pull request whose ticket is cancelled is refused. So is one whose design is c
 |---|---|---|
 | A feature branch (`branches.feature_prefix`) | Anything | Reviewed and checks |
 | Staging (`branches.staging`) | Production (`branches.production`): bringing a quick fix back | Checks |
-| Staging | Any other branch except staging itself and hotfix branches: a feature or tweak | Reviewed, checks, a `design`, and a free staging slot: no other design has `on_staging: true` (an unknown `on_staging` counts as taken). One that is approved and `shipping` doesn't count. Without a production copy (`[environments.production]`), or with `release.releases_paused`, `g3_approved: true` is enough. An undone or approved design doesn't hold up another design that is already on staging |
+| Staging | Any other branch except staging itself and hotfix branches: a feature or tweak | Reviewed, checks, a `design`, and a free staging slot: no other design has `on_staging: true` (an unknown `on_staging` counts as taken). One that is approved and `shipping` doesn't count. Without a production copy (`[environments.production]`), or with `release.releases_paused`, `g3_approved: true` or `part_approved: true` is enough. An undone or approved design doesn't hold up another design that is already on staging |
 | Staging | A pull request with `takes_out: true`, for a cancelled design with `on_staging: true` | Reviewed and checks. No free slot needed, because it frees one |
 | Production | Staging: a release | The crew isn't wrapping up; `merge.who_merges` is `"crew"`; `release.releases_paused` is false; `incident_open` is known and not `P0` or `P1`; every design with `on_staging: true` has `g3_approved: true` and is neither cancelled nor undone, and no design's `on_staging` is unknown; `staging.sha` equals the pull request's `head_sha` and `staging.live_checks` is `"pass"`; checks. No review verdict is needed. |
 | Production | A hotfix branch (`branches.hotfix_prefix`): a quick fix | Reviewed and checks, plus `designs[design].hotfix_approved` is `true` when `release.hotfix_needs_owner` is true. Not blocked by `releases_paused`, incidents or `who_merges`. |

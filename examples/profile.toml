@@ -48,6 +48,14 @@ stall_minutes = 20      # minutes without progress before a step counts as stuck
 # codex_without_xcode = true
 # With D-101 only, let independent Codex workers review at the Claude cap (D-102).
 # codex_review_at_cap = true
+# So many of each review's readers run on the matching OpenAI model, drawn anew for every round (D-108).
+# Which ones is up to chance. Needs a Codex plan, and with the Xcode lock its starter: read docs/codex.md first.
+# random_codex_readers = 2
+# The easy team first (D-105). [models.low] codes rounds 1 and 2 of every ticket, whatever its level.
+# After the Architect's look [models.medium] codes round 3, [models.high] round 4 and [models.stuck]
+# round 5. Only then is it yours to decide. Reviews keep to the ticket's level. Each level needs a
+# builder_worker of its own.
+# step_up = true
 product_owner = "claude claude-opus-5-6 medium"           # your one contact
 designer = "claude claude-opus-5-6 medium"
 architect = "claude claude-opus-5-6 high"
@@ -91,7 +99,7 @@ reader_maintainability = "claude claude-sonnet-5-6 low"
 reader_design = "claude claude-sonnet-5-6 high"
 reader_security = "claude claude-sonnet-5-6 high"
 
-# The one extra round after the Architect's call.
+# The one extra round after the Architect's call. With step_up its builder_worker codes round 5 only.
 [models.stuck]
 builder_worker = "claude claude-opus-5-6 high"
 judge = "claude claude-opus-5-6 high"

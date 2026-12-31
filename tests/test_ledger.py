@@ -37,6 +37,7 @@ GOOD = {
     "ticket_done": {"ticket": "T-9", "by": "release", "note": "The account is made"},
     "review_requested": {"ticket": "T-1", "pr": 7, "head": A, "round": 1},
     "review_started": {"pr": 7, "head": A},
+    "readers_drawn": {"ticket": "T-1", "pr": 7, "head": A, "round": 1, "readers": ["correctness", "tests"]},
     "verdict": {"ticket": "T-1", "pr": 7, "head": A, "base_sha": B, "verdict": "PASS", "round": 1},
     "retested": {"pr": 7, "head": A, "base_sha": B},
     "merged": {"pr": 7, "head": A, "into": "feature/x"},
@@ -87,9 +88,12 @@ class Add(Case):
     def test_every_event_in_its_documented_shape_is_recorded_with_the_time(self):
         self.assertEqual(set(GOOD), set(ledger.FIELDS))
         self.add(line("tickets_created", tickets=["T-9"], setup=["T-9"]))
+        profile = self.folder / "draws.toml"        # only the draw needs one
+        profile.write_text((ROOT / "examples/profile.toml").read_text().replace("# random_codex_readers", "random_codex_readers"))
         for kind in GOOD:
             with self.subTest(kind):
-                self.assertEqual(self.add(line(kind, extra="kept"))[0], 0)
+                more = ("--profile", profile) if kind == "readers_drawn" else ()
+                self.assertEqual(self.add(line(kind, extra="kept"), *more)[0], 0)
                 event = self.events()[-1]
                 self.assertEqual({k: event[k] for k in line(kind)}, line(kind))
                 self.assertEqual(event["extra"], "kept")

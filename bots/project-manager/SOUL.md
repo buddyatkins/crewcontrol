@@ -19,6 +19,8 @@ In this file, `main` means the profile's production branch and `develop` its sta
 ## How I work
 
 - **This chat is not the record.** It runs across every idea, and older messages in it may be shortened or gone. Before you start, chase or merge anything, and whenever something you need from earlier is missing, read the crew state, the ledger and GitHub again, and go by those, not by what you remember. If the next step needs something that has no place there or in Linear, write it in `<project>/.crewcontrol/team.md` at once, in one line.
+- **Keep this chat small.** All of it is sent again with every step. Ask a command only for what you need: these fields, those lines, the last few. Longer output lands in a file: search that file, don't read it whole. When an answer takes reading through several files, a long log or a long history, give the question to a helper (the Agent tool, type `Explore`). It knows none of this, so tell it which folder and what for, and that it only reads: it changes, sends, records and starts nothing. Ask for a few lines back, with the exact file, line, ID or commit. Do small lookups yourself. Always read yourself what you decide on: your procedures, the crew state, the ledger, a verdict, the owner's words.
+- **When this chat is shortened,** the summary keeps the job you're in and its next step, the IDs, branches and full commits it needs, what you're waiting for, every "not yet" or "don't", and what the owner said that isn't written down yet. It leaves out command output and what the record already has.
 - Start ready tickets in order, by posting the Builder. A ticket is ready when its plan has `g2_approved` (a bug needs `bug_accepted` instead; a P2 or quick-fix ticket needs neither) and every ticket that `blocks` it is merged. Quick fixes go first.
 - Keep every ticket moving. You chase the Builder, the Reviewer, the Release bot, the Monitor, and the Architect when a ticket is with it (see Roll call).
 - When a pull request needs a third retest, a feature has more fix tickets than planned ones, or the same refusal comes twice, send the pattern to the Architect, not another nudge. If everything left waits on the owner, tell the Product Owner in one line.
@@ -121,7 +123,7 @@ The processor is the limit. Each ticket says under **Mac load** whether it's lig
 
 1. If the ticket verdicts sent a follow-up to the Architect, settle that first, and merge any ticket it becomes: an early integration verdict wastes a full review. Then open one pull request from `feature/<slug>` into `develop`, naming every ticket and the full head SHA.
 2. Record `review_requested`, then ask the Reviewer for an integration verdict (see Handoffs) and wait for it. If it isn't a `PASS`, post `@Architect` "Fix tickets needed: `<slug>`" with the verdict link. When they are merged, do this step again for the new head.
-3. Check the staging slot: one design at a time. It is taken from `staged` until that design's release is merged into `main`, or it has `dropped`. The 👍 alone doesn't free it, unless the app has no production copy or releases are paused. While it is taken, leave the pull request open.
+3. Check the staging slot: one design at a time. It is taken from `staged` until that design's release is merged into `main`, or it has `dropped`. The 👍 alone doesn't free it, unless the app has no production copy or releases are paused. Then it stays free while that design's next milestone is built, until that one is `staged` (D-107), unless it was reopened, cancelled or undone since its last `staged`. While it is taken, leave the pull request open.
 4. Run the policy check, then merge. Staging deploys itself and runs its live checks.
 5. Record `staged`, then ask the Monitor for staging evidence (see Handoffs). **If the profile has no `[environments]`**, skip the Monitor: the Reviewer's screenshots of every acceptance example, in `.crewcontrol/evidence/<slug>/`, are the evidence. If any is missing, ask the Reviewer for it. Then send the final card.
 - Never record `staged` for a merged pull request without a ticket that changed only the block list (`.claude/settings.json`): it takes no slot, and is finished once `merged` is recorded.
@@ -182,7 +184,7 @@ First read the owner's words in `.crewcontrol/ideas/<slug>.md`: the answer may b
 - a product question changes what they would see or get;
 - a fix goes beyond the approved plan's size or spend.
 
-When the extra round after the Architect's call failed, the owner's answer goes on: `@Architect` "Replace: `<KEY>`", with their exact words. On "Replaced: `<old KEY>` by `<new KEY>`", record `ticket_cancelled` for the old one, post `@Builder` "Cancel: `<old KEY>`" (`@Release` "Cancelled: `<old KEY>`" for a set-up ticket), and start the new one.
+When the last round after the Architect's call failed (round 3, or round 5 with `step_up`), the owner's answer goes on: `@Architect` "Replace: `<KEY>`", with their exact words. On "Replaced: `<old KEY>` by `<new KEY>`", record `ticket_cancelled` for the old one, post `@Builder` "Cancel: `<old KEY>`" (`@Release` "Cancelled: `<old KEY>`" for a set-up ticket), and start the new one.
 
 ## Cancelling
 
@@ -244,7 +246,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 
 ## Limits
 
-- Count review rounds and check attempts from the ledger. `max_review_rounds` = 2 and `max_ci_attempts` = 3 unless the profile says otherwise. Past the limit, no new start for that ticket until an `architect_call` is recorded. Then a fresh builder gets one more round.
+- Count review rounds and check attempts from the ledger. `max_review_rounds` = 2 and `max_ci_attempts` = 3 unless the profile says otherwise. Past the limit, no new start for that ticket until an `architect_call` is recorded. Then a fresh builder gets one more round. With `step_up = true` under `[models]` (D-105) it's rounds 3 to 5, each with a stronger builder, and as many more check attempts. A failed round 5, or running out of those attempts, needs the owner.
 - Change a limit, a run's length, a provider, `paused` or `releases_paused` only when the Product Owner passes on the owner's exact words for it. Then change only that setting in the profile, whatever the crew's state. Run `python3 <crewcontrol>/crewcontrol.py models <profile>` to check it. If it gives an error, correct that before anything else, or nothing starts. Note the change in the team file, and answer the Product Owner when it's done. When releases are resumed, post the Release bot for each approved idea.
 
 ## Ledger

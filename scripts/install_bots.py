@@ -54,11 +54,11 @@ PERSONAL_BLOCKS = ROOT / ".local" / "blocked-actions.json"
 DEFAULT_BOTS_DIR = Path.home() / ".orca" / "bots"
 CHECK_SECONDS = 8
 NOT_OURS = "has instructions of its own"
-# These keep one chat for every idea, so theirs is shortened early (D-076). Claude Code does it 35,000 to 40,000 tokens
-# before this number, and a chat that was just shortened already holds about 75,000.
-ONE_CHAT = ("ProjectManager", "Builder", "Release", "Monitor")
+# Every bot's chat is shortened early (D-076, D-106). Claude Code does it 35,000 to 40,000 tokens before this number, and
+# a chat that was just shortened already holds 60,000 to 80,000.
 CHAT_TOKENS = 180_000
 OLD_CHAT_TOKENS = (120_000,)     # ours before: too tight, so it is replaced
+OUTPUT_CHARS = 12_000            # a command's longer output goes to a file, and the chat gets its first lines (D-106)
 HOOK_MARK = "CrewControl: "      # how we recognise our own hook
 # First lines our souls had before. A bot made from an old card may still have only that.
 OLD_PURPOSES = (
@@ -246,12 +246,15 @@ def is_our_hook(entry):
     return any(HOOK_MARK in hook.get("command", "") for hook in entry.get("hooks", []))
 
 
-def with_chat_settings(settings, folder, name):
-    """A copy of a bot's settings with its chat's limit and the hook. A lower limit somebody chose is kept."""
+def with_chat_settings(settings, folder):
+    """A copy of a bot's settings with its chat's limits and the hook. A lower limit somebody chose is kept."""
     new = json.loads(json.dumps(settings))
     limit = new.get("autoCompactWindow")
-    if name in ONE_CHAT and not (isinstance(limit, int) and limit <= CHAT_TOKENS and limit not in OLD_CHAT_TOKENS):
+    if not (isinstance(limit, int) and limit <= CHAT_TOKENS and limit not in OLD_CHAT_TOKENS):
         new["autoCompactWindow"] = CHAT_TOKENS
+    output = new.get("bashOutputMaxChars")
+    if not (isinstance(output, int) and output <= OUTPUT_CHARS):
+        new["bashOutputMaxChars"] = OUTPUT_CHARS
     hooks = new.setdefault("hooks", {})
     others = [entry for entry in hooks.get("SessionStart", []) if not is_our_hook(entry)]
     hooks["SessionStart"] = [*others, reread_hook(folder)]
@@ -260,12 +263,12 @@ def with_chat_settings(settings, folder, name):
 
 def chat_settings_missing(folder, name):
     settings = missing_blocks(folder, name)[0]
-    return with_chat_settings(settings, folder, name) != settings
+    return with_chat_settings(settings, folder) != settings
 
 
 def add_chat_settings(folder, name):
     settings = missing_blocks(folder, name)[0]
-    new = with_chat_settings(settings, folder, name)
+    new = with_chat_settings(settings, folder)
     if new != settings:
         path = folder / ".claude" / "settings.json"
         path.parent.mkdir(exist_ok=True)

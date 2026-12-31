@@ -579,6 +579,20 @@ class StagingMerges(PolicyCase):
         self.profile["release"]["releases_paused"] = True
         self.assertAllowed(self.merge())
 
+    def test_an_approved_part_counts_like_an_approved_design_for_the_slot_only(self):
+        self.design("tweak", on_staging=True, g3_approved=False, part_approved=True)
+        self.assertAllowed(self.merge())
+        for state, reason in (("undone", "whose release was undone"), ("cancelled", "has to be taken out")):
+            self.design("tweak", **{state: True})
+            self.assertRefused(self.merge(), reason)
+            self.design("tweak", **{state: False})
+        self.profile["environments"] = {"production": {"url": "https://app.example"}}
+        self.assertRefused(self.merge(), "on develop until its release is merged into main (tweak)")
+        self.design("tweak", shipping=True)
+        self.assertAllowed(self.merge())
+        self.snapshot["prs"] = [release_pr()]
+        self.assertRefused(self.merge(9), 'final thumbs-up ("Ship it") for the tweak design')
+
     def test_slot_lists_every_waiting_design(self):
         self.design("tweak", on_staging=True)
         self.design("search", on_staging=True, g3_approved=False)
@@ -1125,7 +1139,8 @@ class SnapshotFields(PolicyCase):
             self.snapshot[key] = value
             with self.assertRaises(PolicyError, msg=(key, value)):
                 self.start()
-        for field_name in ("on_staging", "hotfix_approved", "g3_approved", "cancelled", "undone", "shipping", "reopened"):
+        for field_name in ("on_staging", "hotfix_approved", "g3_approved", "cancelled", "undone", "shipping", "reopened",
+                           "part_approved"):
             self.setUp()
             self.design("tweak", **{field_name: "yes"})
             with self.assertRaisesRegex(PolicyError, f"designs.tweak.{field_name}"):

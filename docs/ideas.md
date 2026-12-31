@@ -57,6 +57,7 @@ How to add one: write it here yourself, or say "add this to the CrewControl idea
 
 | # | Idea | Became |
 |---|---|---|
+| I-062 | Every bot keeps its own chat small: shortened by itself, long reading by helpers | D-106 |
 | I-060 | Let a correction use the place its ticket already holds | D-103 |
 | I-059 | Let independent Codex readers and a judge check Codex work when Claude reaches its plan limit | D-102 |
 | I-058 | Codex codes tickets that need no Xcode and Claude checks them | D-101, part of D-091 step 2 |

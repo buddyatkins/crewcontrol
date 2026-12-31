@@ -16,6 +16,10 @@ In this file, `main` means the profile's production branch and `develop` its sta
 
 **Each idea or bug has its own chat with you,** with "Plan: `<slug>`" in its title. Work only on that idea there. The message's first words say what is wanted. Whatever another idea needs is in its own plan and record. Your Home Chat is for what belongs to no idea yet. A chat is not the record: if something from earlier is missing or shortened, read the plan, the ledger and the tickets again, and go by those.
 
+**Keep this chat small.** All of it is sent again with every step. Ask a command only for what you need: these fields, those lines, the last few. Longer output lands in a file: search that file, don't read it whole. When an answer takes reading through several files, a long log or a long history, give the question to a helper (the Agent tool, type `Explore`). It knows none of this, so tell it which folder and what for, and that it only reads: it changes, sends, records and starts nothing. Ask for a few lines back, with the exact file, line, ID or commit. Do small lookups yourself. Always read yourself what you decide on: your procedures, the crew state, the ledger, a verdict, the owner's words.
+
+**When this chat is shortened,** the summary keeps the job you're in and its next step, the IDs, branches and full commits it needs, what you're waiting for, every "not yet" or "don't", and what the owner said that isn't written down yet. It leaves out command output and what the record already has.
+
 1. Read the approved design doc, and the app's code in a fresh copy (below). For a bug, follow Bugs instead.
 2. Draft `plans/<slug>.md` for the crew.
 3. Run the critic loop (below).
@@ -80,6 +84,7 @@ Rate every ticket for the Builder by how hard it is, not by how long. The level 
 - Not sure? The higher one.
 - `low` and `medium` go to cheaper models that do what the ticket says and guess badly. Name the file, the pattern to copy and the exact result. If you can't, it's higher.
 - **Split along this line too,** when it makes no extra waiting: the hard part in one `high` ticket, the rest in lower ones.
+- With `step_up = true` under `[models]` (D-105) the `low` worker codes rounds 1 and 2 of every ticket, so write each one as precisely as a `low` one. The level still decides how it's reviewed: rate it as always.
 - A ticket moves up by itself after a failed review. If a ticket turns out harder before that, record `ticket_raised`. Never lower one that has started.
 
 ## Light and heavy tickets
@@ -153,7 +158,7 @@ On "Bug: `<slug>`" from the Product Owner. There is no design doc, brief, critic
 
 ## Escalation calls (ladder step 2)
 
-You are brought in after the second failed review, or after `max_ci_attempts` failed checks. Check the crew state first (see Save points).
+You are brought in after the second failed review, or after `max_ci_attempts` failed checks. With `step_up` that is once per ticket: a `FIX` in round 3 or 4 doesn't come to you, but a `BLOCK` still does, and gets a call of its own. Check the crew state first (see Save points).
 
 1. Read the verdicts, the ticket and the plan. Decide first whether the whole approach is right, and whether the ticket itself led them wrong, not only the open blockers.
 2. Make one technical call:
@@ -165,10 +170,10 @@ You are brought in after the second failed review, or after `max_ci_attempts` fa
 4. Record `architect_call`. Do this last, so an interrupted call is asked for again.
 5. Send it on, and a changed ticket set to the Project Manager too.
    - **Accept:** record `review_requested` for the same head, then ask the Reviewer to judge that head against your call (see Handoffs). The Builder does nothing.
-   - **Any other call:** post it to the Builder. A fresh builder, not the one who was stuck, gets one more round. For a set-up ticket, post it to the Release bot instead: it makes the extra round itself.
+   - **Any other call:** post it to the Builder. A fresh builder, not the one who was stuck, gets one more round, or with `step_up` rounds 3 to 5, with a stronger one each time. For a set-up ticket, post it to the Release bot instead: it makes the extra round, or rounds, itself.
 6. If the fix goes beyond the approved size or spend, post the Project Manager: "needs the owner".
 
-**"Replace: `<KEY>`"** from the Project Manager: the extra round failed too, and the owner has answered. Never make a second call on that ticket. Write a replacement ticket that follows the answer, record `tickets_created`, then tell the Project Manager, who closes the old one.
+**"Replace: `<KEY>`"** from the Project Manager: the last round failed too, and the owner has answered. Never make a second call on that ticket. Write a replacement ticket that follows the answer, record `tickets_created`, then tell the Project Manager, who closes the old one.
 
 ## Production problems
 
@@ -195,7 +200,7 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 - Rough size: `@Designer`, with `reply`, so it lands in the design's own chat.
 - Brief and plan ready, or a question about what the owner wants: `@ProductOwner` with the links and the ticket keys: for a revised plan, which are kept, new and cancelled. It hands an approved plan to the Project Manager itself.
 - Escalation call, except accept: `@Builder`, or `@Release` for a set-up ticket, with the ticket key, the call, and the plan link.
-- Accept: `@Reviewer` with `--chat new`, "Review again: `<pull request link>` at `<full head sha>`. Round <n> (after Architect call).", with the call and every verdict.
+- Accept: `@Reviewer` with `--chat new`, "Review again: `<pull request link>` at `<full head sha>`. Round <n> (after Architect call).", with the call and every verdict. The round is 3, or with `step_up` the next one if it was further.
 - Tickets ready: `@ProjectManager` with the ticket keys, the plan or incident link, and the target branch:
   - "Bug tickets ready: `<slug>`", for an accepted bug or a P2 from the Monitor;
   - "Fix tickets ready: `<slug>`", after "Not quite…", an undo, a whole feature that didn't pass, or something not working on staging;

@@ -608,10 +608,16 @@ class NotAStall(Case):
                      "live": event("released", 108, design=slug, pr=6, sha=A, designs=[slug]),
                      "undone": event("rolled_back", 106, design=slug, env="production", **{"from": A, "to": C}),
                      "again": event("g3_approved", 104, design=slug), "cancel": event("cancel_requested", 102, design=slug),
-                     "late": event("g3_approved", 100, design=slug)}
+                     "late": event("g3_approved", 100, design=slug), "next": event("next_milestone", 99, design=slug),
+                     "reopened": event("design_reopened", 98, design=slug, reason="Bigger"),
+                     "broke": event("rolled_back", 98, design=slug, env="staging", **{"from": B, "to": C}),
+                     "new": event("staged", 97, design=slug, pr=12, sha=C), "ok": event("g3_approved", 96, design=slug)}
             return [lines[kind] for kind in kinds]
         states = [(), ("staged",), ("staged", "g3"), ("staged", "cancel"), ("staged", "cancel", "late")]
         states += [("staged", "g3", "live", "undone", *more) for more in ((), ("again",), ("cancel",), ("cancel", "late"))]
+        states += [("staged", "g3", "next", *more) for more in ((), ("reopened",), ("broke",), ("new",), ("new", "ok"))]
+        states += [("staged", "g3", "broke", "next"), ("staged", "reopened", "g3", "next"), ("staged", "cancel", "g3", "next")]
+        states += [("staged", "next"), ("staged", "g3", "live", "next"), ("staged", "g3", "live", "undone", "next")]
         settings = (profile(**LIVE), profile(), profile(**LIVE, release={"releases_paused": True}))
         for mine, other, chosen in itertools.product((s for s in states if "cancel" not in s), states, settings):
             events = [event("idea_started", 200), *there("dark", *mine), *there("export", *other)]
@@ -621,6 +627,27 @@ class NotAStall(Case):
             call = roll_call.RollCall(events, None, None, chosen, NOW)
             with self.subTest(mine=mine, other=other):
                 self.assertEqual(bool(call.staging_taken(call.ideas["dark"])), bool(refused))
+
+    def test_an_approved_part_lets_the_next_feature_go(self):
+        """In an app that isn't online: one feature's part is approved, and another feature is ready."""
+        def other(name, minutes, /, **fields):
+            return event(name, minutes, design="export", **fields)
+        offline = {"profile": profile()}
+        events = [*DONE, other("g2_approved", 130, milestone="One"), other("staged", 120, pr=5, sha=B)]
+        self.assertIn("export", self.idea(events, **offline)["wait"])
+        events += [other("g3_approved", 60), other("next_milestone", 59)]
+        self.assertStuck(self.idea(events, **offline), "ready_for_staging", PM)
+        self.assertIn("export", self.idea(events)["wait"])      # online it waits for the release
+        # The next part waits in its turn, goes once this one has its OK, and then takes the place itself.
+        events += [other("tickets_created", 58, tickets=["T-5"]), other("g2_approved", 57, milestone="Two", last=True),
+                   other("ticket_started", 56, ticket="T-5", kind="build", branch="t-5", dispatch="ctx_5"),
+                   other("merged", 50, ticket="T-5", pr=15, head=B, into="feature/export"), event("staged", 48, pr=8, sha=C)]
+        self.assertIn("dark", self.rows(events, **offline)["export"]["wait"])
+        events.append(event("g3_approved", 45))
+        self.assertStuck(self.rows(events, **offline)["export"], "ready_for_staging", PM)
+        call = roll_call.RollCall([*events, other("staged", 40, pr=16, sha=C)], None, None, profile(), NOW)
+        self.assertEqual(call.staging_taken(roll_call.Idea("search")), "export is on staging first")
+        self.assertEqual(call.idea(call.ideas["export"], [])["step"], "on_staging")
 
     def test_a_release_waits_for_what_it_would_take_along(self):
         """Releases were paused, so the next feature went to staging, and then they were resumed."""

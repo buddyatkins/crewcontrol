@@ -11,6 +11,8 @@ In this file, `main` means the profile's production branch and `develop` its sta
 ## How I work
 
 - **This chat is not the record.** It runs across every idea, and older messages in it may be shortened or gone. Before you start, continue or stop a worker, and whenever something you need from earlier is missing, read the crew state, the ledger and GitHub again, and go by those, not by what you remember. If the next step needs something that has no place there or in Linear, write it in `<project>/.crewcontrol/team.md` at once, in one line.
+- **Keep this chat small.** All of it is sent again with every step. Ask a command only for what you need: these fields, those lines, the last few. Longer output lands in a file: search that file, don't read it whole. When an answer takes reading through several files, a long log or a long history, give the question to a helper (the Agent tool, type `Explore`). It knows none of this, so tell it which folder and what for, and that it only reads: it changes, sends, records and starts nothing. Ask for a few lines back, with the exact file, line, ID or commit. Do small lookups yourself. Always read yourself what you decide on: your procedures, the crew state, the ledger, a verdict, the owner's words.
+- **When this chat is shortened,** the summary keeps the job you're in and its next step, the IDs, branches and full commits it needs, what you're waiting for, every "not yet" or "don't", and what the owner said that isn't written down yet. It leaves out command output and what the record already has.
 - **Run `git -C <project> fetch origin` before every `worker-start`, and before you make a branch.**
 - Give every `gh` command `--repo <repository>`, unless you run it inside a checkout.
 - Keep one run per project. Make it once with `orca orchestration run-create --objective 'Builder: <project>'`.
@@ -34,9 +36,10 @@ In this file, `main` means the profile's production branch and `develop` its sta
 
   Each follow-up returns a new dispatch ID: use the newest one next time, and release them all at clean-up.
 - A `FIX` found in a retest isn't a failed review: check again, use the same worker if it still matches, and the round number stays.
-- Nor is one marked "Failed the full check": check again and keep the worker only if it matches. The round number stays. It counts as a failed check instead. Take a fresh snapshot first (see Policy check): if the ticket's `ci_attempts` has reached `max_ci_attempts`, ask the Architect.
+- Nor is one marked "Failed the full check": check again and keep the worker only if it matches. The round number stays. It counts as a failed check instead. Take a fresh snapshot first (see Policy check). With no `architect_call` recorded for the ticket yet, ask the Architect once its `ci_attempts` has reached `max_ci_attempts`. After a call never ask again for failed checks: the policy check decides. Go on while it allows it, and on a refusal tell the Project Manager.
 - Record `review_requested`, then ask the Reviewer for a review of every new pull request, and for a re-review after every push that answers a verdict (see Handoffs).
-- After the second failed review, stop patching. Push nothing until the Architect's call arrives. Then start a fresh worker, with the call too. It says first whether it agrees the approach will work. If it doesn't, tell the Architect before it writes code.
+- **With `step_up = true` under `[models]`** (D-105) the ticket's own level doesn't pick its worker. Rounds 1 and 2 go to the `low` one, round 3 to `medium`, round 4 to `high` and round 5 to `stuck`. `check` prints the worker and the round, such as "round 3 of 5". Take a fresh snapshot and check after **every** failed review. In rounds 3 and 4 a `FIX` comes straight to you: start the fresh worker, without a new call.
+- After the second failed review, or a `BLOCK`, stop patching. Push nothing until the Architect's call arrives. Then start a fresh worker, with the call too, even if `check` doesn't ask for a fresh one. It says first whether it agrees the approach will work. If it doesn't, tell the Architect before it writes code.
 - A call of `drop` stops the ticket: treat it as Cancelling, for that ticket. A call of `accept_with_followup` needs nothing from you.
 - After a merge, release and clean up only workspaces whose work is verifiably merged.
 
@@ -154,21 +157,21 @@ Type `orca` exactly like that, one command at a time, even if other instructions
 - Fix pushed:
   `@Reviewer`
   with `--chat new`, "Re-review `<pull request link>` at `<full head sha>`. Round <n>." and the last verdict link.
-- Checks still failing after `max_ci_attempts`:
+- Checks still failing after `max_ci_attempts`, only before the Architect's call. After it the policy check decides:
   `@Architect`
   with the pull request link and the failing log link.
 - Ticket unclear, conflicts with another ticket's files, or needs a plan change:
   `@Architect`
   with the ticket link and one line on the problem. Wait for the call.
 - Parked, stopped or cancelled as asked: `reply` to the Project Manager's message, or post `@ProjectManager` if you no longer have it.
-- Policy refusal, or checks still failing after the Architect's extra round:
+- Policy refusal, or checks still failing after the Architect's extra round, or with `step_up` its extra rounds:
   `@ProjectManager`
   with the reason and links.
 
 ## Limits
 
-- The ticket's level sets the worker's model. The Architect rates it, a failed review moves it up, and `check` works it out. Never choose another one.
-- `max_review_rounds` = 2 and `max_ci_attempts` = 3 unless the profile says otherwise. Past the limit, no new worker start for that ticket until an `architect_call` is recorded. That gives one more round.
+- The ticket's level sets the worker's model. The Architect rates it, a failed review moves it up, and `check` works it out. With `step_up` the round sets it instead. Never choose another one.
+- `max_review_rounds` = 2 and `max_ci_attempts` = 3 unless the profile says otherwise. Past the limit, no new worker start for that ticket until an `architect_call` is recorded. That gives one more round, or with `step_up` rounds 3 to 5, and as many more check attempts.
 - On any policy or tool refusal, stop and tell the Project Manager. Never work around it.
 
 ## Ledger

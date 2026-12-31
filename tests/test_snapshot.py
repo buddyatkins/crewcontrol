@@ -725,6 +725,108 @@ class Designs(AssembleCase):
         done = [event("staged", pr=3), event("g3_approved"), event("released", sha=B, designs=["dark-mode"])]
         self.assertEqual(self.state(*done, event("live_announced"), event("next_milestone")), (False, False))
 
+    PART = [event("staged", pr=3), event("g3_approved"), event("next_milestone")]
+
+    def part(self, *events):
+        """What the ledger says of dark-mode: is it on staging, approved for a release, approved for the slot?"""
+        found = reader.design_states(events)["dark-mode"]
+        return found["on_staging"], found["g3_approved"], bool(reader.slot_approved(found))
+
+    def test_an_approved_part_frees_the_slot_until_the_next_one_is_staged(self):
+        """The whole way: a part approved, another feature on staging, and then the next part."""
+        whole = {"head_sha": A, "base_sha": D, "base": "develop"}
+        merges = github(pr(20, head_branch="feature/export", title="Export", **whole),
+                        pr(21, head_branch="feature/dark-mode", title="Dark mode, part two", **whole),
+                        pr(22, head_branch="feature/search", title="Search", **whole),
+                        pr(9, base="main", head_branch="develop", head_sha=C, title="Release"))
+        passed = [event("verdict", design=slug, pr=number, head=A, base_sha=D, verdict="PASS")
+                  for number, slug in ((20, "export"), (21, "dark-mode"), (22, "search"))]
+        ledger = [*passed, event("tickets_created", tickets=["T-1"]), event("g2_approved", milestone="One")]
+
+        def goes(*more):
+            """Which of the three features, and the release, may merge once these lines are added too."""
+            ledger.extend(more)
+            self.take(ledger=ledger, github=merges, plans=({}, set()))
+            return [self.merge(number).eligible for number in (20, 21, 22, 9)]
+        self.assertEqual(goes(event("staged", pr=3, sha=C)), [False, True, False, False])
+        self.assertEqual(goes(event("g3_approved", milestone="One")), [True, True, True, True])
+        self.assertEqual(goes(event("next_milestone")), [True, True, True, False])      # no release on the old OK
+        plan = [event("tickets_created", tickets=["T-2"]), event("g2_approved", milestone="Two", last=True)]
+        self.assertEqual(goes(*plan), [True, True, True, False])
+        self.assertIn("On staging: dark-mode, approved, the next part is still to come",
+                      reader.describe(PROFILE, self.snapshot | {"problems": []}))
+        self.assertEqual(goes(event("staged", design="export", pr=20, sha=C)), [True, False, False, False])
+        self.assertIn("for your thumbs-up (export)", self.merge(21).reasons[0])
+        self.assertEqual(goes(event("g3_approved", design="export")), [True, True, True, False])
+        self.assertIn("for the dark-mode design", self.merge(9).reasons[0])
+        self.assertEqual(goes(event("staged", pr=21, sha=C)), [False, True, False, False])
+        self.assertIn("for your thumbs-up (dark-mode)", self.merge(22).reasons[0])
+        self.assertEqual(goes(event("g3_approved", milestone="Two")), [True, True, True, True])
+
+    def test_the_next_part_takes_the_slot_before_anybody_recorded_it(self):
+        merged = {"number": 21, "title": "Dark mode", "head_branch": "feature/dark-mode", "merged_at": "2026-12-23T14:30:00Z"}
+        self.take(ledger=self.PART, github=github(pr(20, base="develop", head_branch="feature/export"), into_staging=[merged]))
+        self.assertIn("unknown whether these designs are on develop", self.merge(20).reasons[-1])
+
+    def test_an_old_ok_never_counts_for_new_work(self):
+        self.assertEqual(self.part(*self.PART), (True, False, True))
+        self.assertEqual(self.part(*self.PART, event("next_milestone")), (True, False, True))   # recorded twice
+        self.assertEqual(self.part(*self.PART, event("staged", pr=5)), (True, False, False))
+        self.assertEqual(self.part(*self.PART, event("staged", pr=5), event("next_milestone")), (True, False, False))
+        self.assertEqual(self.part(event("staged", pr=3), event("next_milestone")), (True, False, False))
+        self.assertEqual(self.part(event("g3_approved"), event("next_milestone"), event("staged", pr=3)), (True, False, False))
+
+    def test_what_was_reopened_cancelled_or_undone_holds_the_slot_after_a_next_milestone(self):
+        reopened, approved = event("design_reopened", reason="Bigger"), event("g2_approved")
+        cancel, dropped = event("cancel_requested", reason="x"), event("dropped", pr=None, stage="build")
+        broke = event("rolled_back", env="staging", **{"from": B, "to": A})
+        for more in ([reopened], [reopened, approved], [reopened, event("next_milestone")], [cancel], [cancel, approved],
+                     [dropped], [dropped, approved], [broke], [broke, event("next_milestone")]):
+            with self.subTest([e["event"] for e in more]):
+                self.assertEqual(self.part(*self.PART, *more), (True, False, False))
+        self.assertEqual(self.part(*self.PART, event("dropped", pr=9, stage="staging")), (False, False, False))
+        live = event("released", sha=B, designs=["dark-mode"])
+        undo = event("rolled_back", env="production", **{"from": B, "to": A})
+        for ledger in ([*self.PART[:2], live, self.PART[2], undo], [*self.PART, live, undo], [*self.PART, undo]):
+            self.assertEqual(self.part(*ledger), (True, False, False))
+            self.assertTrue(reader.design_states(ledger)["dark-mode"]["undone"])
+
+    def test_next_milestone_after_trouble_doesnt_free_the_slot(self):
+        """The same as last line: a late OK says nothing about what was reopened, cancelled or broken before it."""
+        staged, approved, following = self.PART
+        again, broke = event("g2_approved"), event("rolled_back", env="staging", **{"from": B, "to": A})
+        reopened, cancel = event("design_reopened", reason="Bigger"), event("cancel_requested", reason="x")
+        dropped = event("dropped", pr=None, stage="build")
+        undone = [event("released", sha=B, designs=["dark-mode"]), event("rolled_back", env="production", **{"from": B, "to": A})]
+        for lines in ([approved, broke], [broke, approved], [reopened, approved], [approved, reopened, approved],
+                      [reopened, approved, again], [cancel, approved, again], [dropped, approved, again],
+                      [cancel, dropped, approved, again], [approved, *undone, approved]):
+            with self.subTest([e["event"] for e in lines]):
+                self.assertEqual(self.part(staged, *lines, following), (True, False, False))
+                self.assertEqual(self.part(staged, *lines, following, again), (True, False, False))
+                self.take(ledger=[staged, *lines, following, again, event("verdict", design="export", pr=20, head=A, base_sha=D,
+                                                                         verdict="PASS")],
+                          github=github(pr(20, base="develop", head_branch="feature/export")))
+                self.assertFalse(self.merge(20).eligible)
+                # New work on staging, with its own OK, ends it.
+                self.assertEqual(self.part(staged, *lines, staged, approved, following), (True, False, True))
+        for late in (cancel, dropped):      # the OK, `next_milestone`, and only then wanted after all
+            self.assertEqual(self.part(staged, late, approved, following, again), (True, False, False))
+
+    def test_a_quick_fix_leaves_an_approved_part_as_it_is(self):
+        fix = [event("tickets_created", tickets=["T-9"], quick_fix=True), event("hotfix_approved", pr=9, head=A),
+               event("merged", pr=9, head=A, into="main"), event("hotfix_released", pr=9, sha=B),
+               event("rolled_back", env="production", **{"from": B, "to": A})]
+        for lines in range(len(fix) + 1):
+            self.assertEqual(self.part(*self.PART, *fix[:lines]), (True, False, True))
+        self.assertEqual(reader.shipping_designs([*self.PART, *fix[:3]], "main"), set())
+
+    def test_online_an_approved_part_waits_for_its_release_as_before(self):
+        self.assertEqual(reader.shipping_designs(self.PART, "main"), set())
+        release = event("merged", pr=9, head=C, into="main")
+        self.assertEqual(reader.shipping_designs([*self.PART[:2], release, self.PART[2]], "main"), {"dark-mode"})
+        self.assertEqual(reader.shipping_designs([*self.PART[:2], release, self.PART[2], event("staged", pr=5)], "main"), set())
+
     def test_late_tickets_dont_revive_an_unapproved_plan(self):
         late = event("tickets_created", tickets=["T-1"])
         dropped = event("dropped", pr=None, stage="plan")
@@ -1100,8 +1202,8 @@ class Reading(unittest.TestCase):
         self.assertIn("context state description", reader.DETAIL)
 
     def test_a_check_cancelled_by_a_newer_push_is_no_failed_attempt(self):
-        def commit(sha, conclusion):
-            return {"commit": {"oid": sha, "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": [
+        def commit(sha, conclusion, parent=None):
+            return {"commit": {"oid": sha, "parents": {"nodes": [{"oid": parent}] if parent else []}, "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": [
                 {"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": conclusion,
                  "startedAt": "1", "isRequired": True, "checkSuite": None}]}}}}
 
@@ -1109,12 +1211,151 @@ class Reading(unittest.TestCase):
             return reader.read_pull_request({
                 "number": 7, "title": "T-1", "state": "OPEN", "baseRefName": "feature/x", "headRefName": "t-1",
                 "isCrossRepository": False, "headRefOid": commits[-1]["commit"]["oid"],
-                "commits": {"nodes": list(commits), "pageInfo": {"hasPreviousPage": False}}})
-        pushed = [commit(A, "CANCELLED"), commit(B, "STALE"), commit(C, "FAILURE")]
-        found = read(*pushed, commit(D, "SUCCESS"))
+                "commits": {"nodes": list(commits), "totalCount": len(commits),
+                            "pageInfo": {"hasPreviousPage": False}}}, "someone/app")
+        pushed = [commit(A, "CANCELLED"), commit(B, "STALE", A), commit(C, "FAILURE", B)]
+        found = read(*pushed, commit(D, "SUCCESS", C))
         self.assertEqual((found["checks"], found["failed_versions"]), ("passing", 1))
-        found = read(*pushed, commit(D, "CANCELLED"))      # nothing merges on it
+        found = read(*pushed, commit(D, "CANCELLED", C))      # nothing merges on it
         self.assertEqual((found["checks"], found["failed_versions"]), ("failing", 1))
+
+    # A pull request on GitHub: commits "c0", "c1", ... with the newest last, in pages of 100.
+    def history(self, count, failing=(), merged=(), pushes=None, unread=(), cancelled=(), total=None, spoil=None):
+        """(checks, failed versions, how many pages, how many lists of pushes). merged: commits another branch brought
+        in. pushes: (before, after) by number, None for nothing; as a rule each own commit was pushed by itself.
+        spoil(kind, answer) changes one of GitHub's answers, or raises."""
+        def sha(number):
+            return "0" * 40 if number is None else f"{number + 1:040x}"
+
+        own, asked = [n for n in range(count) if n not in merged], []
+
+        def commit(number):
+            line = own if number in own else sorted(merged)
+            before = line[:line.index(number)]
+            return {"commit": {"oid": sha(number), "committedDate": "2026-07-01T10:00:00Z",
+                               "parents": {"nodes": [{"oid": sha(before[-1]) if before else "f" * 40}]},
+                               "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": number in unread}, "nodes": [
+                                   {"__typename": "StatusContext", "context": "test", "isRequired": True, "description": "",
+                                    "state": "FAILURE" if number in failing else "SUCCESS"},
+                                   *[{"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "startedAt": "1",
+                                      "conclusion": "CANCELLED", "isRequired": True, "checkSuite": None}] * (number in cancelled)
+                               ]}}}}
+
+        def page(end):
+            start = max(0, end - 100)
+            return {"headRefOid": sha(count - 1), "commits": {
+                "totalCount": total or count, "nodes": [commit(n) for n in range(start, end)],
+                "pageInfo": {"hasPreviousPage": start > 0, "startCursor": str(start)}}}
+
+        def answer(command, name):
+            if "graphql" not in command:
+                asked.append("pushes")
+                self.assertIn("repos/someone/app/activity", command)
+                self.assertIn("ref=refs/heads/t-1", command)
+                self.assertIn("--paginate", command)        # or only the newest pushes come back
+                found = [{"before": sha(before), "after": sha(after), "timestamp": "2026-07-01T10:00:00Z"} for before, after
+                         in (zip([None, *own], own) if pushes is None else pushes)]
+            else:
+                before = [word.split("=")[1] for word in command if word.startswith("before=")]
+                asked.append("older" if before else "first")
+                pr = page(int(before[0]) if before else count)
+                if not before:
+                    pr |= {"number": 7, "title": "T-1", "state": "OPEN", "baseRefName": "feature/x", "headRefName": "t-1",
+                           "isCrossRepository": False, "createdAt": "2026-07-01T11:00:00Z"}
+                found = {"data": {"repository": {"pullRequest" if before else "p7": pr}}}
+            return (spoil and spoil(asked[-1], found)) or found
+
+        with mock.patch.object(reader, "run_json", side_effect=answer):
+            pr, = reader.read_pull_requests("someone/app", [7])
+        self.assertEqual(asked[0], "first")
+        return pr["checks"], pr["failed_versions"], asked.count("older"), asked.count("pushes")
+
+    def test_failed_versions_are_counted_over_every_page(self):
+        self.assertEqual(self.history(3, failing=(0, 1)), ("passing", 2, 0, 0))
+        self.assertEqual(self.history(100, failing=(0, 99)), ("failing", 2, 0, 0))      # one full page, nothing more to ask
+        self.assertEqual(self.history(101, failing=(0, 1, 100)), ("failing", 3, 1, 0))
+        self.assertEqual(self.history(209), ("passing", 0, 2, 0))
+        self.assertEqual(self.history(250, failing=(0, 60, 249)), ("failing", 3, 2, 0))
+
+    def test_failed_versions_are_unknown_when_a_page_is_missing(self):
+        def broken(kind, answer):
+            if kind == "older":
+                raise SourceError("GitHub didn't answer")
+
+        def older(change):
+            def spoil(kind, answer):
+                if kind == "older":
+                    change(answer["data"]["repository"]["pullRequest"])
+            return spoil
+
+        unknown = ("passing", None)     # the rest of the pull request is still known
+        for spoil in (broken, older(lambda pr: pr.update(headRefOid="e" * 40)),
+                      older(lambda pr: pr["commits"].update(totalCount=151)),
+                      older(lambda pr: pr["commits"].update(nodes=[])),
+                      older(lambda pr: pr["commits"]["nodes"].pop()),
+                      older(lambda pr: pr["commits"]["pageInfo"].update(hasPreviousPage=True)),
+                      older(lambda pr: pr.update(commits=None)),
+                      lambda kind, answer: {"data": {"repository": {"pullRequest": None}}} if kind == "older" else None,
+                      lambda kind, answer: {"errors": ["x"], **answer} if kind == "older" else None):
+            self.assertEqual(self.history(150, failing=(3, 120), spoil=spoil)[:2], unknown)
+        # The first page itself can be short, or its commits older than the branch.
+        self.assertEqual(self.history(3, failing=(0,), total=4)[:2], unknown)
+
+        def moved(kind, answer):
+            answer["data"]["repository"].get("p7", {}).update(headRefOid="e" * 40)
+            answer["data"]["repository"].get("pullRequest", {}).update(headRefOid="e" * 40)
+        self.assertEqual(self.history(150, failing=(3,), spoil=moved)[:2], (None, None))
+
+    def test_failed_versions_are_unknown_past_what_github_lists(self):
+        # GitHub stops at 250 and says there is nothing before them. Only the total shows it.
+        self.assertEqual(self.history(250, failing=(3,), total=251), ("passing", None, 0, 0))
+
+    def test_failed_versions_are_unknown_when_checks_went_unread(self):
+        self.assertEqual(self.history(3, unread=(1,))[1], None)
+        self.assertEqual(self.history(150, unread=(1,))[1], None)
+        self.assertEqual(self.history(3, unread=(1,), failing=(1,))[1], 1)      # it failed, whatever the rest says
+        # A cancelled check among those read says nothing about the rest.
+        self.assertEqual(self.history(3, cancelled=(1,))[1], 0)
+        self.assertEqual(self.history(3, cancelled=(1,), unread=(1,))[1], None)
+        self.assertEqual(self.history(150, cancelled=(1,), unread=(1,))[1], None)
+        self.assertEqual(self.history(3, cancelled=(1,), unread=(1,), failing=(0,))[1], None)
+
+    def test_commits_another_branch_brought_in_are_no_versions_of_this_one(self):
+        others = range(10, 180)
+        self.assertEqual(self.history(200, merged=others), ("passing", 0, 1, 0))
+        self.assertEqual(self.history(200, merged=others, failing=(5, 199)), ("failing", 2, 1, 0))
+        self.assertEqual(self.history(200, merged=others, failing=(5, 20, 150, 199)), ("failing", 2, 1, 1))
+        self.assertEqual(self.history(200, merged=others, failing=(5,), unread=(20,)), ("passing", 1, 1, 1))
+        # A pull of this branch itself puts its own versions on the merged side. They were pushed here, so they count.
+        pushes = [(None, 20), (20, 150), (150, 199)]
+        self.assertEqual(self.history(200, merged=others, failing=(5, 20, 30, 150), pushes=pushes), ("passing", 3, 1, 1))
+        # The same on both sides of 100 commits, and the pushes are asked for only when such a commit failed.
+        for count, pages in ((90, 0), (100, 0), (101, 1)):
+            some = range(10, 80)
+            self.assertEqual(self.history(count, merged=some, failing=(5,)), ("passing", 1, pages, 0))
+            self.assertEqual(self.history(count, merged=some, failing=(5, 20, 70)), ("passing", 1, pages, 1))
+            self.assertEqual(self.history(count, merged=some, failing=(20,)), ("passing", 0, pages, 1))
+            pulled = [(None, 20), (20, count - 1)]
+            self.assertEqual(self.history(count, merged=some, failing=(5, 20, 30), pushes=pulled), ("passing", 2, pages, 1))
+            self.assertEqual(self.history(count, merged=some, failing=(5, 20), pushes=pulled[1:]), ("passing", None, pages, 1))
+
+    def test_failed_versions_are_unknown_without_every_push(self):
+        def count(**options):
+            return self.history(200, merged=range(10, 180), failing=(5, 20), **options)[:2]
+
+        def spoil(change):
+            return lambda kind, answer: change(answer) if kind == "pushes" else None
+
+        def down(answer):
+            raise SourceError("GitHub didn't answer")
+        self.assertEqual(count(pushes=[(None, 3), (3, 199)]), ("passing", 1))
+        self.assertEqual(count(pushes=[(3, 199), (199, 3), (None, 3)]), ("passing", 1))     # in any order
+        for pushes in ([], [(3, 199)], [(None, 3), (4, 199)], [(None, 3), (3, 198)]):
+            self.assertEqual(count(pushes=pushes), ("passing", None), pushes)
+        for change in (down, lambda answer: {"message": "Not Found"}, lambda answer: [None],
+                       # Made after the pull request: the branch was renamed, and its older pushes aren't listed.
+                       lambda answer: [push | {"timestamp": "2026-07-01T12:00:00Z"} for push in answer]):
+            self.assertEqual(count(spoil=spoil(change)), ("passing", None))
 
     def test_only_the_crews_rules(self):
         def rules(*files, count=None):

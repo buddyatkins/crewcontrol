@@ -30,7 +30,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol as cc  # noqa: E402
 import projects  # noqa: E402
-from ledger import HOLDS, Board, codex_checker, coding_history, failed_versions, round_provider, seat_needs  # noqa: E402
+from ledger import (HOLDS, Board, by_codex, codex_checker, coding_history, drawn_for, round_provider, rounds_used, seat_needs,  # noqa: E402
+                    unanswered_block)
 
 TIMEOUT = 45                # seconds for one command
 STAGING_CONTEXT = "crewcontrol/staging-live-checks"     # set by templates/ci/deploy-staging.yml
@@ -49,6 +50,7 @@ READERS = re.compile(r"review-\d+-(second|correctness|tests|maintainability|desi
                      re.IGNORECASE)     # workspaces of the Reviewer's own workers and of critics
 BUILDER_BOTS = (None, "Builder")    # who owns a workspace a builder works in
 DETAIL_BATCH = 10           # pull requests per GitHub request
+COMMITS_LISTED = 250        # GitHub never lists more of a pull request's commits, and doesn't say that it stopped
 
 
 class SourceError(Exception):
@@ -234,13 +236,18 @@ LIST = """query($owner:String!,$name:String!,$staging:String!,$ref:String!,$afte
   staging:object(expression:$ref){... on Commit{oid status{context(name:"%s"){state}}}}
  }}""" % STAGING_CONTEXT
 
-DETAIL = """number title body state createdAt mergeable headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner{login}
- baseRef{target{oid}}
- commits(last:100){pageInfo{hasPreviousPage} nodes{commit{oid committedDate statusCheckRollup{contexts(first:50){
-  pageInfo{hasNextPage} nodes{__typename
+COMMITS = """totalCount pageInfo{hasPreviousPage startCursor} nodes{commit{oid committedDate parents(first:1){nodes{oid}}
+  statusCheckRollup{contexts(first:50){pageInfo{hasNextPage} nodes{__typename
    ... on StatusContext{context state description isRequired(pullRequestNumber:%d)}
    ... on CheckRun{name status conclusion startedAt isRequired(pullRequestNumber:%d)
-    checkSuite{workflowRun{event workflow{name}}}}}}}}}}"""
+    checkSuite{workflowRun{event workflow{name}}}}}}}}}"""
+
+DETAIL = """number title body state createdAt mergeable headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner{login}
+ baseRef{target{oid}}
+ commits(last:100){%s}""" % COMMITS
+
+OLDER = """query($owner:String!,$name:String!,$before:String!){repository(owner:$owner,name:$name){
+ pullRequest(number:%%d){headRefOid commits(last:100,before:$before){%s}}}}""" % COMMITS
 
 
 def graphql(query, **variables):
@@ -294,6 +301,12 @@ def check_state(commit):
     return next((state for state in ("pending", "passing") if state in states), None)
 
 
+def checks_unread(commit):
+    """Does a commit have more checks than were read? One that failed may be among them."""
+    contexts = (commit.get("statusCheckRollup") or {}).get("contexts")
+    return bool(contexts and contexts["pageInfo"]["hasNextPage"])
+
+
 def checks_cover(commit):
     """What passing checks covered: everything, part of the app, or None when that can't be told.
     Only the checks on the owner's Mac can cover a part, and their status says which."""
@@ -308,7 +321,74 @@ def checks_cover(commit):
     return "part" if all(re.match(r"Passed \S.* only on ", words) for words in said) else None
 
 
-def read_pull_request(node):
+def older_commits(repository, node):
+    """The commits before the newest 100, from as many more requests as that takes."""
+    owner, name = owner_and_name(repository)
+    listed, older = node["commits"], []
+    total, number = listed["totalCount"], node["number"]
+    if total > COMMITS_LISTED:
+        raise SourceError(f"GitHub doesn't list every commit of pull request #{number}")
+    while listed["pageInfo"]["hasPreviousPage"]:
+        page = graphql(OLDER % (number, number, number), owner=owner, name=name,
+                       before=listed["pageInfo"]["startCursor"])["pullRequest"]
+        listed = page["commits"]
+        if page["headRefOid"] != node["headRefOid"] or listed["totalCount"] != total \
+                or not listed["nodes"] or len(older) >= total:
+            raise SourceError(f"Pull request #{number} changed while it was read")
+        older = [commit["commit"] for commit in listed["nodes"]] + older
+    return older
+
+
+def pushed_versions(repository, node):
+    """Every commit that was ever the newest of this pull request's branch, from GitHub's list of pushes."""
+    pushes = run_json(["gh", "api", "--paginate", "-X", "GET", f"repos/{repository}/activity",
+                       "-f", f"ref=refs/heads/{node['headRefName']}", "-F", "per_page=100"], "GitHub")
+    nothing, opened = "0" * 40, moment(node["createdAt"])
+    versions = {push["after"] for push in pushes}
+    # Whole only if every push follows another one, back to a branch made before the pull request was opened.
+    # A branch that was renamed later has no pushes under its old name.
+    made = [moment(push["timestamp"]) for push in pushes if push["before"] == nothing]
+    if node["headRefOid"] not in versions or not all(push["before"] in versions | {nothing} for push in pushes) \
+            or not opened or not any(when and when <= opened for when in made):
+        raise SourceError(f"GitHub doesn't list every push to pull request #{node['number']}")
+    return versions
+
+
+def own_line(commits, head):
+    """The commits from the newest one back along first parents. What a merge brought in isn't on it."""
+    parents = {commit["oid"]: [parent["oid"] for parent in commit["parents"]["nodes"]] for commit in commits}
+    line = set()
+    while head in parents and head not in line:
+        line.add(head)
+        head = next(iter(parents[head]), None)
+    return line
+
+
+def failed_versions(repository, node):
+    """How many versions of a pull request failed their checks, or None when that can't be told. Never too few.
+
+    GitHub's list also holds the commits of other branches merged into this one, with the checks of their own pull
+    requests. Those that were never this branch's newest aren't counted. Telling them apart takes one more request for
+    every 100 pushes, only when a commit off the branch's own line failed or has unread checks (D-110)."""
+    commits = [commit["commit"] for commit in node["commits"]["nodes"]]
+    more = node["commits"]["pageInfo"]["hasPreviousPage"]
+    try:
+        if more:
+            commits = older_commits(repository, node) + commits
+        if len({commit["oid"] for commit in commits}) != node["commits"]["totalCount"] \
+                or more and commits[-1]["oid"] != node["headRefOid"]:
+            return None         # some are missing
+        failed = {commit["oid"]: state for commit in commits
+                  if (state := check_state(commit)) == "failing" or checks_unread(commit)}
+        if failed and failed.keys() - (line := own_line(commits, commits[-1]["oid"])):
+            own = line | pushed_versions(repository, node)
+            failed = {sha: state for sha, state in failed.items() if sha in own}
+    except (SourceError, KeyError, TypeError, IndexError, AttributeError):
+        return None         # the rest of the pull request is still known
+    return len(failed) if set(failed.values()) <= {"failing"} else None
+
+
+def read_pull_request(node, repository):
     commits = node["commits"]["nodes"]
     states = [check_state(commit["commit"]) for commit in commits]
     current = commits and commits[-1]["commit"]["oid"] == node["headRefOid"]
@@ -320,8 +400,7 @@ def read_pull_request(node):
         # Nothing merges on a cancelled check, but a newer push cancels the one before it, so it's no failed attempt.
         "checks": ("failing" if states[-1] == "cancelled" else states[-1]) if current else None,
         "checks_cover": checks_cover(commits[-1]["commit"]) if current else None,
-        # One failed version is one attempt. Unknown if older versions weren't read.
-        "failed_versions": None if node["commits"]["pageInfo"]["hasPreviousPage"] else states.count("failing"),
+        "failed_versions": failed_versions(repository, node),       # one failed version is one attempt
         # For crew view only. The policy doesn't use these.
         "opened_at": node.get("createdAt"), "conflict": node.get("mergeable") == "CONFLICTING",
         "pushed_at": commits[-1]["commit"].get("committedDate") if commits else None,
@@ -342,7 +421,7 @@ def read_pull_requests(repository, numbers):
         fields = " ".join(f"p{n}:pullRequest(number:{n}){{{DETAIL % (n, n)}}}" for n in batch)
         answer = graphql("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
                          + fields + "}}", owner=owner, name=name)
-        return [read_pull_request(answer[f"p{n}"]) for n in batch]
+        return [read_pull_request(answer[f"p{n}"], repository) for n in batch]
 
     batches = [numbers[i:i + DETAIL_BATCH] for i in range(0, len(numbers), DETAIL_BATCH)]
     try:
@@ -469,13 +548,19 @@ def record_release(event, releases):
     return []
 
 
-NEW_DESIGN = {"g3_approved": False, "on_staging": False, "hotfix_approved": False, "cancelled": False,
-              "undone": False, "reopened": False}
+NEW_DESIGN = {"g3_approved": False, "part_approved": False, "on_staging": False, "hotfix_approved": False,
+              "cancelled": False, "undone": False, "reopened": False}
+
+
+def slot_approved(design):
+    """Has the owner approved what this design has on staging? Only for the staging slot: a release needs g3_approved."""
+    return design["g3_approved"] or design["part_approved"]
 
 
 def design_states(events):
     """Slug -> the thumbs-up, staging, cancelled, undone and reopened facts, replayed from the ledger."""
     designs, releases, staged, unplanned = {}, {}, set(), set()     # unplanned: waiting for its plan's approval
+    holding = set()     # reopened, cancelled or undone since it was last staged: no `next_milestone` frees its slot
 
     def of(slug):
         return designs.setdefault(slug, dict(NEW_DESIGN))
@@ -486,21 +571,29 @@ def design_states(events):
         for one in record_release(event, releases):
             # Still on staging, but broken until its fix is there too.
             if one in staged:
-                of(one).update(on_staging=True, g3_approved=False, undone=True)
+                of(one).update(on_staging=True, g3_approved=False, part_approved=False, undone=True)
+                holding.add(one)
         if kind == "released":
             for one in shipped_designs(event):
-                of(one).update(on_staging=False, undone=False)
+                of(one).update(on_staging=False, part_approved=False, undone=False)
         if not slug:
             continue
         design = of(slug)
         if kind in ("design_reopened", "g2_approved", "bug_accepted", "dropped"):
             design["reopened"] = kind == "design_reopened"      # until a new plan is approved
+        if kind in ("design_reopened", "cancel_requested", "dropped") \
+                or kind == "rolled_back" and event.get("env") != "production":
+            holding.add(slug)       # a later thumbs-up may be a late one, so only new work on staging ends this
+            design["part_approved"] = False
         if kind == "staged":        # new work on staging needs a new thumbs-up
             staged.add(slug)
-            design.update(on_staging=True, g3_approved=False, undone=False)
+            holding.discard(slug)
+            design.update(on_staging=True, g3_approved=False, part_approved=False, undone=False)
         elif kind == "g3_approved":
             design["g3_approved"] = True
         elif kind in ("design_reopened", "next_milestone"):     # what's on staging stays there
+            # An approved part keeps its OK for the staging slot, and for nothing else (D-107).
+            design["part_approved"] = design["on_staging"] and slug not in holding and slot_approved(design)
             design["g3_approved"] = False
             unplanned.add(slug)
         elif kind == "dropped":     # nothing the owner approved for it counts any more
@@ -539,7 +632,7 @@ def shipping_designs(events, production):
                 and number not in quick:
             release = line
     return {slug for slug, design in design_states(events).items()
-            if design["on_staging"] and design["g3_approved"] and staged.get(slug, release) < release}
+            if design["on_staging"] and slot_approved(design) and staged.get(slug, release) < release}
 
 
 def titled_take_out(pr, events, branches):
@@ -831,8 +924,9 @@ def assemble(profile, readings, now):
             open_prs += 1
         entry = {key: pr[key] for key in ("number", "title", "base", "base_sha", "head_branch", "head_sha", "checks",
                                      "checks_cover")}
+        draw = drawn_for(events or [], pr["number"], pr["head_sha"])
         entry |= {"ticket": ticket, "design": design, "verdict": None, "verdict_sha": None, "tested_base_sha": None,
-                  "takes_out": bool(removed)}
+                  "takes_out": bool(removed), "listed_readers": draw.get("readers"), "drawn_readers": draw.get("drawn")}
         # Capacity uses only the ledger. A conflicting number cannot fall
         # back to a branch. Keep the ordinary review and merge lookup separate.
         if not (route or whole_feature or removed) and ":" not in (head or ""):
@@ -868,16 +962,18 @@ def assemble(profile, readings, now):
              and isinstance(e.get("tickets"), list) for key in e["tickets"] if isinstance(key, str)}
     rated, started_for = ratings(events or []), worker_levels(events or [])
     needs, history = seat_needs(events or []), coding_history(events or [])
+    wrote = by_codex(events or [], profile)
     split_work = {e["ticket"] for e in events or [] if e["event"] == "ticket_started"
                   and e.get("provider") == "codex" and e.get("codex_without_xcode") is True
                   and isinstance(e.get("ticket"), str)}
     reviews = {pr["ticket"]: round_provider(events or [], pr["number"], pr["head_sha"]) for pr in prs if pr["ticket"]}
     for key in known:
         tickets[key] = {
-            "review_rounds": None if events is None else len(failed_versions(events, key)),
+            "review_rounds": None if events is None else rounds_used(events, key, profile),
             "ci_attempts": None if github is None else attempts.get(key, 0),
             "architect_call_recorded": any(e["event"] == "architect_call" and e.get("ticket") == key
                                            for e in events or []),
+            "block_unanswered": unanswered_block(events or [], key),
             # A quick fix mends the live app, so it goes on when its design is cancelled.
             "cancelled": key in cancelled or key not in quick and designs.get(known[key], NEW_DESIGN)["cancelled"],
             "quick_fix": key in quick,
@@ -887,6 +983,7 @@ def assemble(profile, readings, now):
             "needs_xcode": needs.get(key),
             "worker_provider": history[key][-1] if key in history else None,
             "coded_on_codex": key in split_work,
+            "codex_wrote": key in wrote,
             "codex_checker": codex_checker(events, key) if key in split_work else None,
             "review_provider": reviews.get(key),
             "reopened": key not in quick and bool(designs.get(known[key], NEW_DESIGN)["reopened"]),
@@ -1079,7 +1176,8 @@ def describe(profile, snapshot):
         if design["on_staging"]:
             state = "cancelled, to be taken out" if design["cancelled"] \
                 else "undone, waiting for its fix" if design["undone"] \
-                else "approved" if design["g3_approved"] else "waiting for your thumbs-up"
+                else "approved" if design["g3_approved"] \
+                else "approved, the next part is still to come" if design["part_approved"] else "waiting for your thumbs-up"
             lines.append(f"On staging: {slug}, {state}")
     lines.append(f"Open incident: {(snapshot['incident_open'] or 'none') if 'incident_open' in snapshot else 'unknown'}")
     return "\n".join(lines + [f"Unknown: {problem}" for problem in snapshot["problems"]])

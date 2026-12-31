@@ -20,7 +20,7 @@ EVENT = re.compile(r'\{[^{}\n]*"event"[^\n]*?\}(?=[`\s\'|]|$)')
 FIELD = re.compile(r'"(\w+)":\s*("[^"]*"|\[[^\]]*\]|[^,}\]]+)')
 # What a placeholder stands for, by its field. Any other one is a few words.
 SAMPLES = {"design": "dark-mode", "designs": "dark-mode"} | dict.fromkeys(("head", "sha", "base_sha", "from"), "a" * 40) \
-    | dict.fromkeys(("ticket", "tickets", "setup", "followup", "parent"), "APP-1") | {"step": "planning"}
+    | dict.fromkeys(("ticket", "tickets", "setup", "followup", "parent"), "APP-1") | {"step": "planning", "readers": "tests"}
 EXTRA = {"design", "event", "action"}       # action: which start or merge was refused, for people
 
 
@@ -104,6 +104,15 @@ class Souls(unittest.TestCase):
             with self.subTest(where):
                 self.assertTrue((ROOT / match[1]).exists(), f"there is no {match[1]}")
         self.assertGreater(found, 30)
+
+    def test_every_soul_has_the_same_rules_for_a_small_chat(self):
+        souls = sorted((ROOT / "bots").glob("*/SOUL.md"))
+        self.assertEqual(len(souls), 8)
+        for start in ("**Keep this chat small.**", "**When this chat is shortened,**"):
+            lines = {line.removeprefix("- ") for soul in souls for line in soul.read_text(encoding="utf-8").splitlines()
+                     if line.removeprefix("- ").startswith(start)}
+            having = [soul for soul in souls if start in soul.read_text(encoding="utf-8")]
+            self.assertEqual((len(lines), having), (1, souls), start)
 
 
 if __name__ == "__main__":

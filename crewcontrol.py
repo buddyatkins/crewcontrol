@@ -74,6 +74,14 @@ CLAUDE_READER = "claude claude-sonnet-5-6 high"
 # have a guide in bots/reviewer/readers/.
 JUDGE = "judge"
 READERS = ("reader_correctness", "reader_tests", "reader_maintainability", "reader_design", "reader_security")
+SUBJECTS = tuple(role.removeprefix("reader_") for role in READERS)     # what the ledger calls them
+# What a reader that is drawn runs on (D-108), by what Claude would use for it. Opus has one, whatever its effort.
+CODEX_MATCHES = {
+    "sonnet low": "codex gpt-6.2-sol medium",
+    "sonnet medium": "codex gpt-6.2-sol high",
+    "sonnet high": "codex gpt-6.2-sol xhigh",
+    "opus": "codex gpt-6.3-astra high",
+}
 LEVEL_ROLES = (WORKER, JUDGE, *READERS)     # their model depends on the ticket's level
 _HIGH = {
     WORKER: "claude claude-opus-5-6 medium",
@@ -146,6 +154,7 @@ DEFAULT_STALE_SECONDS = 300
 # The plan usage figure alone may be this old when it decides, whatever the age of the snapshot it came in (D-096).
 PLAN_USAGE_STALE_SECONDS = 11 * 60
 DEFAULT_REVIEW_ROUNDS = 2
+STEPS_AFTER_CALL = 3    # with step_up: a round each for medium, high and stuck (D-105)
 DEFAULT_CI_ATTEMPTS = 3
 DEFAULT_HEAVY_RUNS = 2
 DEFAULT_STALL_MINUTES = 20
@@ -166,7 +175,8 @@ PROFILE_KEYS = {
     "spend": {"plan_usage_cap_percent", "stale_after_seconds"},
     "limits": {"max_builders", "max_open_prs", "max_review_rounds", "max_ci_attempts",
                "max_heavy_runs", "stall_minutes"},
-    "models": set(DEFAULT_MODELS) | {*LEVELS, "with_xcode_lock", "codex_without_xcode", "codex_review_at_cap"},
+    "models": set(DEFAULT_MODELS) | {*LEVELS, "with_xcode_lock", "codex_without_xcode", "codex_review_at_cap", "step_up",
+                                     "random_codex_readers"},
     "models.with_xcode_lock": set(READERS),
     **{f"models.{level}": set(LEVEL_ROLES) for level in LEVELS},
     "merge": {"who_merges"},
@@ -268,6 +278,19 @@ class Profile:
     linear: Linear | None = None  # None: tickets aren't shown in Linear
     codex_without_xcode: bool = False
     codex_review_at_cap: bool = False
+    random_codex_readers: int = 0  # how many of a round's readers are drawn to run on Codex (D-108)
+    drawn: dict = field(default_factory=dict)  # level -> reader -> its Model when drawn
+    step_up: bool = False  # the easy team codes first, and the team steps up from the round after the Architect's look
+
+    @property
+    def rounds_after_call(self):
+        """How often a ticket may still fail after the Architect's call, before the owner decides."""
+        return STEPS_AFTER_CALL if self.step_up else 1
+
+    @property
+    def rounds(self):
+        """The n in "round 1 of n". Without step_up the one round after the call isn't in it."""
+        return self.max_review_rounds + (STEPS_AFTER_CALL if self.step_up else 0)
 
     def builders(self):
         return {self.levels[level][WORKER].agent for level in LEVELS} | ({"codex"} if self.codex_without_xcode else set())
@@ -280,6 +303,7 @@ class Profile:
         table |= {f"{level}.{role}": model for level, models in self.levels.items() for role, model in models.items()}
         if self.codex_without_xcode:
             table |= {f"{level}.without_xcode": parse_model(value, WORKER) for level, value in CODEX_WORKERS.items()}
+        table |= {f"{level}.{role}.drawn": model for level, models in self.drawn.items() for role, model in models.items()}
         return table
 
 
@@ -384,6 +408,17 @@ def claude_check(role, level, stand_in=None):
     return parse_model(default if default.startswith("claude ") else CLAUDE_READER, role)
 
 
+def codex_match(model, where):
+    """What this reader runs on when it's drawn (D-108). One that is on Codex already keeps its model."""
+    if model.agent == "codex":
+        return model
+    found = CODEX_MATCHES.get("opus" if "opus" in model.name else f"sonnet {model.effort}" if "sonnet" in model.name else None)
+    if found is None:
+        raise PolicyError(f"With random_codex_readers {where} must be Sonnet with low, medium or high effort, or Opus: "
+                          f"'{model}' has no matching Codex model")
+    return parse_model(found, where)
+
+
 def parse_profile(data, xcode_lock=False):
     """Validate a profile dict (from TOML) and return a Profile. Raises PolicyError.
     xcode_lock: the readers in [models.with_xcode_lock] stand in for those that run on Codex."""
@@ -415,11 +450,21 @@ def parse_profile(data, xcode_lock=False):
         given = _table(models_in.get(level, {}), f"models.{level}")
         levels[level] = {role: parse_model(given.get(role, default), f"models.{level}.{role}")
                          for role, default in defaults.items()}
+    draws = _whole(models_in.get("random_codex_readers", 0), "models.random_codex_readers", 0)
+    # Before anything below puts a reader of Codex on Claude: one that is drawn keeps the model the profile names.
+    drawn = {level: {role: codex_match(roles[role], f"models.{level}.{role}") for role in READERS}
+             for level, roles in levels.items()} if draws else {}
 
     stand_ins = {role: parse_model(value, f"models.with_xcode_lock.{role}") for role, value in
                  _table(models_in.get("with_xcode_lock", {}), "models.with_xcode_lock").items()}
     split = _switch(models_in.get("codex_without_xcode", False), "models.codex_without_xcode")
     fallback = _switch(models_in.get("codex_review_at_cap", False), "models.codex_review_at_cap")
+    step_up = _switch(models_in.get("step_up", False), "models.step_up")
+    if step_up:
+        for lower, higher in zip(LEVELS, LEVELS[1:]):
+            if levels[lower][WORKER] == levels[higher][WORKER]:
+                raise PolicyError(f"With step_up each team needs its own {WORKER}, but models.{lower} and models.{higher} "
+                                  "have the same one. Take those lines out to use the standard ones")
     if fallback and not split:
         raise PolicyError("codex_review_at_cap needs codex_without_xcode")
     if split:
@@ -459,6 +504,8 @@ def parse_profile(data, xcode_lock=False):
             raise PolicyError(f"spend.plan_usage_cap_percent needs a {model.agent} limit "
                               f"(models.{role} uses {model.agent})")
 
+    if draws and "codex" not in caps:
+        raise PolicyError("random_codex_readers needs a Codex plan limit in spend.plan_usage_cap_percent")
     if split and ("codex" not in caps or caps["codex"] > 80):
         raise PolicyError("codex_without_xcode needs a Codex plan limit of 80 percent or less")
     limits = _table(data["limits"], "limits")
@@ -546,6 +593,9 @@ def parse_profile(data, xcode_lock=False):
         levels=levels,
         codex_without_xcode=split,
         codex_review_at_cap=fallback,
+        random_codex_readers=draws,
+        drawn=drawn,
+        step_up=step_up,
         who_merges=who,
         branches=branches,
         environments=environments,
@@ -573,7 +623,7 @@ def load_profile(path, xcode_lock=None):
 
 @dataclass(frozen=True)
 class Ticket:
-    review_rounds: int | None
+    review_rounds: int | None        # rounds behind it: scripts/ledger.py, rounds_used
     ci_attempts: int | None
     architect_call_recorded: bool
     cancelled: bool = False
@@ -584,10 +634,12 @@ class Ticket:
     needs_xcode: bool | None = None
     worker_provider: str | None = None
     coded_on_codex: bool = False
+    codex_wrote: bool = False        # some of its code, whatever setting chose that worker
     codex_checker: str | None = None
     review_provider: str | None = None
     builder_workspace: str | None = None  # counted in builders_without_pr (D-103)
     design: str | None = None
+    block_unanswered: bool = False   # its last verdict is a BLOCK, with no Architect's call after it
 
 
 @dataclass(frozen=True)
@@ -605,12 +657,15 @@ class PullRequest:
     tested_base_sha: str | None = None  # target-branch commit it was last tested with
     capacity_ticket: str | None = None  # ledger proof for capacity only (D-103)
     takes_out: bool = False             # takes its design back out of staging
+    listed_readers: tuple | None = None  # subjects its latest draw was made for
+    drawn_readers: tuple | None = None  # subjects drawn to run on Codex for this head; None = no draw recorded (D-108)
     checks_cover: str | None = None     # "everything", or "part": only the side of the app it changes
 
 
 @dataclass(frozen=True)
 class Design:
     g3_approved: bool | None = None      # the owner's "Ship it"
+    part_approved: bool | None = None    # what's on staging has that, and the next part is on its way. Only for the slot
     on_staging: bool | None = None       # merged into staging, not yet released
     hotfix_approved: bool | None = None  # the owner's one-tap thumbs-up for a quick fix
     cancelled: bool | None = None        # the owner cancelled it; only taking it out may still merge
@@ -682,6 +737,12 @@ def _sha(value, where):
     return value.lower()
 
 
+def _subjects(value, where):
+    if not isinstance(value, list) or not all(isinstance(one, str) and one in SUBJECTS for one in value):
+        raise PolicyError(f"{where} must be a list of {', '.join(SUBJECTS)}")
+    return tuple(value)
+
+
 def _object(value, where):
     if not isinstance(value, dict):
         raise PolicyError(f"{where} must be a JSON object")
@@ -720,9 +781,11 @@ def parse_snapshot(data):
             reopened=bool(_maybe(entry, "reopened", _switch, f"{where}.reopened")),
             rating=_maybe(entry, "rating", _choice(RATINGS), f"{where}.rating"),
             design=_maybe(entry, "design", _text, f"{where}.design"),
+            block_unanswered=bool(_maybe(entry, "block_unanswered", _switch, f"{where}.block_unanswered")),
             needs_xcode=_maybe(entry, "needs_xcode", _switch, f"{where}.needs_xcode"),
             worker_provider=_maybe(entry, "worker_provider", _choice(AGENTS), f"{where}.worker_provider"),
             coded_on_codex=bool(_maybe(entry, "coded_on_codex", _switch, f"{where}.coded_on_codex")),
+            codex_wrote=bool(_maybe(entry, "codex_wrote", _switch, f"{where}.codex_wrote")),
             codex_checker=_maybe(entry, "codex_checker", _choice(CODEX_CHECKERS), f"{where}.codex_checker"),
             review_provider=_maybe(entry, "review_provider", _choice(AGENTS), f"{where}.review_provider"),
             builder_workspace=_maybe(entry, "builder_workspace", _text, f"{where}.builder_workspace"),
@@ -753,6 +816,8 @@ def parse_snapshot(data):
             tested_base_sha=_maybe(entry, "tested_base_sha", _sha, f"{where}.tested_base_sha"),
             capacity_ticket=_maybe(entry, "capacity_ticket", _text, f"{where}.capacity_ticket"),
             takes_out=bool(_maybe(entry, "takes_out", _switch, f"{where}.takes_out")),
+            listed_readers=_maybe(entry, "listed_readers", _subjects, f"{where}.listed_readers"),
+            drawn_readers=_maybe(entry, "drawn_readers", _subjects, f"{where}.drawn_readers"),
             checks_cover=_maybe(entry, "checks_cover", _choice(CHECKS_COVER), f"{where}.checks_cover"),
         )
 
@@ -760,7 +825,7 @@ def parse_snapshot(data):
     for slug, entry in _object(data.get("designs") or {}, "designs").items():
         _object(entry, f"designs.{slug}")
         designs[slug] = Design(**{key: _maybe(entry, key, _switch, f"designs.{slug}.{key}")
-                                  for key in ("g3_approved", "on_staging", "hotfix_approved", "cancelled",
+                                  for key in ("g3_approved", "part_approved", "on_staging", "hotfix_approved", "cancelled",
                                               "undone", "shipping", "reopened")})
 
     staging = data.get("staging")
@@ -938,14 +1003,14 @@ def _round_reasons(profile, snapshot, key):
                               (ticket.ci_attempts, profile.max_ci_attempts, "automated check attempts")):
         if used is None:
             reasons.append(f"The number of {what} for ticket {key} is unknown")
-        elif called and used >= limit + 1:
+        elif called and used >= limit + profile.rounds_after_call:
             reasons.append(f"Ticket {key} still isn't passing after the Architect's decision "
                            f"({used} {what}), so it needs the owner")
         elif not called and used >= limit:
             reasons.append(f"Ticket {key} has used all {limit} {what}, "
                            "so it's waiting for the Architect's decision")
     blocked = any(pr.ticket == key and pr.verdict == "BLOCK" for pr in snapshot.prs.values())
-    if blocked and not called:
+    if blocked and (not called or profile.step_up and ticket.block_unanswered and not reasons):
         reasons.append(f"The reviewer found a design-level problem with ticket {key}, "
                        "so it's waiting for the Architect's decision")
     return reasons
@@ -973,11 +1038,37 @@ def level_of(ticket):
     return RATINGS[min(RATINGS.index(_rating(ticket)) + (ticket.review_rounds or 0 if ticket else 0), len(RATINGS) - 1)]
 
 
+def worker_level_of(profile, ticket):
+    """The team that codes a ticket now. With step_up (D-105) its own level doesn't matter: the easy team until the
+    Architect's look, then one team up each round. The review keeps to level_of."""
+    if not profile.step_up:
+        return level_of(ticket)
+    step = (ticket.review_rounds or 0 if ticket else 0) - profile.max_review_rounds + 1
+    return LEVELS[min(max(step, 0), len(LEVELS) - 1)]
+
+
 def _serious_incident(snapshot, stale):
     """The open P0 or P1 severity, if a fresh snapshot reports one."""
     if stale is None and snapshot.incident_open in SERIOUS:
         return snapshot.incident_open
     return None
+
+
+def _draw(snapshot, request, subject):
+    """(the subjects drawn for the version under review, why nobody can tell). Only the record counts (D-108)."""
+    if not request.ticket and not request.feature:
+        return (), ["Say what is reviewed, so that its draw can be found: add --ticket <KEY>, or --feature <slug>"]
+    found = [pr for pr in snapshot.prs.values() if (pr.ticket == request.ticket if request.ticket else
+                                                    pr.ticket is None and pr.design == request.feature)]
+    if len(found) != 1:
+        return (), [f"The latest status reading has {len(found) or 'no'} open pull requests for this, so its draw can't be found"]
+    if found[0].drawn_readers is None:
+        return (), ["No draw of the readers is recorded for this version. Record readers_drawn, and take a fresh snapshot "
+                    "before starting any of them"]
+    if subject not in (found[0].listed_readers or ()):
+        return (), [f"The recorded draw doesn't list {subject}. Record readers_drawn again with every reader of this review, "
+                    "and take a fresh snapshot. What was drawn stays"]
+    return found[0].drawn_readers, []
 
 
 CHANGING = "is on hold: the owner is changing the idea, and the new plan isn't approved yet"
@@ -987,11 +1078,12 @@ def evaluate_start(profile, snapshot, request, now):
     """May this worker start? Pure: same inputs, same answer."""
     role = resolve_role(request)
     ticket = snapshot.tickets.get(request.ticket)
-    level = level_of(ticket)
+    level = worker_level_of(profile, ticket) if role == WORKER else level_of(ticket)
     model = profile.model_for(role, level)
     if role == WORKER and profile.codex_without_xcode and ticket and ticket.needs_xcode is False:
         model = parse_model(CODEX_WORKERS[level], WORKER)
-    if role in (*READERS, JUDGE) and model.agent == "codex":
+    reviewed = ()
+    if role in (*READERS, JUDGE):
         # A whole feature can contain earlier Codex work even after the switch is undone.
         reviewed = (ticket,) if ticket else snapshot.tickets.values()
         if not request.ticket and request.feature:
@@ -999,7 +1091,7 @@ def evaluate_start(profile, snapshot, request, now):
             group = [t for t in reviewed if t.design == request.feature]
             if group:
                 reviewed = group + [t for t in reviewed if t.design is None]
-        if any(t.coded_on_codex for t in reviewed):
+        if model.agent == "codex" and any(t.coded_on_codex for t in reviewed):
             model = claude_check(role, level)
     review_errors = []
     if role in (*READERS, JUDGE) and ticket and not request.feature:
@@ -1019,14 +1111,24 @@ def evaluate_start(profile, snapshot, request, now):
             elif pinned == "codex" or used >= profile.plan_usage_cap_percent["claude"]:
                 effort = "high" if role == JUDGE or level in ("high", "stuck") else "medium"
                 model = Model("codex", ticket.codex_checker, effort)
+    if role in READERS and profile.random_codex_readers and not review_errors \
+            and not any(t.coded_on_codex or t.codex_wrote for t in reviewed):     # D-102 only reviews what Codex wrote
+        subject = role.removeprefix("reader_")
+        drawn, review_errors = _draw(snapshot, request, subject)
+        if subject in drawn:
+            model = profile.drawn[level][role]
     details = {"project": profile.project, "crew": request.crew, "role": role, "model": str(model)}
     if role in (*READERS, JUDGE) and ticket and model.agent == "codex" and ticket.coded_on_codex:
         details.update(fresh_worker=True, note="Start a fresh Codex worker. The Claude Reviewer runs the full check and posts")
     if role in LEVEL_ROLES:
         details["level"] = level
-    if role == WORKER and ticket and level != (ticket.worker_level or _rating(ticket)):
+    if profile.step_up and role in LEVEL_ROLES and ticket and ticket.review_rounds is not None \
+            and ticket.review_rounds < profile.rounds:
+        details["round"] = f"{ticket.review_rounds + 1} of {profile.rounds}"
+    if role == WORKER and ticket and level != (ticket.worker_level or (LEVELS[0] if profile.step_up else _rating(ticket))):
         details["fresh_worker"] = True
-        details["note"] = f"It moved up to {level}: start a fresh worker, not the one that had it"
+        details["note"] = (f"The {level} team codes it now" if profile.step_up else f"It moved up to {level}") + \
+            ": start a fresh worker, not the one that had it"
     if role == WORKER and ticket and model.agent != (ticket.worker_provider or "claude") and (
             ticket.worker_provider or profile.codex_without_xcode and ticket.worker_level):
         details["fresh_worker"] = True
@@ -1128,7 +1230,7 @@ def _staging_slot_reasons(profile, snapshot, pr, staging):
             leaving.append(slug)
         elif design.on_staging and design.undone:
             undone.append(slug)
-        elif design.on_staging and design.g3_approved is not True:
+        elif design.on_staging and design.g3_approved is not True and design.part_approved is not True:
             waiting.append(slug)
         elif design.on_staging and not design.shipping and not frees_slot_early(profile):
             approved.append(slug)
@@ -1414,6 +1516,7 @@ def _run(args):
         decision = evaluate(profile, snapshot, request, now)
         d = decision.details
         level = f", {d['level']}" if "level" in d else ""
+        level += f", round {d['round']}" if "round" in d else ""
         ticket = f" for {d['ticket']}" if "ticket" in d else ""
         headline = f"{profile.project} {args.crew} crew, {d['role']}{level}{ticket} ({d['model']})"
     else:

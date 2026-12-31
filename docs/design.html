@@ -287,12 +287,12 @@
   </div>
   <div class="crew" style="--stage: var(--c-build)">
     <h3>Builder</h3><div class="model muted">Sonnet lead · workers by level</div>
-    <p>One worker and private workspace per ticket. Tests only what the ticket changes. Fixes what the Reviewer finds, then asks for another look. The ticket's level, low, medium or high, picks the worker's model. An app can use Codex for tickets explicitly marked as needing no Xcode. Low uses gpt-6.2-sol medium, medium uses gpt-6.2-sol xhigh, high and stuck use gpt-6.3-astra high. Codex commits locally and the Claude Builder publishes. Claude plans and normally checks the work. Fixes recheck the level, provider and plan. A change of level or provider needs a fresh worker. Crew view shows who coded each ticket.</p>
+    <p>One worker and private workspace per ticket. Tests only what the ticket changes. Fixes what the Reviewer finds, then asks for another look. The ticket's level, low, medium or high, picks the worker's model, or the round does if the app has the easy team first (D-105). An app can use Codex for tickets explicitly marked as needing no Xcode. Low uses gpt-6.2-sol medium, medium uses gpt-6.2-sol xhigh, high and stuck use gpt-6.3-astra high. Codex commits locally and the Claude Builder publishes. Claude plans and normally checks the work. Fixes recheck the level, provider and plan. A change of level or provider needs a fresh worker. Crew view shows who coded each ticket.</p>
     <div class="never">Never merges or changes the plan</div>
   </div>
   <div class="crew" style="--stage: var(--c-review)">
     <h3>Reviewer</h3><div class="model muted">Sonnet lead · judge · readers</div>
-    <p>Runs the review of every pull request. Up to five readers look for problems: correctness, tests, maintainability, design and security. Then a judge tries to break the change, checks what they found and gives the verdict. For one ticket it tries the screens on one device, and looks at the others once. A small change that goes straight on is tried on each device where it shows. Security reads only the changes that touch something sensitive, and every finished feature. A script scores the code. The full check runs last, before anything can pass. With D-102, a fresh Claude reading at the limit can select Codex readers and judge for a whole round on a ticket coded entirely by Codex that still needs no Xcode. They use a different model from every writer and stay below the Codex cap. The Claude Reviewer runs the queued check and posts the verdict for the exact commits. Whole features stay on Claude. Crew view shows who checked. Adds screenshots to your acceptance pack, and takes them all for an app that isn't online.</p>
+    <p>Runs the review of every pull request. Up to five readers look for problems: correctness, tests, maintainability, design and security. Then a judge tries to break the change, checks what they found and gives the verdict. For one ticket it tries the screens on one device, and looks at the others once. A small change that goes straight on is tried on each device where it shows. Security reads only the changes that touch something sensitive, and every finished feature. A script scores the code. The full check runs last, before anything can pass. With D-102, a fresh Claude reading at the limit can select Codex readers and judge for a whole round on a ticket coded entirely by Codex that still needs no Xcode. They use a different model from every writer and stay below the Codex cap. The Claude Reviewer runs the queued check and posts the verdict for the exact commits. Whole features stay on Claude. Crew view shows who checked. An app can also have some readers, drawn at random for every round, run on the matching OpenAI model (D-108). Adds screenshots to your acceptance pack, and takes them all for an app that isn't online.</p>
     <div class="never">Never edits the code</div>
   </div>
   <div class="crew" style="--stage: var(--c-release)">
@@ -373,7 +373,8 @@
   <div class="rung" style="border-top:4px solid var(--c-plan)">
     <div class="step" style="color:var(--c-plan)">Round 3</div>
     <b>Architect makes the call</b>
-    Looks at the whole approach: change it, split the piece, accept it with a follow-up, or drop it. A fresh builder on the strongest level gets one more try. Accepted work is checked once more.
+    Looks at the whole approach: change it, split the piece, accept it with a follow-up, or drop it. A fresh builder on the strongest level gets one more try. Accepted work is checked once more.<br>
+    An app can choose the easy team first (D-105): it builds rounds 1 and 2 of everything, then medium, high and the strongest get a round each, up to round 5.
   </div>
   <div class="arrow">→</div>
   <div class="rung you">
@@ -736,7 +737,7 @@
   <div class="decision"><b>Who presses Merge</b>The crew: Project Manager to staging, Release bot to production after your 👍.</div>
   <div class="decision"><b>A Release bot</b>One bot owns hosting, shipping and undo.</div>
   <div class="decision"><b>Quick fixes</b>One tap from you. Undo never needs you.</div>
-  <div class="decision"><b>Staging queue</b>One feature on staging at a time, to start. An update of only the crew's block list doesn't count.</div>
+  <div class="decision"><b>Staging queue</b>One feature on staging at a time, to start. In an app that isn't online yet your 👍 on a part frees the place, also while the next part is built. An update of only the crew's block list doesn't count.</div>
   <div class="decision"><b>One contact</b>The Product Owner. It chases work until the plan is approved; the Project Manager does after that.</div>
   <div class="decision"><b>Save points</b>Every handoff is one. Starting a step again is fine.</div>
   <div class="decision"><b>Bugs and cancelling</b>Bugs go straight in. An idea can be cancelled at any stage.</div>

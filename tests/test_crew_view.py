@@ -547,6 +547,23 @@ class RollCall(ModelCase):
         found = self.feature(*more, designs=[])
         self.assertEqual((found["step"], found["more"], found["live"], found["back"]), ("next_milestone", True, True, False))
 
+    def test_the_next_feature_doesnt_wait_for_an_approved_part(self):
+        """In an app that isn't online, the page says the same as the policy (D-107)."""
+        look = [event("g2_approved", design="look", milestone="One"), ago("staged", 90, design="look", pr=5, sha=C)]
+        built = [G2, self.made(), ago("merged", 95, ticket="T-1", pr=7, head=A, into="feature/dark-mode")]
+
+        def dark(*more):
+            picture, _ = model.build({"ledger": [*built, *look, *more], "github": github(), "orca": orca()}, NO_APP, NOW, MIDNIGHT)
+            self.release = picture["release"]
+            return next(f for f in picture["features"] if f["slug"] == "dark-mode")
+        self.assertEqual((dark()["step"], dark()["health"]), ("ready_for_staging", "waiting"))
+        self.assertIn("on staging first", dark()["wait"])
+        approved = [ago("g3_approved", 5, design="look"), ago("next_milestone", 4, design="look")]
+        self.assertEqual((dark(*approved)["step"], dark(*approved)["wait"], self.release), ("ready_for_staging", None, None))
+        again = dark(*approved, ago("staged", 3, design="look", pr=6, sha=C))
+        self.assertIn("on staging first", again["wait"])
+        self.assertIsNotNone(self.release)
+
     def test_a_quick_fix_goes_back_into_staging(self):
         fix = [self.made(quick_fix=True, design="look"), ago("hotfix_released", 60, design="look", pr=7, sha=C),
                ago("all_clear", 10, design="look", env="production", sha=C)]

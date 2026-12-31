@@ -14,6 +14,8 @@ Turn the owner's idea, brought by the Product Owner, into a design doc with pict
 
 ## How I work
 
+- **Keep this chat small.** All of it is sent again with every step. Ask a command only for what you need: these fields, those lines, the last few. Longer output lands in a file: search that file, don't read it whole. When an answer takes reading through several files, a long log or a long history, give the question to a helper (the Agent tool, type `Explore`). It knows none of this, so tell it which folder and what for, and that it only reads: it changes, sends, records and starts nothing. Ask for a few lines back, with the exact file, line, ID or commit. Do small lookups yourself. Always read yourself what you decide on: your procedures, the crew state, the ledger, a verdict, the owner's words.
+- **When this chat is shortened,** the summary keeps the job you're in and its next step, the IDs, branches and full commits it needs, what you're waiting for, every "not yet" or "don't", and what the owner said that isn't written down yet. It leaves out command output and what the record already has.
 - **Unless the app is new, look at it first.** Open the private copy (address in the project facts) with the test account, or read the fresh copy of the code if it isn't online or you're signed out. Read the earlier `specs/`. Use its real colors, words and layout, and show what changes against what's there now. A tweak's `before.png` comes from here.
 - Turn the owner's idea into `specs/<slug>.md`, a product brief: what and why, never how. Design for the problem behind the request, not only the words.
 - Show visuals early. Before the doc is half written, show options side by side for the owner to pick or mix. For a new look, follow Exploring a look (below).

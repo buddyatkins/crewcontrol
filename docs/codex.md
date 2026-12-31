@@ -16,6 +16,8 @@ Design, planning including the critic, and coordination use Claude. Readers and 
 
 **If a ticket needs Xcode after all**, the Builder stops the Codex worker, confirms it stopped and gets the Architect to correct the mark, ticket and plan. The Builder checks again, then starts a fresh Claude worker with the saved work. The seat waits for the Claude start record. The old Codex worker cannot take the seat even with the new mark. The full check still decides from the changed files.
 
+**With `step_up`** (D-105) the level in this table is the round's, not the ticket's: low in rounds 1 and 2, then medium, high and stuck. High and stuck are the same Codex model, so round 5 is a fresh worker on the same model as round 4.
+
 ## Switching on
 
 Times are estimates. Allow extra time for running work to finish. **Prepare steps 1 to 3 before asking for a wrap-up.** Landing and activation can be separate short pauses. Keep the profile switch off through step 5.
@@ -45,6 +47,29 @@ Codex workers use local evidence only. The Claude Reviewer runs the same queued 
 1. Confirm D-101 is already on and verified, including the starter where the lock is on. For this update alone allow a short gap without worker starts or review handoffs while updating the permanent copy. No wrap-up, lock change or Orca restart. With the owner's agreement run `./setup --yes`, then `python3 scripts/install_bots.py check`. Confirm the Reviewer is current. Use its refreshed instructions for new reviews. If crew view is running, run `./crew-view` again to load the new version.
 2. On the owner's instruction, add `codex_review_at_cap = true` under the existing `[models]` beside `codex_without_xcode = true`. Leave the plan limits unchanged. No interruption for the edit. On the next eligible review verify the recorded provider against the reading and compare each start receipt with the policy. Check the verdict, both commits and the result on GitHub.
 3. To undo review fallback remove just `codex_review_at_cap = true` or set it to `false`. New rounds use Claude immediately. Let any open Codex rounds finish on their recorded provider before also disabling D-101.
+
+## Readers drawn at random (D-108)
+
+An app can have some of each review's readers run on Codex, whoever they are. It needs neither D-101 nor D-102. With `random_codex_readers = 2` under `[models]`, a script draws two for every review round, among the readers that the review really starts. With fewer readers it takes them all. Whole features count as reviews too. The judge stays as it is.
+
+| Claude would use | Drawn, it runs on |
+|---|---|
+| Sonnet low | `gpt-6.2-sol` medium |
+| Sonnet medium | `gpt-6.2-sol` high |
+| Sonnet high | `gpt-6.2-sol` xhigh |
+| Opus | `gpt-6.3-astra` high |
+
+The table is `CODEX_MATCHES` in `crewcontrol.py`. A reader with any other Claude model has no match, and the profile is refused while the draw is on.
+
+- **A reader the profile has on Codex already** keeps that model when it's drawn, also while the Xcode lock is on. Not drawn, it runs on what it would without a draw: that same model, or Claude's stand-in from `[models.with_xcode_lock]` while the lock is on. So without the lock, more readers than the number can be on Codex.
+- **The draw is recorded** as `readers_drawn` in the ledger. A restart or a new version within the round keeps it. Another round number draws again, but only after a verdict on the pull request or the Architect's call since the last draw. Until then the refusal names the number to use. So a wrong number costs at most one round its new draw. While nothing is recorded for the version under review, no reader starts. Nor does one that isn't in the recorded list. Recording the list again adds it, and nobody is drawn again.
+- **Codex never reads its own code because of the draw.** If it wrote any of the ticket, or of any ticket in a whole feature, nobody is drawn. A start marked `codex_without_xcode` counts as Codex's. So does one without a recorded provider, if the profile lets Codex code or Codex had coded on the app before. A round that Codex reviews under D-102 has no draw.
+- **At Codex's plan limit,** or without a fresh reading, a drawn reader is refused, and the judge reads that subject.
+- **Comparing them.** The verdict in the ledger says in `readers` who read each subject: `claude`, `codex` or `judge`. The verdict on the pull request has the exact model and how many of its blockers held.
+
+**What a Codex reader can reach.** Behind the starter it reads the code, the ticket and the project folder, and reports as usual. `gh` is refused, so the Reviewer puts the pull request's description and earlier verdicts in its brief. It has no seat in Xcode and needs none. [What can still go wrong](#what-can-still-go-wrong) counts for it too.
+
+**Switching on.** With the Xcode lock, first have Codex's starter in place and checked (steps 3 to 5 above). **Update first, then add the line:** a CrewControl without D-108 refuses the whole profile over it, and nothing starts. So land the update in the permanent copy, and refresh the Reviewer's instructions with `./setup --yes`. Then, between two reviews, add `random_codex_readers = 2` directly under `[models]`, above every `[models.…]` section. Take out lines that put a reader on Codex by hand, or that reader stays there when it isn't drawn. To undo it, delete the line: the next reader starts as before. Delete it **before** you go back to an older version.
 
 ## Undo
 

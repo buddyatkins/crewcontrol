@@ -2,6 +2,32 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2026-12-29 · Failed checks are counted in large changes too (D-110)
+
+- A change with more than 100 commits no longer blocks every start on its ticket. Failed versions are counted up to the 250 commits that GitHub lists. In a change of any size, failures of other work that was merged into it no longer count.
+- **Do this:** run `./crew-view` again if the page is open.
+
+## 2026-12-29 · Readers drawn at random run on OpenAI, if you choose it (D-108)
+
+- With `random_codex_readers = 2` under `[models]`, a script draws two readers for every review round and runs them on the matching OpenAI model. The judge stays as it is, and Codex never reads its own code because of the draw. Off by default.
+- A reader on Codex can't open GitHub, so the Reviewer now puts the pull request's description in its brief.
+- **Do this:** run `./setup --yes`, because the instructions of the Reviewer changed. To switch the draw on, follow [the guide](docs/codex.md#readers-drawn-at-random-d-108).
+
+## 2026-12-29 · An approved part frees the staging place (D-107)
+
+- In an app that isn't online yet, the next finished feature can go to staging once you've said yes to a part of the one before it, while its next part is built. That next part takes the place again when it's there, and needs its own final OK. What you reopened or cancelled, or what was undone, keeps the place.
+- **Do this:** run `./setup --yes`, because the instructions of the Project Manager changed. Run `./crew-view` again if the page is open.
+
+## 2026-12-29 · Every bot keeps its own chat small (D-106)
+
+- Every bot's chat is now shortened by itself at about 145,000 tokens. Before, the Product Owner, Designer, Architect and Reviewer had no limit. Long command output goes to a file, and long reading to a helper with a chat of its own.
+- **Do this:** run `./setup --yes`. Then close Orca and open it again at a quiet moment, so that open chats take on the limit.
+
+## 2026-12-29 · The easy team first, if you choose it (D-105)
+
+- With `step_up = true` under `[models]`, the easy team builds rounds 1 and 2 of every ticket. After the Architect's look the medium, high and strongest team get a round each, and only then does it come to you. Reviews stay as strong as they were. Off by default.
+- **Do this:** to switch it on, take out any `builder_worker` lines that give two levels the same worker, and refresh the bots' instructions with `./setup --yes`. Run `./crew-view` again if the page is open.
+
 ## 2026-12-28 · Review verdicts check the latest target commit (D-102)
 
 - The Reviewer can post a Codex verdict tested with the latest target commit even when other work landed there since the pull request was last updated. The Reviewer checks both commits before and after posting.
