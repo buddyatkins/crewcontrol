@@ -1849,7 +1849,7 @@ Accepted · 2026-12-31 · owner
 
 - A worker asks with `orca orchestration ask`, ends its turn and is woken by the answer, also when parked. A stop alert for a worker with an open question means it is waiting.
 - A Blocked card says what waits, what the owner loses by leaving it, and why the team can't settle it. It still names no day on which the team goes ahead.
-- Habits become rules in the files: no clean-up in the same command as real work; one short command per reader, with its brief in a file; no `simctl` under the Xcode lock.
+- Habits become rules in the files: no clean-up in the same command as real work; one short command per reader, with its brief in a file; no `simctl` under the Xcode lock, where a try in a turn gives the picture of the running app.
 - A ticket lists what happens on failure, restart and a change of signed-in person or shared group, and the worker checks that change before review.
 - The judge reports the minutes spent on its own tries, in the queue and on the full check.
 
