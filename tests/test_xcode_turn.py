@@ -204,6 +204,8 @@ class ATurn(unittest.TestCase):
             said = self.turn("picture", number, "Page.swift", "--device", "iphone", "--variant", "Color Scheme=Dark")
             self.assertEqual(Path(said["picture"]).read_text(), text, said)
             self.assertEqual((said["commit"], said["device"]), (commit, "iphone"))
+            # What the request waited for isn't a fact about the picture, so only the answer says it.
+            said.pop("waited", None)
             self.assertEqual(json.loads(Path(said["picture"]).with_suffix(".json").read_text()), said)
         self.assertEqual(len(list((self.folder / "pictures").glob("*/*.png"))), 3)
         tool, given = json.loads(self.lines("heard")[-1])
