@@ -59,11 +59,11 @@ The full check goes by the changed files, not by the mark. So a wrong mark never
 
 - No app build, preview, simulator, browser or screenshot. No `--xcode`.
 - Prove each criterion with a test, or by calling the code or a local server.
-- If one can't be proven like that, stop and tell the coordinator which, and why.
+- If one can't be proven like that, stop and put which, and why, in your final report.
 
 ## The worker on a ticket marked yes
 
-1. **First, build the newest target branch** before you change anything: `python3 <crewcontrol>/scripts/heavy_run.py <profile> --xcode --ticket <KEY> -- <build command>`. If it's broken already, tell the coordinator.
+1. **First, build the newest target branch** before you change anything: `python3 <crewcontrol>/scripts/heavy_run.py <profile> --xcode --ticket <KEY> -- <build command>`. If it's broken already, ask the coordinator with `orca orchestration ask`.
 2. **Without the seat:** write the views, the previews and the invented data, and a list of what you want to look at. Commit.
 3. **With the seat:** `python3 <crewcontrol>/xcode_turn/turn.py start <settings file> --profile <profile> --ticket <KEY>`. It waits in line, so run it in the background. Then take a picture after each group of related edits, with `python3 <crewcontrol>/xcode_turn/turn.py picture <turn> <file> --device <device>`, and look at it. Two or three rounds. "Build once for several tries" doesn't count for pictures. Run a picture and `try` in the background too: when a simulator has to start, it first waits up to 10 minutes for other heavy work.
 4. All devices, dark mode and the largest text come once, at the end of the step.

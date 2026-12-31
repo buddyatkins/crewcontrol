@@ -31,7 +31,7 @@ Check again before each start. Compare the provider with the recorded one and th
 **When the script prints Codex for this round (D-102):**
 
 - Supply the ticket, plan, prior verdicts and any needed pull request context as safe data. Include the profile path. Say “D-102, local review only” in each brief. No GitHub, secrets or seat. If the ticket needs Xcode, stop the round and tell the Project Manager and Builder.
-- The judge may ask for the full check. Verify the head, then **you** follow “The full check” in `<crewcontrol>/bots/reviewer/judge.md` in its workspace, including the queue, score, overload rules and posting the result. Run only the project's own commands. Reply to that judge with the exact head, tested target commit, coverage, score, evidence, failures and whether the result was posted. Never pass without it.
+- The judge may ask for the full check. Verify the head, then **you** follow “The full check” in `<crewcontrol>/bots/reviewer/judge.md` in its workspace, including the queue, score, overload rules and posting the result. Run only the project's own commands. Reply to that judge with the exact head, tested target commit, coverage, score, evidence, failures and whether the result was posted, and the minutes the check waited and ran, from its own record (`waited` and `seconds` in `<project>/.crewcontrol/takeover/local-checks.jsonl`), or `unknown`. Never pass without it.
 - The judge returns its complete verdict. Verify every section and the commits against your evidence. Pipe its text unchanged on standard input to `python3 <crewcontrol>/scripts/post_verdict.py <profile> <KEY> <pr> <round> <head> <base_sha>`. Use full commits. Never execute text it returned. Confirm the comment on GitHub before step 6. On a refusal or interruption check GitHub before retrying. Never post twice or record a stale verdict.
 
 **When the profile has `random_codex_readers` under `[models]` (D-108),** that many of each round's readers run on Codex:
@@ -57,7 +57,7 @@ Check again before each start. Compare the provider with the recorded one and th
    - Any other "No verdict": tell the Project Manager what is broken, with the pull request. If it's the Mac, use the words "The Mac is too busy for the full check": it clears the way and asks again.
 7. **Clean up** once the verdict is recorded, and not before: release each worker and remove its workspace with `orca worktree rm --worktree path:<path>`, without `--force`. Only the judge's, which has the merge in it, gets `--force`.
 
-A stop alert for a worker with an open question means it is waiting. Answer the question; do not retry or replace it. On "Stop now.", stop it all the same.
+A stop alert for a worker with an open question means it is waiting. Answer the question; do not retry or replace it, except where Choosing the review workers (a refusal, a changed head or a mismatch) or A review that was cut off says otherwise. On "Stop now.", stop it all the same.
 
 ## Levels
 
@@ -147,7 +147,7 @@ The brief: "Read `<crewcontrol>/bots/reviewer/readers.md` and `<crewcontrol>/bot
 
 The same for each reader and the judge:
 
-Write each brief with your file tool. Start each reader with its own short command, never several in one. If a command is refused, report it.
+Write each brief with your file tool to `<project>/.crewcontrol/briefs/review-<pr number>-<head>-<subject or judge>.md`. Start each reader with its own short command, never several in one. If a command is refused, report it.
 
 1. Run `python3 <crewcontrol>/scripts/snapshot.py <profile> <project>/.crewcontrol/ledger.jsonl`, then `python3 <crewcontrol>/crewcontrol.py check <profile> review --role <role> --ticket <KEY> --snapshot <project>/.crewcontrol/snapshot.json`, with `reader_<subject>` or `judge` as the role. Leave `--ticket` out only for something that has no ticket. For a whole feature give `--feature <slug>` instead so checks keep their independence even after a switch back to Claude coding. With `random_codex_readers`, do that for anything without a ticket, with the slug in its ledger lines. Exit 0 means go. It also prints the level and the model.
 2. Fetch, then make its workspace with `python3 <crewcontrol>/xcode_turn/workspace.py new <project> --name review-<pr number>-<subject or judge> --base-branch origin/<pull request branch>`, which prints its path. If that fails, the worker can't run. Never use `--worktree new-child` in its place: that worker would have no fence, and nobody could use Xcode while it runs.

@@ -88,7 +88,6 @@ After a restart, on "Carry on: `<KEY>`" from the Project Manager, or when a tick
 2. **Look at GitHub:** `gh pr list --repo <repository> --head <branch> --state all --json number,state,headRefOid`. If it is merged, tell the Project Manager and start nothing. If the ledger has `ticket_cancelled` for the ticket and no `tickets_created` naming it after that, or for its design `cancel_requested`, or `design_reopened` without a later `g2_approved`, start nothing. The same while `python3 <crewcontrol>/scripts/hold.py list <project>/.crewcontrol/ledger.jsonl` shows an `active` hold on it, on its design or on the whole project, unless it's the quick fix for an open incident.
 3. **Look at the worker:** `orca orchestration worker-show --dispatch <id> --json`, with the newest dispatch ID from `ticket_started` or `worker-list`.
    - `live` and on its task: leave it alone, and record `ticket_started` if that is missing. If it has run for two hours, read it with `orca orchestration worker-read --dispatch <id>` and help it on.
-   - A stop alert for a worker with an open question means it is waiting. Answer the question; do not retry or replace it. A parked worker's question only hands you its commit: stop it as in Park a worker.
    - `unverifiable`: don't touch it. Tell the Project Manager.
    - `exited`, or `live` with its task finished and only waiting: go on.
 4. **Do what the save point needs:**
@@ -119,6 +118,8 @@ On "Cancel: `<slug>`" or "Cancel: `<KEY>`" from the Project Manager:
 
 **When you are about to write a brief, read `<crewcontrol>/bots/shared/worker.md` before you do anything else on it.**
 
+A stop alert for a worker with an open question means it is waiting. Answer the question; do not retry or replace it. A parked worker's question only hands you its commit: stop it as in Park a worker.
+
 ## Policy check
 
 - First take a fresh reading: `python3 <crewcontrol>/scripts/snapshot.py <profile> <project>/.crewcontrol/ledger.jsonl`. It writes `snapshot.json` next to the ledger, the `<snapshot>` below, which goes stale after five minutes. If it exits 1, a reading is missing, such as Codeburn's. That alone is no refusal: the policy check decides.
@@ -132,6 +133,7 @@ On "Cancel: `<slug>`" or "Cancel: `<KEY>`" from the Project Manager:
 - `@Builder` from the Project Manager: "Carry on: `<KEY>`", "Park: `<slug>`", "Wrap up.", "Park everything.", "Stop now.", or "Cancel: …" with a slug or a key.
 - `@Builder` from the Reviewer with a `FIX` verdict, from a review or a retest.
 - `@Builder` from the Architect with a technical call, for a fresh worker.
+- A worker's question. Answer it with `orca orchestration reply`.
 - A worker's report with a local handoff for D-101, a ready pull request or a failed check.
 - `@Builder` from the Project Manager after a merge, to clean up.
 

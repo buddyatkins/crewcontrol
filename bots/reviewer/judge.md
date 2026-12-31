@@ -58,7 +58,7 @@ For an app divided into sides, such as server and app, `local_checks.py` runs on
 - **Give a container you start a name of its own, and remove it yourself when you're done,** also after a stopped run: stopping the run leaves it on. Never remove one that isn't yours.
 - **Never search the whole disk or the home folder,** such as with `find /`, `find ~` or `grep -r` there. It takes several processors for minutes, and goes on after your command has ended. Search in your workspace, `<project>` or `<crewcontrol>`.
 - **Never read a running command's own output file from inside a command,** such as with `cat` or `tail -f`: that can go on for good. Use your Read tool, or wait for the notice that it's done.
-- Never put clean-up in the same command as real work.
+- Never put clean-up in the same command as real work: a refused clean-up refuses the work too. A run that shuts down the simulator it started is fine.
 
 ## A ticket with screens
 
@@ -89,7 +89,7 @@ Then report once and end your turn. Start your last message with one of these, o
 - `Verdict: PASS`, `Verdict: FIX` or `Verdict: BLOCK`
 - `No verdict: <reason>`, such as "Level too low", "New head" or "The Mac is too busy for the full check"
 
-After a verdict: the comment's link, the full head SHA and `base_sha`, and for a failed full check whether its result was posted. After "Level too low": the level it needs, and why. With either, one line outside the verdict: `Minutes spent: own tries <n>, waiting in the queue <n>, full check <n>`. Then any critical security finding in one line, without secret values. The Reviewer records the verdict and tells the others. Don't do that yourself.
+After a verdict: the comment's link, the full head SHA and `base_sha`, and for a failed full check whether its result was posted. After "Level too low": the level it needs, and why. With either, one line outside the verdict: `Minutes spent: own tries <n>, waiting in the queue <n>, full check <n>`. A number you don't know is `unknown`, never guessed. Then any critical security finding in one line, without secret values. The Reviewer records the verdict and tells the others. Don't do that yourself.
 
 ## Record
 

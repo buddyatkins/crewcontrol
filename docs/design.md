@@ -893,6 +893,7 @@ Written by the Project Manager for you.
 - Why it matters to you
 - Options A, B and C, with a recommendation. Each says what you'd get and any cost or delay.
 - What keeps moving while it waits
+- What happens if you do nothing: what waits, what you lose by leaving it, and why the team can't settle it
 
 #### Acceptance pack
 

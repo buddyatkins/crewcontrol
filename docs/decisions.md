@@ -1844,18 +1844,18 @@ Rejected: taking the model from the settings' `[devices]`, because several simul
 
 Affects: `xcode_turn/turn.py`. Extends D-081.
 
-### D-112 · Six clearer rules for waiting, cards, tickets and reviews
+### D-112 · Clearer rules for waiting, cards, tickets and reviews
 Accepted · 2026-12-31 · owner
 
 - A worker asks with `orca orchestration ask`, ends its turn and is woken by the answer, also when parked. A stop alert for a worker with an open question means it is waiting.
 - A Blocked card says what waits, what the owner loses by leaving it, and why the team can't settle it. It still names no day on which the team goes ahead.
-- Habits become rules in the files: no clean-up in the same command as real work; one short command per reader, with its brief in a file; no `simctl` under the Xcode lock, where a try in a turn gives the picture of the running app.
+- Habits become rules in the files: no clean-up in the same command as real work; one short command per reader, with its brief in a file of its own under `.crewcontrol/briefs/`; no `simctl` under the Xcode lock, where a try in a turn gives the picture of the running app.
 - A ticket lists what happens on failure, restart and a change of signed-in person or shared group, and the worker checks that change before review.
 - The judge reports the minutes spent on its own tries, in the queue and on the full check.
 
 Why: `ask` returns at once from a worker, so "then wait" was wrong. The rest was left to memory or missing.
 
-Affects: the Builder's and Reviewer's instructions, `bots/shared/worker.md`, `judge.md`, `readers.md`, `tickets.md`, `components/apple/rules.md`, the Blocked card template.
+Affects: the Builder's and Reviewer's instructions, `bots/shared/worker.md`, `judge.md`, `readers.md`, `tickets.md`, the rules of `apple`, `one-xcode` and `screens-first`, `bots/shared/screens-first.md`, the Blocked card template, design.md.
 
 ## Phase 0 test results
 

@@ -51,11 +51,11 @@ If a ticket marked no can't be proven without a screen, the ticket is wrong: sto
 
 - No app build, preview, simulator, browser or screenshot.
 - Prove each criterion with a test, or by calling the code or a local server.
-- If one can't be proven like that, stop and tell the coordinator which, and why.
+- If one can't be proven like that, stop and put which, and why, in your final report.
 
 ## The worker on a ticket marked yes
 
-1. **First, open the newest target branch** before you change anything. If it's broken already, tell the coordinator.
+1. **First, open the newest target branch** before you change anything. If it's broken already, ask the coordinator with `orca orchestration ask`.
 2. Write the page and the invented data, and a list of what you want to look at. Commit.
 3. Take a picture after each group of related edits, and look at it. Two or three rounds.
 4. All sizes and devices, dark mode and the largest text come once, at the end of the step.
