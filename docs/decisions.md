@@ -1878,7 +1878,7 @@ Merging the newest `develop` into a feature branch can make a pull request of mo
 
 - **Its own versions are looked up by name:** every version pushed to its branch, and the branch's own line (first parents) back to the branch it goes into. So a failed commit in the middle of one push still counts when it's on that line.
 - **The same commits stay out as in a smaller one:** what a merge brought in and was never pushed here, what the target branch already has, and what a force-push replaced. GitHub compares each failed version with both branches to tell.
-- **Still unknown when it can't be told:** the list of pushes isn't whole or the branch was renamed, an answer is missing, checks went unread, the head changed meanwhile, or the own line is too long to follow (ten rounds of up to 100 commits).
+- **Still unknown when it can't be told:** the list of pushes isn't whole or the branch was renamed, an answer is missing, checks went unread, the head changed meanwhile, a version older than the newest 100 commits failed and the branch of a closed pull request has moved on or is gone, or the own line is too long to follow (ten rounds of up to 100 commits).
 - **Few requests:** usually two more, one for the pushes and one for the end of the line. Another for every 50 pushed versions, every further stretch of the line and every 50 failed versions that aren't among the newest 100 commits.
 - **Up to 250 commits nothing changes.**
 

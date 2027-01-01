@@ -1221,16 +1221,18 @@ class Reading(unittest.TestCase):
         self.assertEqual((found["checks"], found["failed_versions"]), ("failing", 1))
 
     # A pull request on GitHub: commits "c0", "c1", ... with the newest last, in pages of 100.
-    def history(self, count, failing=(), merged=(), pushes=None, unread=(), cancelled=(), total=None, spoil=None):
+    def history(self, count, failing=(), merged=(), pushes=None, unread=(), cancelled=(), total=None, spoil=None,
+                branch="open"):
         """(checks, failed versions, how many pages, how many lists of pushes). merged: commits another branch brought
         in. pushes: (before, after) by number, None for nothing; as a rule each own commit was pushed by itself.
         From 1000 on, commits are the target branch's own, the newest first. From 2000 on, a force-push replaced them.
+        branch: the newest commit of its branch today, if it moved on after closing, or None once it's deleted.
         spoil(kind, answer) changes one of GitHub's answers, or raises."""
         def sha(number):
             return "0" * 40 if number is None else f"{number + 1:040x}"
 
         own, asked = [n for n in range(count) if n not in merged], []
-        self.asked = asked
+        self.asked, tip = asked, count - 1 if branch == "open" else branch
 
         def commit(number):
             line = own if number in own else sorted(merged)
@@ -1260,12 +1262,19 @@ class Reading(unittest.TestCase):
                 return {"history": {"nodes": [commit(n)["commit"] for n in [*known, *range(max(1000, newest), 1200)][:100]]}}
 
             pr, found = {"headRefOid": sha(count - 1)}, {}
-            for branch, inside in re.findall(r"(baseRef|headRef)\{(.*?\})\}", query):
-                there = (lambda n: 1000 <= n < 2000) if branch == "baseRef" else (lambda n: n < 2000)
-                pr[branch] = {alias: {"aheadBy": 0 if there(number(name)) else 1}
-                              for alias, name in re.findall(r'(c\d+):compare\(headRef:"(\w{40})"\)', inside)}
+            for side, inside in re.findall(r"(baseRef|headRef)\{(.*?\})\}", query):
+                if side == "headRef" and tip is None:
+                    pr[side] = None
+                    continue
+                there = (lambda n: 1000 <= n < 2000) if side == "baseRef" else \
+                    (lambda n: n >= 1000) if tip >= 2000 else (lambda n: n < 2000)
+                pr[side] = {alias: {"aheadBy": 0 if there(number(name)) else 1}
+                            for alias, name in re.findall(r'(c\d+):compare\(headRef:"(\w{40})"\)', inside)}
+                if "target{oid}" in inside:
+                    pr[side]["target"] = {"oid": sha(1000 if side == "baseRef" else tip)}
             for alias, name in re.findall(r'(\w+):object\(oid:"(\w{40})"\)', query):
-                found[alias] = history(number(name)) if alias == "line" else commit(number(name))["commit"]
+                found[alias] = None if name == sha(None) else history(number(name)) if alias == "line" \
+                    else commit(number(name))["commit"]
             return {"pullRequest": pr, **found}
 
         def answer(command, name):
@@ -1361,6 +1370,25 @@ class Reading(unittest.TestCase):
         pushes = [(None, 2000), (2000, 2001), (2001, 426)]
         self.assertEqual(self.history(427, merged=range(426), failing=(2000, 426), pushes=pushes)[1], 1)
         self.assertEqual(self.history(427, merged=range(426), unread=(2000,), pushes=pushes)[1], 0)
+
+    def test_a_closed_large_one_whose_branch_moved_on(self):
+        pushed = [*zip([None, *range(299)], range(300))]
+        self.assertEqual(self.history(300, failing=(5, 50), pushes=pushed)[1], 2)
+        # A force-push after closing. The branch of today doesn't hold the failed versions, but they did fail.
+        moved = dict(pushes=[*pushed, (299, 2000)], branch=2000)
+        self.assertIsNone(self.history(300, failing=(5, 50), **moved)[1])
+        self.assertIsNone(self.history(300, failing=(5, 50, 299), **moved)[1])
+        self.assertEqual(self.history(300, failing=(250, 299), **moved)[1], 2)      # both are in GitHub's list
+        self.assertEqual(self.history(300, **moved)[1], 0)
+
+    def test_a_closed_large_one_whose_branch_was_deleted(self):
+        pushed = [*zip([None, *range(299)], range(300))]
+        gone = dict(pushes=[*pushed, (299, None)], branch=None)
+        self.assertEqual(self.history(300, **gone)[1], 0)
+        self.assertEqual(self.history(300, failing=(250, 299), **gone)[1], 2)
+        self.assertIsNone(self.history(300, failing=(5, 299), **gone)[1])       # nothing left to compare it with
+        self.assertIsNone(self.history(300, unread=(299,), **gone)[1])
+        self.assertIsNone(self.history(300, pushes=[*pushed[1:], (299, None)], branch=None)[1])     # not the whole list
 
     def test_many_pushes_are_looked_up_fifty_at_a_time(self):
         found = self.history(400, merged=range(1, 399), failing=range(0, 220),

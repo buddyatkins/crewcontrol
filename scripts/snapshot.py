@@ -353,7 +353,7 @@ def pushed_versions(repository, node):
     if node["headRefOid"] not in versions or not all(push["before"] in versions | {nothing} for push in pushes) \
             or not opened or not any(when and when <= opened for when in made):
         raise SourceError(f"GitHub doesn't list every push to pull request #{node['number']}")
-    return versions
+    return versions - {nothing}         # the branch was deleted, which is no version
 
 
 def own_line(commits, head):
@@ -370,7 +370,7 @@ def look_up(repository, node, fields, *compared):
     """More about a pull request whose commits aren't all listed: its own part of the answer, and the repository's.
     compared: (a branch of it, commits to compare with that branch)."""
     owner, name = owner_and_name(repository)
-    compare = " ".join("%s{%s}" % (branch, " ".join(f'c{i}:compare(headRef:"{sha}"){{aheadBy}}'
+    compare = " ".join("%s{target{oid} %s}" % (branch, " ".join(f'c{i}:compare(headRef:"{sha}"){{aheadBy}}'
                                                     for i, sha in enumerate(shas))) for branch, shas in compared if shas)
     answer = graphql("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
                      f"pullRequest(number:{node['number']}){{headRefOid {compare}}} {fields}}}}}", owner=owner, name=name)
@@ -422,6 +422,8 @@ def doubtful_in_large(repository, node):
     # As in a shorter list: not what a force-push replaced, nor what the other branch has already.
     for batch in in_batches(doubtful.keys() - newest.keys()):
         found, _ = look_up(repository, node, "", ("baseRef", batch), ("headRef", batch))
+        if found["headRef"]["target"]["oid"] != head:       # pushed to after it was closed: it says nothing about then
+            raise SourceError(f"The branch of pull request #{node['number']} has moved on")
         for i, sha in enumerate(batch):
             if found["headRef"][f"c{i}"]["aheadBy"] or not found["baseRef"][f"c{i}"]["aheadBy"]:
                 del doubtful[sha]
