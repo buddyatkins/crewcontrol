@@ -13,7 +13,8 @@ bot and 1 when there's nothing to do. Orca continues interrupted chats itself
 after a restart, so only what was already stuck at the same save point at least
 5 minutes ago counts, and it starts again when the checks were interrupted, the
 crew's state changed or the worker's did. For the same save point it wakes again
-after 20, 40 and then every 80 minutes. Work on hold (hold.py) isn't stuck; a hold that
+after 20, 40 and then every 80 minutes. A ticket that could start now, with a
+place free for it, is stuck once it was seen like that for stall_minutes. Work on hold (hold.py) isn't stuck; a hold that
 is past its time wakes whoever set it. It remembers what it saw in
 roll-call-<bot>.json next to the ledger. A mistake in the profile wakes the
 Project Manager, unless the crew is stopped or the project paused.
@@ -357,8 +358,11 @@ def at_work(workers):
 class RollCall:
     """Works out one row for each idea and ticket. Pure."""
 
-    def __init__(self, events, github, workers, profile, now):
+    def __init__(self, events, github, workers, profile, now, room=None, free=None):
+        """room: gives (the policy's snapshot, snapshot.read_dependencies' answer), or None when nobody can tell.
+        free: ticket row id -> since when a place has been free for it."""
         self.events, self.github, self.workers, self.profile, self.now = events, github, workers, profile, now
+        self.room, self.free = room, free or {}
         self.branches = profile.branches
         self.ideas, self.board = replay(events, self.branches.production)
         self.times, latest = [], None
@@ -453,7 +457,7 @@ class RollCall:
         return {"idea": idea.slug, "title": idea.title, "ticket": None, "step": step, "holder": holder,
                 "chaser": chaser, "since": since, "last": max(activity, default=None), "restart": restart,
                 "pr": None, "head": None, "worker": None, "wait": None, "running": False, "asked": None,
-                "hold": None, "at_work": False, "going": False,      # going: already on its way to the users
+                "hold": None, "at_work": False, "going": False, "free_since": None,      # going: already on its way to the users
                 "patience": timedelta(minutes=self.profile.stall_minutes),
                 "nudges": self.nudges(step, lines, more.get("ticket"), idea.resumed)} | more
 
@@ -1073,6 +1077,7 @@ class RollCall:
         busy = next((r for r in tickets if r["wait"] is None and (r["step"] != "not_started" or r["ticket"] in quick)),
                     None)
         with_owner = {}     # idea -> its ticket that waits for the owner or is on hold; later ones may need it
+        unstarted = []      # those with nothing against them but their turn
         for row in tickets:
             if row["ticket"] in quick:
                 continue
@@ -1083,6 +1088,7 @@ class RollCall:
             first = with_owner.get(row["idea"])
             held = first and next((h for h in self.holds if h.id == first["hold"]), None)
             began, why = (held.start, "is on hold") if held else (first and first["asked"], "waits for the owner")
+            unstarted.append(row)
             if busy:
                 row["wait"] = f"its turn comes after {busy['ticket']}"
             elif first and began and self.now - began < OWNER_FOR:
@@ -1091,6 +1097,51 @@ class RollCall:
                 row["restart"] = f"{first['ticket']} has {'been on hold' if held else 'waited for the owner'} for over a day. If this one doesn't need " \
                                  f"it: {row['restart'][0].lower()}{row['restart'][1:]}"
             busy = busy or (None if row["wait"] else row)
+        self.free_places(unstarted, rows)
+
+    def free_places(self, unstarted, rows):
+        """A ticket that could start now doesn't wait its turn while the limits leave a place free. Only what is
+        known counts: its plan says what it depends on, all of that is merged, and the policy allows the start."""
+        if self.room is None or self.state != "working" or not unstarted:
+            return
+        marks = ledger.marks(self.events)
+        screens = sum(marks.get(r["ticket"]) == "yes" and r["step"] not in (*ledger.CLOSED, "not_started")
+                      for r in rows if r["ticket"])
+        unstarted = [r for r in unstarted if not self.board.tickets[r["ticket"]]["setup"]]
+        # Screens first: at most two screen tickets open, and one place stays free for the next (screens-first.md).
+        reserve = screens < 2 and any(marks.get(r["ticket"]) == "yes" for r in unstarted)
+        unstarted.sort(key=lambda r: marks.get(r["ticket"]) != "yes")
+        status, after = self.room() if unstarted else (None, None)
+        if status is None:
+            return
+        taken = 0
+        for row in unstarted:
+            key, mark = row["ticket"], marks.get(row["ticket"])
+            needs = after.get((row["idea"], key))
+            if needs is None or any(self.board.tickets.get(k, {}).get("state") != "merged" for k in needs) \
+                    or marks and mark is None:
+                continue
+            # Nothing says for sure that two screen tickets are for different screens, so one at a time is reported.
+            if mark == "yes" and screens:
+                continue
+            limits = self.profile
+            if reserve and mark != "yes":
+                limits = replace(limits, max_builders=max(1, limits.max_builders - 1),
+                                 max_open_prs=max(1, limits.max_open_prs - 1))
+            now_open = status if status.builders_without_pr is None else \
+                replace(status, builders_without_pr=status.builders_without_pr + taken)
+            if not cc.evaluate(limits, now_open, cc.StartRequest("build", ticket=key), self.now).eligible:
+                continue
+            taken += 1
+            screens += mark == "yes"
+            if row["wait"] is None:     # its turn has come anyway
+                continue
+            row["free_since"] = self.free.get(f"{row['idea']}/{key}", self.now)
+            since = max([row["free_since"], *(self.time(i) for i, e in enumerate(self.events)
+                         if e["event"] == "nudged" and e.get("ticket") == key and self.time(i))])
+            if self.now - since >= row["patience"]:
+                row.update(wait=None, since=since, last=since, restart="A place is free for it and everything it "
+                           "depends on is merged. Send it to the Builder now, beside the others")
 
     def judge(self, row):
         closed = row["step"] in (*ledger.CLOSED, *CLOSED_IDEA)
@@ -1122,14 +1173,21 @@ class RollCall:
         row["save_point"] = f"{row['step']} {row['head'] or '-'} {row['last'].isoformat() if row['last'] else '-'}"
 
 
-def roll_call(events, github, workers, profile, now, seen=None):
+def roll_call(events, github, workers, profile, now, seen=None, room=None):
     """One row for each idea and ticket, finished ones too. Pure.
 
     github: snapshot.read_github's answer plus "merged", or None. workers: from
-    workers_here, or None. seen: what remember() returned at the last look. A row
+    workers_here, or None. seen: what remember() returned at the last look. room: see
+    RollCall; without it no ticket is said to have a free place. A row
     is `flagged` when it's stalled now and was stalled at the same save point then,
     unless its bot was woken for that lately."""
-    rows = RollCall(events, github, workers, profile, now).rows()
+    free = {}
+    if uninterrupted(seen, now, crew_changes(events)):
+        for name, entry in entries(seen, "free").items():
+            first = reader.moment(entry.get("first"))
+            if first and first <= now:
+                free[name] = first
+    rows = RollCall(events, github, workers, profile, now, room, free).rows()
     earlier = still_fresh(seen, now, crew_changes(events))
     for row in rows:
         first = earlier.get(row["id"]) if row["stalled"] else None
@@ -1183,6 +1241,7 @@ def remember(rows, seen, now, crew=0, woke=()):
     """What to keep for the next look. woke: the ids of the rows a bot is woken for now."""
     earlier, stalled, woken = still_fresh(seen, now, crew), {}, {}
     before = entries(seen, "woken") if uninterrupted(seen, now, crew) else {}
+    free = {row["id"]: {"first": row["free_since"].isoformat()} for row in rows if row.get("free_since")}
     for row in rows:
         if not row["stalled"]:
             continue
@@ -1197,7 +1256,7 @@ def remember(rows, seen, now, crew=0, woke=()):
         elif same:
             woken[row["id"]] = last
     return (seen if isinstance(seen, dict) else {}) | {"checked": now.isoformat(), "crew": crew, "stalled": stalled,
-                                                       "woken": woken}
+                                                       "woken": woken, "free": free}
 
 
 # ---------------------------------------------------------------- saying it
@@ -1280,6 +1339,17 @@ def broken_settings(args, error):
     return 0 if wake else 1
 
 
+def room_for(bot, profile, path, now):
+    """What a free place is judged by, read only when a ticket waits its turn. Tickets are the Project Manager's."""
+    def read():
+        try:
+            status = cc.parse_snapshot(reader.collect(profile, path, now))
+            return status, reader.read_dependencies(path.parent.parent)
+        except (cc.PolicyError, reader.SourceError, OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None, None       # unknown, so nothing is said to be ready
+    return read if bot == PM else None
+
+
 def load_seen(path):
     try:
         seen = json.loads(path.read_text(encoding="utf-8"))
@@ -1334,7 +1404,7 @@ def stalled(args, profile, path, now):
     if problems:
         print("Can't tell what is stuck: " + "; ".join(problems))
         return 1
-    rows = roll_call(events, github, workers, profile, now, seen)
+    rows = roll_call(events, github, workers, profile, now, seen, room_for(args.bot, profile, path, now))
     if state == "wrapping_up":
         active = [row["id"] for row in rows if row["active"]]
         print(f"Still finishing: {', '.join(active)}" if active else
@@ -1352,7 +1422,8 @@ def listing(args, profile, path, now):
         profile = replace(profile, paused=True)     # nothing starts until it's put right
     github, workers, problems = read_all(profile, path.parent.parent)
     rows = roll_call(events, github, workers, profile, now,
-                     load_seen(memory_of(path, args.bot)) if args.bot else None)
+                     load_seen(memory_of(path, args.bot)) if args.bot else None,
+                     room_for(args.bot, profile, path, now))
     state = "stopped" if profile.paused else reader.crew_state(events)
     left = [row for row in rows if not row["finished"] and args.bot in (None, row["chaser"])]
     closed = [row for row in rows if row["finished"] and not row["ticket"]]

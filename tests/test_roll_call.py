@@ -676,6 +676,104 @@ class NotAStall(Case):
         self.assertFalse(self.idea(APPROVED, profile=paused)["stalled"])
 
 
+class FreePlaces(Case):
+    """D-113. A ticket doesn't wait its turn while a builder place is free for it."""
+    EVENTS = [PLANNED[0], PLANNED[1], event("tickets_created", 280, tickets=["T-1", "T-2", "T-3"]), PLANNED[3], STARTED[-1]]
+    AFTER = {("dark", "T-1"): (), ("dark", "T-2"): (), ("dark", "T-3"): ("T-2",)}
+    profile = profile(**LIVE, limits=BASE["limits"] | {"max_builders": 3, "max_open_prs": 4})
+
+    def room(self, builders=1, after=None, known=True):
+        tickets = {f"T-{n}": cc.Ticket(0, 0, False, design="dark") for n in (1, 2, 3)}
+        status = cc.Snapshot(NOW, None, {"claude": 1, "codex": 1}, builders, 0, tickets, crew_state="working",
+                             plan_usage_read_at={"claude": NOW, "codex": NOW})
+        return lambda: (status, self.AFTER if after is None else after) if known else (None, None)
+
+    def look(self, events=None, room=None, minutes=30, free=True, **fields):
+        """Rows at a look, when T-2 was first seen with a free place `minutes` ago."""
+        events = self.EVENTS if events is None else events
+        seen = {"checked": at(5), "crew": 0, "free": {"dark/T-2": {"first": at(minutes)}}} if free else None
+        rows = roll_call.roll_call(events, github(), [worker()], fields.get("profile", self.profile), NOW, seen,
+                                   room or self.room())
+        return {row["ticket"]: row for row in rows if row["ticket"]}
+
+    def test_a_free_place_and_a_ready_ticket(self):
+        rows = self.look()
+        self.assertStuck(rows["T-2"], "not_started", PM)
+        self.assertIn("A place is free", rows["T-2"]["restart"])
+        self.assertIn("after T-1", rows["T-3"]["wait"])
+
+    def test_a_place_free_for_a_few_minutes_is_no_alarm(self):
+        for rows in (self.look(minutes=5), self.look(free=False)):
+            self.assertFalse(rows["T-2"]["stalled"])
+            self.assertIn("after T-1", rows["T-2"]["wait"])
+            self.assertIsNotNone(rows["T-2"]["free_since"])
+
+    def test_a_nudge_waits_again(self):
+        events = [*self.EVENTS, event("nudged", 5, ticket="T-2", step="not_started")]
+        self.assertFalse(self.look(events)["T-2"]["stalled"])
+
+    def test_other_work_does_not_start_the_wait_again(self):
+        events = [*self.EVENTS, event("review_requested", 1, ticket="T-1", pr=7, head=A, round=1)]
+        self.assertTrue(self.look(events)["T-2"]["stalled"])
+
+    def assertWaits(self, rows, key="T-2"):
+        self.assertFalse(rows[key]["stalled"])
+        self.assertIsNone(rows[key]["free_since"])
+        self.assertIn("after T-1", rows[key]["wait"])
+
+    def test_no_place(self):
+        self.assertWaits(self.look(room=self.room(builders=self.profile.max_builders)))
+
+    def test_a_dependency_that_is_not_merged(self):
+        self.assertWaits(self.look(room=self.room(after=self.AFTER | {("dark", "T-2"): ("T-1",)})))
+
+    def test_unknown(self):
+        for room in (self.room(known=False), self.room(after={}), self.room(after={("dark", "T-2"): ("T-99",)})):
+            self.assertWaits(self.look(room=room))
+
+    def test_on_hold(self):
+        held = event("hold_started", 60, hold="h1", tickets=["T-2"], reason="New sign-in", until=at(-60), by=PM)
+        row = self.look([*self.EVENTS, held])["T-2"]
+        self.assertFalse(row["stalled"])
+        self.assertIn("on hold", row["wait"])
+
+    def marked(self, **marks):
+        return [*self.EVENTS, *(event("ticket_marked", 250, ticket=key.replace("_", "-"), screen=mark, by="architect")
+                                for key, mark in marks.items())]
+
+    def test_the_screen_rule(self):
+        self.assertWaits(self.look(self.marked(T_1="yes", T_2="yes", T_3="no")))
+        self.assertTrue(self.look(self.marked(T_1="no", T_2="yes", T_3="no"))["T-2"]["stalled"])
+        self.assertWaits(self.look(self.marked(T_1="no")))          # unmarked, where the app marks its tickets
+
+    def test_a_place_is_kept_for_a_screen_ticket(self):
+        events = self.marked(T_1="no", T_2="no", T_3="yes")
+        self.assertWaits(self.look(events, self.room(builders=self.profile.max_builders - 1)))
+        self.assertTrue(self.look(self.marked(T_1="no", T_2="no", T_3="no"),
+                                  self.room(builders=self.profile.max_builders - 1))["T-2"]["stalled"])
+
+    def test_as_many_as_there_are_places(self):
+        after = dict.fromkeys(self.AFTER, ())
+        one = self.room(builders=self.profile.max_builders - 1, after=after)
+        rows = self.look(room=one)
+        self.assertTrue(rows["T-2"]["stalled"])
+        self.assertIsNone(rows["T-3"]["free_since"])
+
+    def test_the_first_look_is_remembered(self):
+        rows = self.look(free=False)
+        kept = roll_call.remember(list(rows.values()), None, NOW)
+        self.assertEqual(kept["free"]["dark/T-2"], {"first": NOW.isoformat()})
+
+    def test_the_plan_says_what_a_ticket_depends_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "plans").mkdir()
+            rows = "".join(f"| T-{n} | Work | {cell} |\n" for n, cell in
+                           enumerate(("—", "T-1", "T-1, T-2", "Settings page", "", "T-1 (the API only)"), 1))
+            (Path(folder) / "plans" / "dark.md").write_text(f"## Tickets\n| Key | Title | Depends on |\n|---|---|---|\n{rows}")
+            self.assertEqual(snapshot.read_dependencies(folder),
+                             {("dark", "T-1"): (), ("dark", "T-2"): ("T-1",), ("dark", "T-3"): ("T-1", "T-2")})
+
+
 class Nudges(Case):
     def nudge(self, minutes, step="waiting_review", ticket="T-1"):
         return event("nudged", minutes, ticket=ticket, step=step, to="Reviewer")

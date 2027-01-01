@@ -647,7 +647,7 @@ Every handoff is a save point (D-044). If everything stops, the records on disk 
 
 | Step | Meaning | Who has it | What restarts it |
 |---|---|---|---|
-| `not_started` | The ticket exists | Project Manager | Sending it to the Builder when its turn comes |
+| `not_started` | The ticket exists | Project Manager | Sending it to the Builder when its turn comes, or when a builder place is free for it |
 | `building` | A worker started; no open pull request yet | Builder | Continuing or restarting the worker |
 | `waiting_review` | Pull request open; nobody has started reviewing this version, or a retest was asked for | Reviewer | Asking the Reviewer again |
 | `in_review` | The review started; no verdict yet | Reviewer | Asking for the review again, from its beginning |
@@ -687,7 +687,7 @@ A ticket that isn't finished keeps its own line, even when its idea is already o
 `scripts/roll_call.py` prints one line for each unfinished idea and ticket: its last save point, who has it, since when, and what restarts it. It only reads, and uses no AI. Two automations run it every 10 minutes, one for the Product Owner and one for the Project Manager. Each wakes its bot only when that bot has something to chase.
 
 - **When it's a stall.** Nothing has happened for `stall_minutes` (default 20). Designing and planning get 45 minutes and a review 60, because they take longer.
-- **When it isn't.** A card is waiting for you, even if it's for a ticket this one depends on; you're changing the idea, and its new plan isn't approved yet; you answered "Wait" on a quick fix less than 2 hours ago; an approved release is held up by a serious incident; a worker is running (for up to 2 hours), the ticket or feature is waiting its turn, or the crew isn't working.
+- **When it isn't.** A card is waiting for you, even if it's for a ticket this one depends on; you're changing the idea, and its new plan isn't approved yet; you answered "Wait" on a quick fix less than 2 hours ago; an approved release is held up by a serious incident; a worker is running (for up to 2 hours), the ticket or feature is waiting its turn, or the crew isn't working. A ticket waiting its turn is still reported once a builder place has been free for it for `stall_minutes`, when its plan shows that everything it depends on is merged (D-113).
 - **On hold.** Work that has to wait on purpose is recorded with `scripts/hold.py`: tickets, a feature or the whole project, with a reason and a time to look again (D-088). It isn't a stall, and its time on hold doesn't count. Crew view shows it as paused. Past its time, the roll call wakes whoever set it, and two hours later it covers nothing. It never covers an incident or its quick fix, a question for you, or a release that's going live.
 - **A mistake in the settings.** If a profile can't be read, nothing of that project starts, and the roll call wakes the Project Manager to correct it.
 - **Look twice.** After a restart, Orca itself continues the chats that were interrupted. So a stall counts only when it was already seen at the same save point at least 5 minutes earlier. The first look starts again if the checks were interrupted for more than 15 minutes, or if the worker or the crew changed state. Otherwise two workers could end up in one worktree.

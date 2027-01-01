@@ -10,7 +10,7 @@ Messages to the Architect go to the idea's own chat (see Handoffs in your soul).
 
 | Stuck at | What to do |
 |---|---|
-| `not_started` | Start it as usual, if its turn has come and the policy allows. |
+| `not_started` | Start it as usual, if its turn has come and the policy allows. If the line says a place is free, start it now, beside the others. |
 | `building`, `fixing`, `rebuilding` | `@Builder` (`@Release` for a set-up ticket) "Carry on: `<KEY>`", with the step, and the pull request and verdict links if any. An idea shows `building` too: follow its line. |
 | `waiting_review`, `in_review` | If the line says the Builder or Release has it, or its checks run on GitHub and aren't passing: `@Builder` or `@Release`, as above. Checks on this Mac that are missing or pending are the Reviewer's to run. Then, and otherwise, the same request the Reviewer got before, a retest included, with `--chat new` and the same round. For `in_review`, add "Start again from the beginning." If nobody asked for a review yet, record `review_requested` first. First look at `orca bot chats --bot Reviewer --json`: if the chat reviewing it was active in the last 5 minutes, leave it. |
 | `with_architect` | `@Architect` "Carry on: `<KEY>`", with the ticket and verdict links. If the line says it failed again after the call, send a Blocked card instead. |

@@ -495,6 +495,43 @@ def read_ledger(path):
     raise SourceError(f"Line {bad} of the ledger can't be read")
 
 
+RULE = re.compile(r"\s*\|[\s|:-]*-[\s|:-]*")         # the line under a table's header
+# A "Depends on" cell that says all of it: nothing, or keys and no other words.
+CLEAR = re.compile(rf"[\s`*]*(?:—|–|-|none|{KEY}(?:[\s`*]*(?:,|and|&|\+)[\s`*]*{KEY})*)[\s`*.]*", re.IGNORECASE)
+
+
+def ticket_table(text):
+    """The rows of a plan's "## Tickets" table, in order. Another table in that part, without titles, only tells about them."""
+    rows, columns, inside, lines = [], None, False, text.splitlines()
+    for line, below in zip(lines, [*lines[1:], ""]):
+        if line.startswith("## "):
+            inside = line.strip().lower() == "## tickets"
+        elif inside and line.lstrip().startswith("|"):
+            cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+            if columns is None or RULE.fullmatch(below):
+                columns = [cell.lower() for cell in cells]
+                continue
+            row = dict(zip(columns, cells))
+            key = re.search(rf"\b{KEY}\b", cells[0])
+            if key and "title" in columns and not any(known["key"] == key.group() for known in rows):
+                title = row.get("title", "").replace("`", "").strip("* ")
+                after = row.get("depends on", "")
+                rows.append({"key": key.group(), "title": "" if title.startswith("<") else title,
+                             "after": re.findall(rf"\b{KEY}\b", after), "clear": bool(CLEAR.fullmatch(after))})
+    return rows
+
+
+def read_dependencies(project):
+    """(design, ticket) -> the tickets it depends on, as its plan says. Left out when the plan doesn't say for sure."""
+    found = {}
+    for path in sorted((Path(project) / "plans").glob("*.md")):
+        if not path.stem.endswith("-brief"):
+            for row in ticket_table(path.read_text(encoding="utf-8", errors="replace")):
+                if row["clear"]:
+                    found[path.stem, row["key"]] = tuple(row["after"])
+    return found
+
+
 def read_plans(project):
     """Ticket key -> design, from the ticket tables, and the slugs of every design."""
     tickets, slugs = {}, set()

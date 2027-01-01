@@ -1857,6 +1857,19 @@ Why: `ask` returns at once from a worker, so "then wait" was wrong. The rest was
 
 Affects: the Builder's and Reviewer's instructions, `bots/shared/worker.md`, `judge.md`, `readers.md`, `tickets.md`, the rules of `apple`, `one-xcode` and `screens-first`, `bots/shared/screens-first.md`, the Blocked card template, design.md.
 
+### D-113 · The roll call reports a free builder place
+Accepted · 2027-01-01 · owner
+
+- A ticket that waits its turn is reported to the Project Manager as stuck once it could have started for `stall_minutes`: its plan's "Depends on" names only merged tickets or nothing, the crew works, it isn't held or with the owner, and the policy allows the start within `max_builders` and `max_open_prs`.
+- The screen rules count: a screen ticket only while no other is open, and one place kept for a screen ticket that has to start. Where the ledger has marks, an unmarked ticket isn't reported.
+- Anything unknown, such as a "Depends on" cell with other words, means no report. The ticket keeps its old wait text.
+
+Why: one busy ticket made every other one wait its turn, so places stood empty for hours.
+
+Rejected: a dependency field in the ledger, because the plans already say it. Reporting a second screen ticket, because the mark's words don't say for sure that the screen is a different one. The staging slot needs no check: it holds up merges, not starts.
+
+Affects: `scripts/roll_call.py`, `scripts/snapshot.py` (which now reads the plan's ticket table for crew view too), the Project Manager's roll-call file, design.md.
+
 ## Phase 0 test results
 
 | Test | Question | Result | Date |
