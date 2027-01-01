@@ -1823,7 +1823,7 @@ Accepted · 2026-12-29 · lead agent
 A pull request with more than 100 commits had an unknown number of failed versions for good, so nothing could start on its ticket. Now all its commits are read, page by page. The limits stay as they are.
 
 - **Reading up to 100 commits takes no extra request.** Beyond that it's one for every further 100.
-- **Unknown beats too low.** The count is unknown when a page can't be read, the pull request changed meanwhile, commits are missing, or a commit has more checks than were read and none that failed. GitHub lists at most 250 commits and doesn't say that it stopped. Only its total shows it, so beyond 250 the count stays unknown.
+- **Unknown beats too low.** The count is unknown when a page can't be read, the pull request changed meanwhile, commits are missing, or a commit has more checks than were read and none that failed. GitHub lists at most 250 commits and doesn't say that it stopped. Only its total shows it, so beyond 250 the count stays unknown (changed by D-114).
 - **A version of another pull request doesn't count here,** whatever the size. GitHub's list also holds what other branches brought in by a merge, and a check belongs to a commit, not to a pull request. A failed commit is left out only if it's off the branch's own line (first parents) and GitHub's list of pushes shows that it was never the newest of this branch. That list has to be whole, back to before the pull request was opened. Otherwise the count is unknown. It's one more request for every 100 pushes, made only when a commit off that line failed or has unread checks.
 - **What this no longer counts:** a failed version of the same ticket on another branch, once that branch is merged in, if that branch has no pull request that is read (open, or among the 50 closed ones changed last). Before, it counted here from the merge on.
 
@@ -1870,6 +1870,23 @@ Why: one busy ticket made every other one wait its turn, so places stood empty f
 Rejected: a dependency field in the ledger, because the plans already say it. Reporting a second screen ticket, because the mark's words don't say for sure that the screen is a different one. The staging slot needs no check: it holds up merges, not starts.
 
 Affects: `scripts/roll_call.py`, `scripts/snapshot.py` (which now reads the plan's ticket table for crew view too), the Project Manager's roll-call file, design.md.
+
+### D-114 · Failed versions are counted beyond 250 commits too
+Accepted · 2027-01-01 · owner
+
+Merging the newest `develop` into a feature branch can make a pull request of more than 250 commits. GitHub doesn't list them all, so its failed versions stayed unknown and nothing could start on its ticket (D-110). Now they are counted without that list. The limits, and what counts as an attempt, stay as they are.
+
+- **Its own versions are looked up by name:** every version pushed to its branch, and the branch's own line (first parents) back to the branch it goes into. So a failed commit in the middle of one push still counts when it's on that line.
+- **The same commits stay out as in a smaller one:** what a merge brought in and was never pushed here, what the target branch already has, and what a force-push replaced. GitHub compares each failed version with both branches to tell.
+- **Still unknown when it can't be told:** the list of pushes isn't whole or the branch was renamed, an answer is missing, checks went unread, the head changed meanwhile, or the own line is too long to follow (ten rounds of up to 100 commits).
+- **Few requests:** usually two more, one for the pushes and one for the end of the line. Another for every 50 pushed versions, every further stretch of the line and every 50 failed versions that aren't among the newest 100 commits.
+- **Up to 250 commits nothing changes.**
+
+Why: the merge is ordinary work, and it stopped the ticket for good.
+
+Rejected: reading the whole list through GitHub's comparison of two branches, because that is a request for every 100 commits at each reading, nearly all of them other people's. Going by the pushes alone, because a failed version of a branch this one was built on would then count below 250 commits and not above.
+
+Affects: `scripts/snapshot.py`, snapshot.md. Extends D-110.
 
 ## Phase 0 test results
 

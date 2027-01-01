@@ -2,6 +2,16 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2027-01-01 · Failed checks are counted however large the change (D-114)
+
+- A change with more than 250 commits no longer blocks every start on its ticket, for example after the newest `develop` was merged into a feature. The versions of its own branch are looked up one by one, because GitHub doesn't list them all. The limit on tries stays the same.
+- **Do this:** run `./crew-view` again if the page is open.
+
+## 2027-01-01 · A free builder place is noticed (D-113)
+
+- A ticket that could have started, while a builder place stood empty, is now reported to the Project Manager, who starts it beside the others. Before, one busy ticket could make all the others wait. Tickets that depend on unfinished work, are on hold or wait for you aren't reported.
+- **Do this:** run `./setup --yes`, because the instructions of the Project Manager changed. Run `./crew-view` again if the page is open.
+
 ## 2026-12-31 · Clearer rules for waiting, cards and tickets (D-112)
 
 - A worker that asks now ends its turn and is woken by the answer, and the coordinator answers instead of replacing it. A Blocked card says what you lose by leaving it, and why the team can't settle it. Tickets say what happens when something fails or the signed-in person changes, and the judge reports the minutes it spent.

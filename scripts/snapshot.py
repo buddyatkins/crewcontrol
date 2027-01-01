@@ -51,6 +51,8 @@ READERS = re.compile(r"review-\d+-(second|correctness|tests|maintainability|desi
 BUILDER_BOTS = (None, "Builder")    # who owns a workspace a builder works in
 DETAIL_BATCH = 10           # pull requests per GitHub request
 COMMITS_LISTED = 250        # GitHub never lists more of a pull request's commits, and doesn't say that it stopped
+ASKED_AT_ONCE = 50          # commits looked up by name in one GitHub request
+LINE_ROUNDS = 10            # how often a large pull request's own line is followed for another 100 commits
 
 
 class SourceError(Exception):
@@ -236,11 +238,13 @@ LIST = """query($owner:String!,$name:String!,$staging:String!,$ref:String!,$afte
   staging:object(expression:$ref){... on Commit{oid status{context(name:"%s"){state}}}}
  }}""" % STAGING_CONTEXT
 
-COMMITS = """totalCount pageInfo{hasPreviousPage startCursor} nodes{commit{oid committedDate parents(first:1){nodes{oid}}
+COMMIT = """oid committedDate parents(first:1){nodes{oid}}
   statusCheckRollup{contexts(first:50){pageInfo{hasNextPage} nodes{__typename
    ... on StatusContext{context state description isRequired(pullRequestNumber:%d)}
    ... on CheckRun{name status conclusion startedAt isRequired(pullRequestNumber:%d)
-    checkSuite{workflowRun{event workflow{name}}}}}}}}}"""
+    checkSuite{workflowRun{event workflow{name}}}}}}}"""
+
+COMMITS = "totalCount pageInfo{hasPreviousPage startCursor} nodes{commit{%s}}" % COMMIT
 
 DETAIL = """number title body state createdAt mergeable headRefName headRefOid baseRefName isCrossRepository headRepositoryOwner{login}
  baseRef{target{oid}}
@@ -326,8 +330,6 @@ def older_commits(repository, node):
     owner, name = owner_and_name(repository)
     listed, older = node["commits"], []
     total, number = listed["totalCount"], node["number"]
-    if total > COMMITS_LISTED:
-        raise SourceError(f"GitHub doesn't list every commit of pull request #{number}")
     while listed["pageInfo"]["hasPreviousPage"]:
         page = graphql(OLDER % (number, number, number), owner=owner, name=name,
                        before=listed["pageInfo"]["startCursor"])["pullRequest"]
@@ -364,6 +366,68 @@ def own_line(commits, head):
     return line
 
 
+def look_up(repository, node, fields, *compared):
+    """More about a pull request whose commits aren't all listed: its own part of the answer, and the repository's.
+    compared: (a branch of it, commits to compare with that branch)."""
+    owner, name = owner_and_name(repository)
+    compare = " ".join("%s{%s}" % (branch, " ".join(f'c{i}:compare(headRef:"{sha}"){{aheadBy}}'
+                                                    for i, sha in enumerate(shas))) for branch, shas in compared if shas)
+    answer = graphql("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
+                     f"pullRequest(number:{node['number']}){{headRefOid {compare}}} {fields}}}}}", owner=owner, name=name)
+    if answer["pullRequest"]["headRefOid"] != node["headRefOid"]:
+        raise SourceError(f"Pull request #{node['number']} changed while it was read")
+    return answer["pullRequest"], answer
+
+
+def in_batches(shas):
+    shas = sorted(shas)
+    return [shas[i:i + ASKED_AT_ONCE] for i in range(0, len(shas), ASKED_AT_ONCE)]
+
+
+def doubtful_versions(commits):
+    """Commit -> its state, for those that failed or may have: some of their checks weren't read."""
+    return {commit["oid"]: state for commit in commits
+            if (state := check_state(commit)) == "failing" or checks_unread(commit)}
+
+
+def doubtful_in_large(repository, node):
+    """The same for a pull request with more commits than GitHub lists, for its own versions only: what was pushed to
+    its branch, and the branch's own line. Each is looked up by name (D-114)."""
+    head, fields = node["headRefOid"], COMMIT % (node["number"], node["number"])
+    newest = {commit["commit"]["oid"]: commit["commit"] for commit in node["commits"]["nodes"]}
+    if head not in newest:
+        raise SourceError(f"GitHub doesn't list the newest commit of pull request #{node['number']}")
+    known, pushed = dict(newest), pushed_versions(repository, node)
+    for batch in in_batches(pushed - known.keys()):
+        _, answer = look_up(repository, node, " ".join(
+            f'v{i}:object(oid:"{sha}"){{... on Commit{{{fields}}}}}' for i, sha in enumerate(batch)))
+        known |= {sha: answer[f"v{i}"] for i, sha in enumerate(batch)}
+        if any(known[sha]["oid"] != sha for sha in batch):
+            raise SourceError("GitHub gave an answer that couldn't be understood")
+    # The line goes on below what is known until it reaches the branch that the pull request goes into.
+    for _ in range(LINE_ROUNDS):
+        line = own_line(known.values(), head)
+        ends = {parent["oid"] for sha in line for parent in known[sha]["parents"]["nodes"]} - line
+        if not ends:
+            break           # the repository's first commit
+        end, = ends
+        if not look_up(repository, node, "", ("baseRef", [end]))[0]["baseRef"]["c0"]["aheadBy"]:
+            break
+        _, answer = look_up(repository, node, f'line:object(oid:"{end}"){{... on Commit{{'
+                                              f'history(first:100){{nodes{{{fields}}}}}}}}}')
+        known |= {commit["oid"]: commit for commit in answer["line"]["history"]["nodes"]}
+    else:
+        raise SourceError(f"The own commits of pull request #{node['number']} are too many to follow")
+    doubtful = doubtful_versions(known[sha] for sha in pushed | line)
+    # As in a shorter list: not what a force-push replaced, nor what the other branch has already.
+    for batch in in_batches(doubtful.keys() - newest.keys()):
+        found, _ = look_up(repository, node, "", ("baseRef", batch), ("headRef", batch))
+        for i, sha in enumerate(batch):
+            if found["headRef"][f"c{i}"]["aheadBy"] or not found["baseRef"][f"c{i}"]["aheadBy"]:
+                del doubtful[sha]
+    return doubtful
+
+
 def failed_versions(repository, node):
     """How many versions of a pull request failed their checks, or None when that can't be told. Never too few.
 
@@ -373,13 +437,15 @@ def failed_versions(repository, node):
     commits = [commit["commit"] for commit in node["commits"]["nodes"]]
     more = node["commits"]["pageInfo"]["hasPreviousPage"]
     try:
+        if node["commits"]["totalCount"] > COMMITS_LISTED:
+            failed = doubtful_in_large(repository, node)
+            return len(failed) if set(failed.values()) <= {"failing"} else None
         if more:
             commits = older_commits(repository, node) + commits
         if len({commit["oid"] for commit in commits}) != node["commits"]["totalCount"] \
                 or more and commits[-1]["oid"] != node["headRefOid"]:
             return None         # some are missing
-        failed = {commit["oid"]: state for commit in commits
-                  if (state := check_state(commit)) == "failing" or checks_unread(commit)}
+        failed = doubtful_versions(commits)
         if failed and failed.keys() - (line := own_line(commits, commits[-1]["oid"])):
             own = line | pushed_versions(repository, node)
             failed = {sha: state for sha, state in failed.items() if sha in own}

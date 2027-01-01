@@ -1,5 +1,6 @@
 import contextlib
 import io
+import re
 import sys
 import tempfile
 import unittest
@@ -1223,17 +1224,19 @@ class Reading(unittest.TestCase):
     def history(self, count, failing=(), merged=(), pushes=None, unread=(), cancelled=(), total=None, spoil=None):
         """(checks, failed versions, how many pages, how many lists of pushes). merged: commits another branch brought
         in. pushes: (before, after) by number, None for nothing; as a rule each own commit was pushed by itself.
+        From 1000 on, commits are the target branch's own, the newest first. From 2000 on, a force-push replaced them.
         spoil(kind, answer) changes one of GitHub's answers, or raises."""
         def sha(number):
             return "0" * 40 if number is None else f"{number + 1:040x}"
 
         own, asked = [n for n in range(count) if n not in merged], []
+        self.asked = asked
 
         def commit(number):
             line = own if number in own else sorted(merged)
-            before = line[:line.index(number)]
+            parent = number + 1 if number >= 1000 else max((n for n in line if n < number), default=1000)
             return {"commit": {"oid": sha(number), "committedDate": "2026-07-01T10:00:00Z",
-                               "parents": {"nodes": [{"oid": sha(before[-1]) if before else "f" * 40}]},
+                               "parents": {"nodes": [{"oid": sha(parent)}]},
                                "statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": number in unread}, "nodes": [
                                    {"__typename": "StatusContext", "context": "test", "isRequired": True, "description": "",
                                     "state": "FAILURE" if number in failing else "SUCCESS"},
@@ -1245,7 +1248,25 @@ class Reading(unittest.TestCase):
             start = max(0, end - 100)
             return {"headRefOid": sha(count - 1), "commits": {
                 "totalCount": total or count, "nodes": [commit(n) for n in range(start, end)],
-                "pageInfo": {"hasPreviousPage": start > 0, "startCursor": str(start)}}}
+                "pageInfo": {"hasPreviousPage": start > max(0, count - 250), "startCursor": str(start)}}}
+
+        def looked_up(query):
+            """What GitHub says about commits by name: whole, with the 100 before it, or compared with a branch."""
+            def number(name):
+                return int(name, 16) - 1
+
+            def history(newest):
+                known = [*range(min(newest, count - 1), -1, -1)] if newest < 1000 else []
+                return {"history": {"nodes": [commit(n)["commit"] for n in [*known, *range(max(1000, newest), 1200)][:100]]}}
+
+            pr, found = {"headRefOid": sha(count - 1)}, {}
+            for branch, inside in re.findall(r"(baseRef|headRef)\{(.*?\})\}", query):
+                there = (lambda n: 1000 <= n < 2000) if branch == "baseRef" else (lambda n: n < 2000)
+                pr[branch] = {alias: {"aheadBy": 0 if there(number(name)) else 1}
+                              for alias, name in re.findall(r'(c\d+):compare\(headRef:"(\w{40})"\)', inside)}
+            for alias, name in re.findall(r'(\w+):object\(oid:"(\w{40})"\)', query):
+                found[alias] = history(number(name)) if alias == "line" else commit(number(name))["commit"]
+            return {"pullRequest": pr, **found}
 
         def answer(command, name):
             if "graphql" not in command:
@@ -1255,6 +1276,9 @@ class Reading(unittest.TestCase):
                 self.assertIn("--paginate", command)        # or only the newest pushes come back
                 found = [{"before": sha(before), "after": sha(after), "timestamp": "2026-07-01T10:00:00Z"} for before, after
                          in (zip([None, *own], own) if pushes is None else pushes)]
+            elif "object(" in command[4] or "compare(" in command[4]:
+                asked.append("line" if "line:" in command[4] else "named" if "object(" in command[4] else "compared")
+                found = {"data": {"repository": looked_up(command[4])}}
             else:
                 before = [word.split("=")[1] for word in command if word.startswith("before=")]
                 asked.append("older" if before else "first")
@@ -1306,9 +1330,83 @@ class Reading(unittest.TestCase):
             answer["data"]["repository"].get("pullRequest", {}).update(headRefOid="e" * 40)
         self.assertEqual(self.history(150, failing=(3,), spoil=moved)[:2], (None, None))
 
-    def test_failed_versions_are_unknown_past_what_github_lists(self):
-        # GitHub stops at 250 and says there is nothing before them. Only the total shows it.
-        self.assertEqual(self.history(250, failing=(3,), total=251), ("passing", None, 0, 0))
+    # GitHub stops at 250 commits and says there is nothing before them. Only the total shows it.
+
+    def test_more_commits_than_github_lists_are_looked_up_by_name(self):
+        others = range(10, 420)         # the target branch merged in, as one big piece
+        for count, failing, pushes, failed, asked in (
+                # Everything in one push: only the end of the line has to be looked at.
+                (427, (426,), [(None, 426)], 1, ["first", "pushes", "compared", "line", "compared"]),
+                (427, (5, 20, 300, 419, 426), [(None, 5), (5, 426)], 2, None),
+                # A version on the merged side that was pushed here counts. Its neighbours don't.
+                (427, (20, 21, 300, 301), [(None, 20), (20, 300), (300, 426)], 2, None),
+                # Several commits in one push: a failed one in the middle is on the branch's own line, so it counts.
+                (427, (3, 5), [(None, 7), (7, 426)], 2, None)):
+            found = self.history(count, merged=others, failing=failing, pushes=pushes)
+            self.assertEqual(found[1], failed, failing)
+            if asked:
+                self.assertEqual(self.asked, asked)
+        self.assertEqual(self.history(251, failing=(0, 3, 250))[1], 3)      # just past the list, and no merge at all
+        self.assertEqual(self.history(251)[:2], ("passing", 0))
+
+    def test_a_merge_into_a_new_branch_takes_few_requests(self):
+        # The branch is one merge on top of the target branch's newest commit.
+        self.assertEqual(self.history(427, merged=range(426), failing=(3, 400, 426), pushes=[(None, 426)])[:2], ("failing", 1))
+        self.assertEqual(self.asked, ["first", "pushes", "compared"])
+        # It started at a commit of the target branch whose own checks had failed.
+        self.assertEqual(self.history(427, merged=range(426), failing=(1000, 1001), pushes=[(None, 1000), (1000, 426)])[1], 0)
+        self.assertEqual(self.asked, ["first", "pushes", "named", "compared", "compared"])
+
+    def test_versions_a_force_push_replaced_are_not_seen_in_a_large_one_either(self):
+        pushes = [(None, 2000), (2000, 2001), (2001, 426)]
+        self.assertEqual(self.history(427, merged=range(426), failing=(2000, 426), pushes=pushes)[1], 1)
+        self.assertEqual(self.history(427, merged=range(426), unread=(2000,), pushes=pushes)[1], 0)
+
+    def test_many_pushes_are_looked_up_fifty_at_a_time(self):
+        found = self.history(400, merged=range(1, 399), failing=range(0, 220),
+                             pushes=[(None, 0), *((n, n + 1) for n in range(219)), (219, 399)])
+        self.assertEqual(found[1], 220)
+        self.assertEqual([self.asked.count(kind) for kind in ("pushes", "named", "compared")], [1, 5, 6])
+
+    def test_a_long_own_line_is_followed_to_its_end(self):
+        pushes = [(None, 899)]
+        self.assertEqual(self.history(900, failing=(0, 450, 899), pushes=pushes)[1], 3)
+        self.assertEqual(self.asked.count("line"), 8)
+        self.assertEqual(self.history(1000, failing=(0,), pushes=[(None, 999)])[1], 1)
+        with mock.patch.object(reader, "LINE_ROUNDS", 5):       # too far to follow
+            self.assertIsNone(self.history(900, pushes=pushes)[1])
+
+    def test_a_large_one_is_unknown_when_it_cant_be_told(self):
+        others, pushes = range(10, 420), [(None, 20), (20, 426)]
+
+        def count(spoil=None, pushes=pushes, **options):
+            return self.history(427, merged=others, failing=(5, 20), pushes=pushes, spoil=spoil, **options)[:2]
+
+        def at(kind, change):
+            return lambda asked, answer: change(answer["data"]["repository"]) if asked == kind else None
+
+        def down(answer):
+            raise SourceError("GitHub didn't answer")
+        unknown = ("passing", None)     # the rest of the pull request is still known
+        self.assertEqual(count(), ("passing", 2))
+        for kind in ("named", "line", "compared"):
+            self.assertEqual(count(at(kind, down)), unknown)
+            self.assertEqual(count(at(kind, lambda found: found["pullRequest"].update(headRefOid="e" * 40))), unknown)
+            self.assertEqual(count(at(kind, lambda found: found.update(pullRequest=None))), unknown)
+        self.assertEqual(count(at("named", lambda found: found.update(v0=None))), unknown)
+        self.assertEqual(count(at("line", lambda found: found.update(line=None))), unknown)
+        self.assertEqual(count(at("compared", lambda found: found["pullRequest"].update(baseRef=None))), unknown)
+        self.assertEqual(count(at("compared", lambda found: "headRef" in found["pullRequest"]
+                                  and found["pullRequest"].update(headRef=None))), unknown)
+        self.assertEqual(count(unread=(20,)), ("passing", 2))       # it failed, whatever the rest says
+        for some in (dict(unread=(4,)), dict(unread=(4,), cancelled=(4,))):
+            self.assertEqual(count(**some), unknown)
+        self.assertEqual(count(unread=(30,)), ("passing", 2))       # not its own
+        # A list of pushes that isn't whole, or belongs to a branch that was renamed.
+        for some in ([], [(20, 426)], [(None, 20), (21, 426)], [(None, 20)]):
+            self.assertEqual(count(pushes=some), unknown)
+        self.assertEqual(count(lambda kind, answer: [push | {"timestamp": "2026-07-01T12:00:00Z"} for push in answer]
+                               if kind == "pushes" else None), unknown)
 
     def test_failed_versions_are_unknown_when_checks_went_unread(self):
         self.assertEqual(self.history(3, unread=(1,))[1], None)
