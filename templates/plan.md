@@ -51,7 +51,7 @@ flowchart LR
 | <TEAM-123, or —> | <outcome> | <low \| medium \| high> | <light \| heavy: why> | <Builder \| Release for set-up> | <keys, titles until the keys exist, or —> | `<path/or/area>` | <#1, #3> |
 
 ## Milestones
-<Foundation only. Each milestone gets its own G2 and G3. Only the one being planned has tickets; later ones say —. Mark the last one.>
+<Foundation only. Each milestone gets its own G2 and G3. Only the one being planned has tickets; later ones say —. Mark the last one. The first milestone's tickets are under Tickets. Each later one gets its own `## Milestone two` part, with `### Tickets of milestone two` and the same columns.>
 | Milestone | Tickets | Owner sees at the end | Last? |
 |---|---|---|---|
 | One | <keys, or —> | <plain description> | <yes \| no> |

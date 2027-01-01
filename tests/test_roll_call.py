@@ -728,7 +728,8 @@ class FreePlaces(Case):
         self.assertWaits(self.look(room=self.room(after=self.AFTER | {("dark", "T-2"): ("T-1",)})))
 
     def test_unknown(self):
-        for room in (self.room(known=False), self.room(after={}), self.room(after={("dark", "T-2"): ("T-99",)})):
+        self.assertFalse(self.look(room=self.room(known=False), free=False)["T-2"]["free_since"])
+        for room in (self.room(after={}), self.room(after={("dark", "T-2"): ("T-99",)})):
             self.assertWaits(self.look(room=room))
 
     def test_on_hold(self):
@@ -763,6 +764,60 @@ class FreePlaces(Case):
         rows = self.look(free=False)
         kept = roll_call.remember(list(rows.values()), None, NOW)
         self.assertEqual(kept["free"]["dark/T-2"], {"first": NOW.isoformat()})
+
+    def needs_other(self, *lines, after=()):
+        """T-2 depends on O-1 of another idea, whose history is `lines`. `after`: lines after this idea began."""
+        made = event("tickets_created", 260, design="other", tickets=["O-1"])
+        events = [*self.EVENTS[:-1], made, *lines, self.EVENTS[-1], *after]
+        return self.look(events, self.room(after=self.AFTER | {("dark", "T-2"): ("O-1",)}))
+
+    def merged(self, into, minutes=250):
+        return event("merged", minutes, design="other", ticket="O-1", pr=5, head=B, into=into)
+
+    STAGED = event("staged", 240, design="other", pr=6, sha=C)
+
+    def test_another_ideas_work_counts_once_it_is_in_the_starting_code(self):
+        into_feature = self.merged("feature/other")
+        self.assertTrue(self.needs_other(into_feature, self.STAGED)["T-2"]["stalled"])
+        self.assertTrue(self.needs_other(self.merged("develop"))["T-2"]["stalled"])
+        self.assertWaits(self.needs_other(into_feature))
+        # Staged only after this idea's branch was made.
+        self.assertWaits(self.needs_other(into_feature, after=[self.STAGED]))
+
+    def test_another_ideas_work_that_was_taken_away(self):
+        there = (self.merged("feature/other"), self.STAGED)
+        for gone in (event("dropped", 230, design="other", pr=None, stage="build"),
+                     event("cancel_requested", 230, design="other", reason="No"),
+                     event("rolled_back", 230, design="other", env="production", **{"from": A, "to": C})):
+            self.assertWaits(self.needs_other(*there, gone))
+
+    def test_a_failed_reading_does_not_start_the_wait_again(self):
+        rows = self.look(room=self.room(known=False))
+        self.assertFalse(rows["T-2"]["stalled"])
+        self.assertEqual(rows["T-2"]["free_since"], NOW - timedelta(minutes=30))
+        seen = {"checked": at(20), "crew": 0, "free": {"dark/T-2": {"first": at(30)}}}     # one look was missed
+        rows = roll_call.roll_call(self.EVENTS, github(), [worker()], self.profile, NOW, seen, self.room())
+        self.assertTrue(next(r for r in rows if r["ticket"] == "T-2")["stalled"])
+
+    def test_no_builder_while_the_computer_is_too_busy(self):
+        status, _ = self.room()()
+        with mock.patch.object(snapshot, "collect"), mock.patch.object(cc, "parse_snapshot", return_value=status), \
+                mock.patch.object(snapshot, "read_dependencies", return_value={}):
+            read = roll_call.room_for(PM, self.profile, Path("a/b/ledger.jsonl"), NOW)
+            for busy, known in ((0.0, True), (roll_call.heavy_run.BUSY, False)):
+                with mock.patch.object(roll_call.heavy_run, "load", return_value=busy):
+                    self.assertEqual(read()[0] is not None, known)
+        self.assertIn("so the roll call doesn't ask for them", (ROOT / "bots" / "project-manager" / "SOUL.md").read_text())
+
+    def test_the_tables_of_later_milestones(self):
+        table = "| Key | Title | Depends on |\n|---|---|---|\n| T-{} | Work | — |\n"
+        text = "".join((f"## Tickets\n{table.format(1)}", f"## Milestone two\n### Tickets of milestone two\n{table.format(2)}",
+                        f"## Part 3\n### Tickets\n{table.format(3)}", f"### Risks\n{table.format(4)}"))
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "plans").mkdir()
+            (Path(folder) / "plans" / "dark.md").write_text(text)
+            self.assertEqual(sorted(key for _, key in snapshot.read_dependencies(folder)), ["T-1", "T-2", "T-3"])
+        self.assertEqual([row["key"] for row in snapshot.ticket_table(text)], ["T-1"])
 
     def test_the_plan_says_what_a_ticket_depends_on(self):
         with tempfile.TemporaryDirectory() as folder:

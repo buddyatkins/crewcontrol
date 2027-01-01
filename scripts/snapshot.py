@@ -500,12 +500,22 @@ RULE = re.compile(r"\s*\|[\s|:-]*-[\s|:-]*")         # the line under a table's 
 CLEAR = re.compile(rf"[\s`*]*(?:—|–|-|none|{KEY}(?:[\s`*]*(?:,|and|&|\+)[\s`*]*{KEY})*)[\s`*.]*", re.IGNORECASE)
 
 
-def ticket_table(text):
-    """The rows of a plan's "## Tickets" table, in order. Another table in that part, without titles, only tells about them."""
+TICKETS = re.compile(r"tickets(\s+of\s.*)?", re.IGNORECASE)        # a heading over a ticket table
+
+
+def ticket_table(text, later=False):
+    """The rows of a plan's "## Tickets" table, in order. Another table in that part, without titles, only tells about them.
+    later: also a later milestone's, under "### Tickets" or "### Tickets of …"."""
     rows, columns, inside, lines = [], None, False, text.splitlines()
     for line, below in zip(lines, [*lines[1:], ""]):
-        if line.startswith("## "):
-            inside = line.strip().lower() == "## tickets"
+        heading = re.match(r"(#{1,6})\s+(.*)", line)
+        level = len(heading[1]) if heading else 0
+        if level and later and TICKETS.fullmatch(heading[2].strip()) and level > 1:
+            inside, columns = level, None
+        elif level and inside and level <= inside:
+            inside = False
+        elif level == 2:
+            inside = 2 if line.strip().lower() == "## tickets" else False
         elif inside and line.lstrip().startswith("|"):
             cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
             if columns is None or RULE.fullmatch(below):
@@ -526,7 +536,7 @@ def read_dependencies(project):
     found = {}
     for path in sorted((Path(project) / "plans").glob("*.md")):
         if not path.stem.endswith("-brief"):
-            for row in ticket_table(path.read_text(encoding="utf-8", errors="replace")):
+            for row in ticket_table(path.read_text(encoding="utf-8", errors="replace"), later=True):
                 if row["clear"]:
                     found[path.stem, row["key"]] = tuple(row["after"])
     return found

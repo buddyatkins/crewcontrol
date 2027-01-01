@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import card  # noqa: E402
 import crewcontrol as cc  # noqa: E402
+import heavy_run  # noqa: E402
 import hold  # noqa: E402
 import ledger  # noqa: E402
 import projects  # noqa: E402
@@ -1099,6 +1100,34 @@ class RollCall:
             busy = busy or (None if row["wait"] else row)
         self.free_places(unstarted, rows)
 
+    def in_start_code(self, design, key, states):
+        """Is a merged ticket's work in the code a ticket of this design starts from? False when nothing says so."""
+        ticket = self.board.tickets.get(key)
+        if not ticket or ticket["state"] != "merged":
+            return False
+        other = ticket["design"]
+        if other != design and (states.get(other, {}).get("cancelled") or states.get(other, {}).get("undone")):
+            return False
+
+        def last(wanted):
+            return max((i for i, e in enumerate(self.events) if wanted(e)), default=-1)
+
+        gone = last(lambda e: e["event"] == "dropped" and e.get("design") == other)
+        merged = last(lambda e: e["event"] == "merged" and self.board.owner.get(ledger.whole(e.get("pr"))) == key)
+        if merged < 0:      # set-up work without a pull request leaves no code to wait for
+            return ticket["setup"] and last(lambda e: e["event"] == "ticket_done" and e.get("ticket") == key) > gone
+        if merged < gone:
+            return False
+        into = self.events[merged].get("into")
+        if into == self.branches.feature_prefix + design:
+            return True
+        # From another branch it must have reached staging before this design's own branch was made.
+        arrived = merged if into == self.branches.staging else next(
+            (i for i, e in enumerate(self.events) if i > merged and e["event"] == "staged" and e.get("design") == other), None)
+        begun = next((i for i, e in enumerate(self.events)
+                      if e["event"] == "ticket_started" and e.get("design") == design), None)
+        return arrived is not None and (begun is None or arrived < begun)
+
     def free_places(self, unstarted, rows):
         """A ticket that could start now doesn't wait its turn while the limits leave a place free. Only what is
         known counts: its plan says what it depends on, all of that is merged, and the policy allows the start."""
@@ -1112,13 +1141,15 @@ class RollCall:
         reserve = screens < 2 and any(marks.get(r["ticket"]) == "yes" for r in unstarted)
         unstarted.sort(key=lambda r: marks.get(r["ticket"]) != "yes")
         status, after = self.room() if unstarted else (None, None)
-        if status is None:
+        if status is None:      # one failed reading, or a busy moment, doesn't start the wait again
+            for row in unstarted:
+                row["free_since"] = self.free.get(f"{row['idea']}/{row['ticket']}")
             return
-        taken = 0
+        states, taken = reader.design_states(self.events), 0
         for row in unstarted:
             key, mark = row["ticket"], marks.get(row["ticket"])
             needs = after.get((row["idea"], key))
-            if needs is None or any(self.board.tickets.get(k, {}).get("state") != "merged" for k in needs) \
+            if needs is None or not all(self.in_start_code(row["idea"], k, states) for k in needs) \
                     or marks and mark is None:
                 continue
             # Nothing says for sure that two screen tickets are for different screens, so one at a time is reported.
@@ -1182,7 +1213,7 @@ def roll_call(events, github, workers, profile, now, seen=None, room=None):
     is `flagged` when it's stalled now and was stalled at the same save point then,
     unless its bot was woken for that lately."""
     free = {}
-    if uninterrupted(seen, now, crew_changes(events)):
+    if uninterrupted(seen, now, crew_changes(events), 2 * LOOK_WITHIN):     # one look may have failed
         for name, entry in entries(seen, "free").items():
             first = reader.moment(entry.get("first"))
             if first and first <= now:
@@ -1210,11 +1241,11 @@ def entries(seen, name):
     return {key: entry for key, entry in found.items() if isinstance(entry, dict)} if isinstance(found, dict) else {}
 
 
-def uninterrupted(seen, now, crew):
+def uninterrupted(seen, now, crew, within=LOOK_WITHIN):
     """Was the last look a moment ago, in the same crew state? If not, the computer may have been
     off, and Orca may only now be continuing its chats."""
     checked = reader.moment(seen.get("checked")) if isinstance(seen, dict) else None
-    return checked is not None and timedelta(0) <= now - checked <= LOOK_WITHIN and seen.get("crew") == crew
+    return checked is not None and timedelta(0) <= now - checked <= within and seen.get("crew") == crew
 
 
 def still_fresh(seen, now, crew):
@@ -1343,7 +1374,12 @@ def room_for(bot, profile, path, now):
     """What a free place is judged by, read only when a ticket waits its turn. Tickets are the Project Manager's."""
     def read():
         try:
+            if (heavy_run.load() or 0) >= heavy_run.BUSY:
+                return None, None       # no builder starts while the computer is too busy
             status = cc.parse_snapshot(reader.collect(profile, path, now))
+            if status.builders_without_pr is None or status.open_prs is None \
+                    or any(status.plan_usage_percent.get(agent) is None for agent in profile.builders()):
+                return None, None
             return status, reader.read_dependencies(path.parent.parent)
         except (cc.PolicyError, reader.SourceError, OSError, ValueError, KeyError, TypeError, AttributeError):
             return None, None       # unknown, so nothing is said to be ready
