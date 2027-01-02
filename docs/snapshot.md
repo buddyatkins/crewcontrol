@@ -84,7 +84,7 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | `codex_checker` | Model name or `null` | A model different from all D-101 writers, from the levels of their dispatches. Unknown or mixed coding history rules out fallback. |
 | `codex_writers` | List of model names | The models that wrote it, from the levels of its D-101 dispatches. Empty when that is unknown or mixed. None of them reads it (D-115). |
 | `review_provider` | `claude`, `codex` or `null` | From the open pull request's head and recorded review round. D-102 pins it before the first reader. |
-| `reader_provider` | `codex` or `null` | `codex`: the readers of this round run there, while the judge follows `review_provider` (D-115). From the latest `review_started` with a round for this head. |
+| `reader_provider` | `codex` or `null` | `codex`: the readers of this round run there, while the judge follows `review_provider` (D-115). From the latest `review_started` with a round for this head. Without one, from the round that is still going on, and then a reader of Codex's own ticket waits until the start is recorded. |
 | `worker_level` | `"low"`, `"medium"`, `"high"`, `"stuck"`, or `null` | The level its newest worker was started for (`level` in `ticket_started`). If the ticket is on another one now, a fresh worker takes over |
 | `architect_call_recorded` | `true`/`false`; missing or `null` counts as `false` | The Architect has recorded a decision for this ticket |
 | `block_unanswered` | `true`/`false`; missing or `null` counts as `false` | Its last verdict is a `BLOCK`, with no Architect's call after it. Only counts with `step_up` |

@@ -619,12 +619,17 @@ def round_provider(events, number, head, round_no=None):
     return by_round.get(round_no, "claude" if head in legacy else None)
 
 
-def reader_provider(events, number, name, value):
-    """"codex" when the readers of this round, or of this head, run there while Claude judges (D-115). Each start
-    carries it on, so the latest one tells."""
-    start = next((e for e in reversed(events) if e["event"] == "review_started" and e.get("pr") == number
-                  and "round" in e and e.get(name) == value), {})
-    return "codex" if start.get("reader_provider") == "codex" else None
+def reader_provider(events, number, head):
+    """"codex" when the readers of this head run there while Claude judges (D-115). For a head that nobody recorded yet,
+    "codex" when the round it came in began that way and goes on, so that its start is asked for."""
+    starts = [e for e in events if e["event"] == "review_started" and e.get("pr") == number and "round" in e]
+    start = next((e for e in reversed(starts) if e.get("head") == head), None)
+    if start is None and starts and round_provider(events, number, head) is None:
+        start = starts[-1]
+        if any(e["event"] == "verdict" and e.get("pr") == number and e.get("round") == start["round"]
+               and e.get("head") == start.get("head") and e.get("check_failed") is not True for e in events):
+            return None         # that round is over
+    return "codex" if start and start.get("reader_provider") == "codex" else None
 
 
 def bind_review(event, events, args):
@@ -647,9 +652,12 @@ def bind_review(event, events, args):
         raise LedgerError("A ticket review needs --profile")
     profile = cc.load_profile(args.profile)
     checker, needs = codex_checker(events, key), seat_needs(events).get(key)
-    # D-115. Only a new round chooses. One that began keeps its readers, also after switching on or off.
-    reads_own = profile.codex_readers_for_codex and pinned is None and checker is not None and needs is False
-    if pinned and reader_provider(events, number, "round", turn):
+    # D-115. Only a new round chooses. One that began keeps its readers, also after switching on or off. Only a new head
+    # that isn't Codex's alone any more, or may need Xcode, goes to Claude, and the rest of the round with it.
+    codex_only = checker is not None and needs is False
+    reads_own = profile.codex_readers_for_codex and pinned is None and codex_only
+    if previous and previous["round"] == turn and previous.get("reader_provider") == "codex" \
+            and (codex_only or previous["head"] == head):
         event["reader_provider"] = "codex"
     if not profile.codex_review_at_cap and pinned != "codex" and not reads_own:
         event["provider"] = "claude"
@@ -1047,7 +1055,10 @@ def add(args):
         print("Review provider for this round is " + cc.PROVIDER_NAMES[event["provider"]]
               + (". Its readers run on Codex" if event.get("reader_provider") else ""))
     if event["event"] == "readers_drawn":
-        print("On Codex this round: " + (", ".join(event["drawn"]) or "no reader, because Codex wrote some of this code"))
+        if not event["drawn"] and reader_provider(before, event["pr"], event["head"]):
+            print("Nobody is drawn: Codex wrote this code, and all its readers run on Codex this round")     # D-115
+        else:
+            print("On Codex this round: " + (", ".join(event["drawn"]) or "no reader, because Codex wrote some of this code"))
     print(f"Recorded {event['event']}", flush=True)     # Linear can take a while, and the line is safe already
     if args.profile:
         try:

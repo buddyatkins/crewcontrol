@@ -1082,7 +1082,7 @@ def assemble(profile, readings, now):
                   and e.get("provider") == "codex" and e.get("codex_without_xcode") is True
                   and isinstance(e.get("ticket"), str)}
     reviews = {pr["ticket"]: round_provider(events or [], pr["number"], pr["head_sha"]) for pr in prs if pr["ticket"]}
-    own_readers = {pr["ticket"]: reader_provider(events or [], pr["number"], "head", pr["head_sha"])
+    own_readers = {pr["ticket"]: reader_provider(events or [], pr["number"], pr["head_sha"])
                    for pr in prs if pr["ticket"]}
     for key in known:
         tickets[key] = {

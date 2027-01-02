@@ -1138,13 +1138,13 @@ def evaluate_start(profile, snapshot, request, now):
                 effort = "high" if role == JUDGE or level in ("high", "stuck") else "medium"
                 model = Model("codex", ticket.codex_checker, effort)
         if role in READERS and pinned != "codex" and not review_errors:
-            if ticket.reader_provider == "codex":
+            if pinned and ticket.reader_provider == "codex":
                 if independent:
                     model = _own_reader(profile, ticket, role, level)
                 else:
                     review_errors = ["This round's readers run on Codex, and that can no longer continue safely. "
                                      "The judge reads this subject"]
-            elif profile.codex_readers_for_codex and pinned is None and independent:
+            elif pinned is None and independent and (profile.codex_readers_for_codex or ticket.reader_provider == "codex"):
                 review_errors = ["Record review_started for this head and take a fresh snapshot before starting workers"]
     if role in READERS and profile.random_codex_readers and not review_errors \
             and not any(t.coded_on_codex or t.codex_wrote for t in reviewed):     # D-102 only reviews what Codex wrote
@@ -1155,7 +1155,7 @@ def evaluate_start(profile, snapshot, request, now):
     details = {"project": profile.project, "crew": request.crew, "role": role, "model": str(model)}
     if role in (*READERS, JUDGE) and ticket and model.agent == "codex" and ticket.coded_on_codex:
         details.update(fresh_worker=True, note="Start a fresh Codex reader. The judge stays on Claude"
-                       if ticket.reader_provider == "codex" and ticket.review_provider != "codex" else
+                       if ticket.reader_provider == "codex" and ticket.review_provider == "claude" else
                        "Start a fresh Codex worker. The Claude Reviewer runs the full check and posts")
     if role in LEVEL_ROLES:
         details["level"] = level

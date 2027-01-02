@@ -1899,7 +1899,9 @@ An app can choose this with `codex_readers_for_codex = true` under `[models]`, b
 - **Readers and judge differ on purpose.** D-102 keeps them on one provider so that a restart can't split a review by accident. Here the split is chosen once, recorded in `review_started` as `reader_provider`, and kept for the round. `provider` stays the judge's, so the verdict, its posting and the merge work as for any review by Claude.
 - **Only what Codex coded alone.** Whole features, mixed work and tickets that may need Xcode keep Claude's readers: the owner chose this for the pieces OpenAI built, and the whole feature gets a look from the other company.
 - **At Claude's limit D-102 decides as before.** Without D-102 the round doesn't start, because nobody could judge.
-- **At Codex's limit a new round has Claude's readers,** as without the setting. Otherwise one judge would have to read every subject alone. During a round the readers never change company, so there the judge reads what is refused, as in D-108. A missing or late reading refuses the start, because a guess could go past a limit.
+- **At Codex's limit a new round has Claude's readers,** as without the setting. Otherwise one judge would have to read every subject alone. During a round the judge reads what is refused, as in D-108.
+- **Within a round the readers change company in one case only:** a new version that Claude wrote some of, or that may need Xcode. Claude reads it, as it reads all mixed work, and the rest of that round.
+- **A missing or late reading refuses the start,** because a guess could go past a limit.
 
 Why: reviews of what Codex coded ran on Claude alone, so they used up one plan while the other had room. The owner accepts that the small checks may miss a bit more, as long as Claude gives the verdict.
 

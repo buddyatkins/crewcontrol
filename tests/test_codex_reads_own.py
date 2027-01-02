@@ -171,8 +171,18 @@ class ReadsOwn(unittest.TestCase):
         self.assertEqual(self.model("reader_tests"), "codex gpt-6.2-sol medium")
         self.ticket()
         self.begin()
-        self.record("readers_drawn", **draw)
+        said = self.record("readers_drawn", **draw)
+        self.assertIn("all its readers run on Codex this round", said)
+        self.assertNotIn("no reader", said)
         self.assertEqual(ledger.load(self.ledger)[-1]["drawn"], [])
+        self.usage = {"claude": 10, "codex": 80}                # Claude reads this one
+        self.ticket()
+        self.begin()
+        self.assertIn("no reader, because Codex wrote some of this code", self.record("readers_drawn", **draw))
+        self.usage = {"claude": 10, "codex": 10}
+        self.ticket()
+        self.begin()
+        self.record("readers_drawn", **draw)
         self.assertEqual(self.model("reader_tests"), "codex gpt-6.3-astra medium")
 
     def test_a_whole_feature_stays_on_claude(self):
@@ -272,6 +282,41 @@ class ReadsOwn(unittest.TestCase):
         self.coded("claude")
         self.assertIn("The judge reads this subject", self.check("reader_tests", code=1))
         self.assertTrue(self.model("judge").startswith("claude"))
+
+    def test_claude_takes_it_over_within_the_round(self):
+        def xcode():
+            self.record("ticket_marked", ticket=KEY, by="architect", screen="yes", **{"for": "the menu"})
+        for setting in (ON, OFF, ON + CAP):
+            for change in (xcode, lambda: self.coded("claude"), lambda: (xcode(), self.coded("claude"))):
+                self.settings(ON)
+                self.ticket()
+                self.pulls = [pr()]
+                self.begin()
+                self.verdict(check_failed=True)
+                self.settings(setting)
+                change()
+                self.assertEqual(self.begin(), ("claude", "codex"))         # a restart on the same version
+                self.pulls = [pr(head_sha=B)]
+                self.assertEqual(self.companies(), ("claude", "claude"))    # as without the setting
+                self.assertEqual(self.begin(head=B), ("claude", None))
+                self.assertEqual(self.companies(), ("claude", "claude"))
+                self.record("ticket_marked", ticket=KEY, by="architect", screen="no")
+                self.assertEqual(self.begin(head=B), ("claude", None))      # and it stays there for the round
+                self.assertEqual(self.companies(), ("claude", "claude"))
+
+    def test_switched_off_with_a_new_version_that_isnt_recorded(self):
+        self.begin()
+        self.settings(OFF)
+        self.verdict(check_failed=True)
+        self.pulls = [pr(head_sha=B)]
+        for role in cc.READERS:
+            self.assertIn(RECORD, self.check(role, code=1))
+        self.check("judge")
+        self.assertEqual(self.begin(head=B), ("claude", "codex"))
+        self.assertEqual(self.companies(), ("codex", "claude"))
+        self.verdict(head=B)                                    # the round is over, so the setting counts
+        self.pulls = [pr(head_sha=D)]
+        self.assertEqual(self.companies(), ("claude", "claude"))
 
     # ---- the record, the verdict and the merge
 

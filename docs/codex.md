@@ -60,11 +60,11 @@ Only for an app already using D-101. With `codex_readers_for_codex = true` under
 This is with the standard models. Each reader gets the match from [the table below](#readers-drawn-at-random-d-108), unless that model wrote some of the ticket. Then it gets the independent model and effort of D-102. So a low ticket that a review raises to high is read by `gpt-6.3-astra` high, and one that both models wrote by `gpt-6.2-astra`. A profile with a reader that has no match is refused.
 
 - **Only tickets that Codex coded from start to finish** and that are still marked as needing no Xcode. What Claude wrote, mixed work and whole features keep their readers as they are. `random_codex_readers` goes on for what Claude wrote.
-- **Fixed for the round.** `review_started` records it as `reader_provider`. A restart, a new version, a raised level or a changed setting never moves the readers of a round to the other company. Switched on or off, it counts from the next round.
+- **Fixed for the round.** `review_started` records it as `reader_provider`. A restart, a raised level, a changed setting or a new version that is still Codex's alone never moves the readers of a round to the other company. Switched on or off, it counts from the next round.
 - **Claude at its limit when a round starts:** with D-102 everything goes to Codex, judge included, exactly as before. Without it, the review waits, because nobody could judge. Reached during the round, the readers finish and the judge waits.
 - **Codex at its limit when a round starts:** Claude reads that round, as without the setting. Reached during the round, a reader is refused and the judge reads that subject.
 - **A missing or late reading of either plan** refuses the start of a round.
-- **If a ticket stops being Codex's alone during a round,** or needs Xcode after all, its remaining readers are refused and the judge reads those subjects.
+- **If a ticket stops being Codex's alone during a round,** or needs Xcode after all, Claude reads the next version and the rest of that round. Readers still to start on the version already being read are refused, and the judge reads those subjects.
 
 What a Codex reader can reach is the same as for a drawn one, below.
 

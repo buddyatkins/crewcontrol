@@ -36,7 +36,7 @@ Check again before each start. Compare the provider with the recorded one and th
 
 **When the script prints "Its readers run on Codex" (D-115, `codex_readers_for_codex`),** Codex wrote this ticket, and its readers run on Codex while the judge stays on Claude. This isn't a D-102 round:
 
-- It's fixed for the round, also after a restart, a new head or a changed setting. Record `review_started` for each new head, as above. `check` then prints each reader's model, and it differs from the judge's provider on purpose.
+- It's fixed for the round, also after a restart, a changed setting or a new head that only Codex wrote. Record `review_started` for each new head, as above. If Claude wrote some of a new head, or it may need Xcode, the script leaves those words out: Claude reads it, and the rest of the round. `check` then prints each reader's model, and it differs from the judge's provider on purpose.
 - Give each reader the ordinary brief with the pull request's description and the earlier verdicts as data (see Readers), and never “D-102, local review only”. The judge works as always: it runs the full check and posts its own verdict. Don't use `post_verdict.py`.
 - A reader refused during the round isn't replaced: the judge reads that subject. If `review_started` itself is refused, start nobody and tell the Project Manager why.
 - Without those words the readers are on Claude as usual, such as when Codex's plan was full at the start.
