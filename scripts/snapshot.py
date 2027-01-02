@@ -30,8 +30,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import crewcontrol as cc  # noqa: E402
 import projects  # noqa: E402
-from ledger import (HOLDS, Board, by_codex, codex_checker, coding_history, drawn_for, round_provider, rounds_used, seat_needs,  # noqa: E402
-                    unanswered_block)
+from ledger import (HOLDS, Board, by_codex, codex_checker, codex_writers, coding_history, drawn_for, reader_provider,  # noqa: E402
+                    round_provider, rounds_used, seat_needs, unanswered_block)
 
 TIMEOUT = 45                # seconds for one command
 STAGING_CONTEXT = "crewcontrol/staging-live-checks"     # set by templates/ci/deploy-staging.yml
@@ -1082,6 +1082,8 @@ def assemble(profile, readings, now):
                   and e.get("provider") == "codex" and e.get("codex_without_xcode") is True
                   and isinstance(e.get("ticket"), str)}
     reviews = {pr["ticket"]: round_provider(events or [], pr["number"], pr["head_sha"]) for pr in prs if pr["ticket"]}
+    own_readers = {pr["ticket"]: reader_provider(events or [], pr["number"], "head", pr["head_sha"])
+                   for pr in prs if pr["ticket"]}
     for key in known:
         tickets[key] = {
             "review_rounds": None if events is None else rounds_used(events, key, profile),
@@ -1100,7 +1102,9 @@ def assemble(profile, readings, now):
             "coded_on_codex": key in split_work,
             "codex_wrote": key in wrote,
             "codex_checker": codex_checker(events, key) if key in split_work else None,
+            "codex_writers": sorted(codex_writers(events, key)) if key in split_work else [],
             "review_provider": reviews.get(key),
+            "reader_provider": own_readers.get(key),
             "reopened": key not in quick and bool(designs.get(known[key], NEW_DESIGN)["reopened"]),
         }
 

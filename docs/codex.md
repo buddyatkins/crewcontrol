@@ -8,7 +8,7 @@ This is optional for each app (D-101). The Builder takes a fresh reading and ask
 | Medium | `gpt-6.2-sol` xhigh | Profile's medium Claude worker |
 | High or stuck | `gpt-6.3-astra` high | Profile's Claude worker at that level |
 
-Design, planning including the critic, and coordination use Claude. Readers and judge use Claude by default. The two plans have separate limits. At the limit the start waits. Both providers share the builder count. Each `ticket_started` records the provider and level so you can compare fixes at the same level. Open a ticket in crew view to see who coded it. Both names appear after a handoff. Old entries without a provider stay blank.
+Design, planning including the critic, and coordination use Claude. Readers and judge use Claude by default. [The readers can use Codex too](#codex-reads-what-it-coded-d-115), if you choose it. The two plans have separate limits. At the limit the start waits. Both providers share the builder count. Each `ticket_started` records the provider and level so you can compare fixes at the same level. Open a ticket in crew view to see who coded it. Both names appear after a handoff. Old entries without a provider stay blank.
 
 **The Claude Builder publishes the code.** The Builder fetches the current references and provides the ticket, verdicts and safe extracts from failed checks. Codex commits locally and returns the full commit, proposed title, complete pull request body and evidence. The Builder checks them and runs the guarded push, open or update from the ticket workspace. The push sends just that commit to the recorded branch, without force or automatic tags. The Builder checks the head and target and follows checks. Parking and cancellation keep Codex work local. This also applies to fixes and quick fixes.
 
@@ -48,6 +48,28 @@ Codex workers use local evidence only. The Claude Reviewer runs the same queued 
 2. On the owner's instruction, add `codex_review_at_cap = true` under the existing `[models]` beside `codex_without_xcode = true`. Leave the plan limits unchanged. No interruption for the edit. On the next eligible review verify the recorded provider against the reading and compare each start receipt with the policy. Check the verdict, both commits and the result on GitHub.
 3. To undo review fallback remove just `codex_review_at_cap = true` or set it to `false`. New rounds use Claude immediately. Let any open Codex rounds finish on their recorded provider before also disabling D-101.
 
+## Codex reads what it coded (D-115)
+
+Only for an app already using D-101. With `codex_readers_for_codex = true` under `[models]`, the small checks of a ticket that Codex coded run on Codex too, and **the judge stays on Claude**. It saves most of what such a review takes from Claude's plan. The price: Codex checks Codex, so the small checks may miss a bit more.
+
+| The ticket is now | Written by | Readers run on | Judge |
+|---|---|---|---|
+| Low or medium | `gpt-6.2-sol` | `gpt-6.3-astra` medium | Claude, as without the setting |
+| High or stuck | `gpt-6.3-astra` | Correctness `gpt-6.2-astra` high, tests `gpt-6.2-sol` high, maintainability `gpt-6.2-sol` medium, design and security `gpt-6.2-sol` xhigh | Claude, as without the setting |
+
+This is with the standard models. Each reader gets the match from [the table below](#readers-drawn-at-random-d-108), unless that model wrote some of the ticket. Then it gets the independent model and effort of D-102. So a low ticket that a review raises to high is read by `gpt-6.3-astra` high, and one that both models wrote by `gpt-6.2-astra`. A profile with a reader that has no match is refused.
+
+- **Only tickets that Codex coded from start to finish** and that are still marked as needing no Xcode. What Claude wrote, mixed work and whole features keep their readers as they are. `random_codex_readers` goes on for what Claude wrote.
+- **Fixed for the round.** `review_started` records it as `reader_provider`. A restart, a new version, a raised level or a changed setting never moves the readers of a round to the other company. Switched on or off, it counts from the next round.
+- **Claude at its limit when a round starts:** with D-102 everything goes to Codex, judge included, exactly as before. Without it, the review waits, because nobody could judge. Reached during the round, the readers finish and the judge waits.
+- **Codex at its limit when a round starts:** Claude reads that round, as without the setting. Reached during the round, a reader is refused and the judge reads that subject.
+- **A missing or late reading of either plan** refuses the start of a round.
+- **If a ticket stops being Codex's alone during a round,** or needs Xcode after all, its remaining readers are refused and the judge reads those subjects.
+
+What a Codex reader can reach is the same as for a drawn one, below.
+
+**Switching on.** Update first, and refresh the Reviewer's instructions with `./setup --yes`: an older CrewControl refuses the whole profile over the new line. Then add `codex_readers_for_codex = true` directly under `[models]`, beside `codex_without_xcode = true`. To undo it, delete the line or set it to `false`: the next round starts as before. Let a round that began with it finish before you also switch off D-101, or its remaining readers are refused. Delete the line **before** you go back to an older version.
+
 ## Readers drawn at random (D-108)
 
 An app can have some of each review's readers run on Codex, whoever they are. It needs neither D-101 nor D-102. With `random_codex_readers = 2` under `[models]`, a script draws two for every review round, among the readers that the review really starts. With fewer readers it takes them all. Whole features count as reviews too. The judge stays as it is.
@@ -73,7 +95,7 @@ The table is `CODEX_MATCHES` in `crewcontrol.py`. A reader with any other Claude
 
 ## Undo
 
-After switching off D-102 if used, remove `codex_without_xcode = true` or set it to `false`. The next reading stops new assignments under this rule. Running workers still count towards capacity and remain visible in crew view. Have the Builder stop them, retain their local commits and recheck before continuing on Claude. The Builder records `"codex_without_xcode": true` on each such Codex start. That keeps checks of those tickets on Claude after a handoff or undo. A profile that independently names Codex as a worker keeps its own readers.
+After switching off D-102 and D-115 if used, remove `codex_without_xcode = true` or set it to `false`. The next reading stops new assignments under this rule. Running workers still count towards capacity and remain visible in crew view. Have the Builder stop them, retain their local commits and recheck before continuing on Claude. The Builder records `"codex_without_xcode": true` on each such Codex start. That keeps checks of those tickets on Claude after a handoff or undo. A profile that independently names Codex as a worker keeps its own readers.
 
 No restart for this undo. Leave the starter in place with the lock. **Every Codex started through it in a listed folder** still has the restrictions below even with the option off, including personal chats. Nested starts inside a fence are refused. Only after retiring the lock as in D-083 should the owner restore the saved Command and restart before moving or deleting the starter.
 

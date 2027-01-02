@@ -1705,6 +1705,8 @@ Why. The owner wants reviews to continue when Claude reaches its plan limit. Swi
 
 From I-059. Extends D-101. Affects the policy, Reviewer, ledger and crew view. Merge rules stay the same.
 
+Extended by D-115 · accepted · 2027-01-01 · owner
+
 ### D-103 · A correction uses the ticket's existing place
 Accepted · 2026-12-28 · owner
 
@@ -1887,6 +1889,25 @@ Why: the merge is ordinary work, and it stopped the ticket for good.
 Rejected: reading the whole list through GitHub's comparison of two branches, because that is a request for every 100 commits at each reading, nearly all of them other people's. Going by the pushes alone, because a failed version of a branch this one was built on would then count below 250 commits and not above.
 
 Affects: `scripts/snapshot.py`, snapshot.md. Extends D-110.
+
+### D-115 · Codex does the small checks on what it coded, and Claude keeps the last word
+Accepted · 2027-01-01 · owner
+
+An app can choose this with `codex_readers_for_codex = true` under `[models]`, beside D-101. All readers of a ticket that Codex coded then run on Codex, below Claude's limit too. The judge stays on Claude. Off by default, and then nothing changes. The rules and the models are in [codex.md](codex.md#codex-reads-what-it-coded-d-115).
+
+- **Never a model that wrote it.** A reader gets the match of D-108. If that model wrote some of the ticket, it gets the independent model of D-102. Same company, but never the writer checking itself.
+- **Readers and judge differ on purpose.** D-102 keeps them on one provider so that a restart can't split a review by accident. Here the split is chosen once, recorded in `review_started` as `reader_provider`, and kept for the round. `provider` stays the judge's, so the verdict, its posting and the merge work as for any review by Claude.
+- **Only what Codex coded alone.** Whole features, mixed work and tickets that may need Xcode keep Claude's readers: the owner chose this for the pieces OpenAI built, and the whole feature gets a look from the other company.
+- **At Claude's limit D-102 decides as before.** Without D-102 the round doesn't start, because nobody could judge.
+- **At Codex's limit a new round has Claude's readers,** as without the setting. Otherwise one judge would have to read every subject alone. During a round the readers never change company, so there the judge reads what is refused, as in D-108. A missing or late reading refuses the start, because a guess could go past a limit.
+
+Why: reviews of what Codex coded ran on Claude alone, so they used up one plan while the other had room. The owner accepts that the small checks may miss a bit more, as long as Claude gives the verdict.
+
+Rejected: the judge on Codex too, because then nobody outside the company would check the code. The matching model in every case, because at low and medium it is the one that wrote the code. Deciding for each reader by the setting of the moment, because a restart could then change the company halfway.
+
+Watch: how many problems the judge or the whole feature's review finds that the readers should have caught, compared with tickets read by Claude.
+
+Affects: `crewcontrol.py`, `scripts/ledger.py`, `scripts/snapshot.py`, `examples/profile.toml`, the Reviewer's instructions, codex.md, design.md, design.html, crew.md, policy.md, snapshot.md. Extends D-101, D-102 and D-108.
 
 ## Phase 0 test results
 

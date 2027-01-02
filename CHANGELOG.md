@@ -2,6 +2,11 @@
 
 Newest first. Each entry names the decisions it applies.
 
+## 2027-01-01 · OpenAI can do the small checks on what it coded, if you choose it (D-115)
+
+- With `codex_readers_for_codex = true` under `[models]`, the readers of a ticket that Codex coded run on OpenAI models too, never on one that wrote it. Claude still gives the verdict. It saves most of what those reviews take from Claude's plan, and the small checks may miss a bit more. Off by default.
+- **Do this:** run `./setup --yes`, because the instructions of the Reviewer changed. To switch it on, follow [the guide](docs/codex.md#codex-reads-what-it-coded-d-115).
+
 ## 2027-01-01 · Failed checks are counted however large the change (D-114)
 
 - A change with more than 250 commits no longer blocks every start on its ticket, for example after the newest `develop` was merged into a feature. The versions of its own branch are looked up one by one, because GitHub doesn't list them all. The limit on tries stays the same.

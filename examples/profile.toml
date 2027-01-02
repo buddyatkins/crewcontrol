@@ -48,6 +48,8 @@ stall_minutes = 20      # minutes without progress before a step counts as stuck
 # codex_without_xcode = true
 # With D-101 only, let independent Codex workers review at the Claude cap (D-102).
 # codex_review_at_cap = true
+# With D-101 only, let Codex do the readings of tickets it coded itself. Claude still gives the verdict (D-115).
+# codex_readers_for_codex = true
 # So many of each review's readers run on the matching OpenAI model, drawn anew for every round (D-108).
 # Which ones is up to chance. Needs a Codex plan, and with the Xcode lock its starter: read docs/codex.md first.
 # random_codex_readers = 2

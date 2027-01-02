@@ -399,6 +399,8 @@ def checked(text):
         problems.append('ticket can only be null with "integration": true')
     if kind in ("review_started", "verdict") and "provider" in event:
         problems.append("the policy chooses the provider, leave it out")
+    if kind == "review_started" and "reader_provider" in event:
+        problems.append("the policy chooses the readers' provider, leave it out")
     if kind == "readers_drawn" and "drawn" in event:
         problems.append("the script draws, leave drawn out")
     if kind == "review_started" and ("round" in event) != ("ticket" in event):
@@ -571,16 +573,23 @@ def coding_history(events):
     return history
 
 
-def codex_checker(events, key):
-    """D-102. A level raised during review isn't the level the coder used. Exclude every writer."""
+def codex_writers(events, key):
+    """The Codex models that wrote a ticket. Empty when that isn't certain, or somebody else wrote some of it (D-102).
+    A level raised during review isn't the level the coder used."""
     writers = set()
     for e in events:
         if e["event"] != "ticket_started" or e.get("ticket") != key:
             continue
         if (e.get("provider") != "codex" or e.get("codex_without_xcode") is not True
                 or e.get("level") not in cc.LEVELS or e.get("kind") == "setup"):
-            return None
+            return set()
         writers.add(cc.CODEX_WORKERS[e["level"]].split()[1])
+    return writers
+
+
+def codex_checker(events, key):
+    """D-102. Exclude every writer."""
+    writers = codex_writers(events, key)
     return next((model for model in cc.CODEX_CHECKERS if model not in writers), None) if writers else None
 
 
@@ -610,6 +619,14 @@ def round_provider(events, number, head, round_no=None):
     return by_round.get(round_no, "claude" if head in legacy else None)
 
 
+def reader_provider(events, number, name, value):
+    """"codex" when the readers of this round, or of this head, run there while Claude judges (D-115). Each start
+    carries it on, so the latest one tells."""
+    start = next((e for e in reversed(events) if e["event"] == "review_started" and e.get("pr") == number
+                  and "round" in e and e.get(name) == value), {})
+    return "codex" if start.get("reader_provider") == "codex" else None
+
+
 def bind_review(event, events, args):
     """Choose under the ledger lock, using the same policy as every reader and judge."""
     key, number, head, turn = (event[k] for k in ("ticket", "pr", "head", "round"))
@@ -629,7 +646,12 @@ def bind_review(event, events, args):
     if not args.profile:
         raise LedgerError("A ticket review needs --profile")
     profile = cc.load_profile(args.profile)
-    if not profile.codex_review_at_cap and pinned != "codex":
+    checker, needs = codex_checker(events, key), seat_needs(events).get(key)
+    # D-115. Only a new round chooses. One that began keeps its readers, also after switching on or off.
+    reads_own = profile.codex_readers_for_codex and pinned is None and checker is not None and needs is False
+    if pinned and reader_provider(events, number, "round", turn):
+        event["reader_provider"] = "codex"
+    if not profile.codex_review_at_cap and pinned != "codex" and not reads_own:
         event["provider"] = "claude"
         return
     status = cc.load_snapshot(args.ledger.with_name("snapshot.json"))
@@ -637,14 +659,19 @@ def bind_review(event, events, args):
     if (not ticket or not pr or pr.ticket != key or pr.head_sha != head or ticket.design != event["design"]
             or sum(p.ticket == key for p in status.prs.values()) != 1):
         raise LedgerError("Take a fresh snapshot for the exact ticket and pull request head")
-    ticket = replace(ticket, review_provider=pinned, codex_checker=codex_checker(events, key),
-                     needs_xcode=seat_needs(events).get(key))
+    ticket = replace(ticket, review_provider=pinned, codex_checker=checker, needs_xcode=needs)
     status = replace(status, tickets={key: ticket})
-    decision = cc.evaluate(profile, status, cc.StartRequest("review", cc.JUDGE, key, opening_review=True),
-                           datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    decision = cc.evaluate(profile, status, cc.StartRequest("review", cc.JUDGE, key, opening_review=True), now)
     if not decision.eligible:
         raise LedgerError("Review refused. " + ". ".join(decision.reasons))
     event["provider"] = decision.details["model"].split()[0]
+    if reads_own and event["provider"] == "claude":
+        unknown = cc._plan_reasons(profile, status, "codex", now, enforce_cap=False)
+        if unknown:
+            raise LedgerError("Review refused. " + ". ".join(unknown))
+        if not cc._plan_reasons(profile, status, "codex", now):     # at its limit, Claude reads this round as before
+            event["reader_provider"] = "codex"
 
 
 def by_codex(events, profile):
@@ -1017,7 +1044,8 @@ def add(args):
 
     event = append(args.ledger, build)
     if event["event"] == "review_started" and event.get("provider"):
-        print("Review provider for this round is " + cc.PROVIDER_NAMES[event["provider"]])
+        print("Review provider for this round is " + cc.PROVIDER_NAMES[event["provider"]]
+              + (". Its readers run on Codex" if event.get("reader_provider") else ""))
     if event["event"] == "readers_drawn":
         print("On Codex this round: " + (", ".join(event["drawn"]) or "no reader, because Codex wrote some of this code"))
     print(f"Recorded {event['event']}", flush=True)     # Linear can take a while, and the line is safe already

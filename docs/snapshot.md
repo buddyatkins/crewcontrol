@@ -79,10 +79,12 @@ How it settles the unclear cases ([D-036](decisions.md)):
 | `needs_xcode` | Boolean or `null` | Only false selects Codex in an app with D-101 enabled. The current Architect mark after ticket creation decides. |
 | `builder_workspace` | Text or absent | The workspace counted in `builders_without_pr` where the ticket’s latest recorded dispatch is running. A dispatch recorded for two tickets proves neither. Branch names, workspace names and linked issues cannot change the match. |
 | `worker_provider` | `claude`, `codex` or `null` | Provider on the latest coding dispatch in `ticket_started`. A changed provider needs a fresh worker. |
-| `coded_on_codex` | Boolean | A Codex dispatch recorded with `codex_without_xcode = true` keeps checks on Claude after a handoff or undo, except for a round already assigned under D-102. Projects choosing their own Codex worker without this option retain their readers. |
+| `coded_on_codex` | Boolean | A Codex dispatch recorded with `codex_without_xcode = true` keeps checks on Claude after a handoff or undo, except for a round already assigned under D-102 and the readers of one under D-115. Projects choosing their own Codex worker without this option retain their readers. |
 | `codex_wrote` | `true`/`false`; missing or `null` counts as `false` | Codex has coded on it, whatever setting chose that. A start marked `codex_without_xcode` counts, and so does one without a provider if the profile lets Codex code or Codex had coded before. Its readers are then never drawn (D-108). |
 | `codex_checker` | Model name or `null` | A model different from all D-101 writers, from the levels of their dispatches. Unknown or mixed coding history rules out fallback. |
+| `codex_writers` | List of model names | The models that wrote it, from the levels of its D-101 dispatches. Empty when that is unknown or mixed. None of them reads it (D-115). |
 | `review_provider` | `claude`, `codex` or `null` | From the open pull request's head and recorded review round. D-102 pins it before the first reader. |
+| `reader_provider` | `codex` or `null` | `codex`: the readers of this round run there, while the judge follows `review_provider` (D-115). From the latest `review_started` with a round for this head. |
 | `worker_level` | `"low"`, `"medium"`, `"high"`, `"stuck"`, or `null` | The level its newest worker was started for (`level` in `ticket_started`). If the ticket is on another one now, a fresh worker takes over |
 | `architect_call_recorded` | `true`/`false`; missing or `null` counts as `false` | The Architect has recorded a decision for this ticket |
 | `block_unanswered` | `true`/`false`; missing or `null` counts as `false` | Its last verdict is a `BLOCK`, with no Architect's call after it. Only counts with `step_up` |
